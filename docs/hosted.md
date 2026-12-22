@@ -258,3 +258,52 @@ Setting it up is in `docs/drive-setup.md`; `scripts/drive_probe.py` is the self 
 * A file removed on the site stays in Drive: the site never deletes anything there.
 * The app may give the reader its Viewer access itself (POST `/drive/share`), as the folder is its own.
 * A site version of a file a person made in Drive goes up beside it as `name (site).ext`.
+
+## Editors and jobs (second round)
+
+### Jobs (`hosted/jobs.py`, `hosted/routers/jobs.py`, migration `0003`)
+
+```python
+enqueue(app, ref, kind, params: dict, author) -> Job     # the same open job is returned, not doubled
+register(kind, fn, title=...)                            # a light kind, run on the server
+```
+
+`Job`: id, ref, kind, title, where (`server|worker`), state (`waiting|running|done|failed|cancelled`),
+progress 0..1, message (a plain sentence), author, created_at, started_at, finished_at.
+One light job at a time. A job reads files at known versions and writes its outputs through
+`Store.write` with `source="job"`; if an input moved while it ran it says so and writes nothing over newer work.
+
+| kind | where | makes |
+|---|---|---|
+| `drums_rebuild` | server | `midi/drums-restored.mid` (and consolidated) from `song.yaml` |
+| `count_in` | server | `render/sticks.wav`, `render/click.wav` |
+| `title_card` | server | `video/<slug>-card.png` |
+| `pedal_midi` | server | `midi/gx100.mid` |
+| `stems`, `drums_transcribe`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes |
+
+The worker is `rambass worker` on Paolo's PC: it polls over https with a CLI token (nothing connects
+in to the PC), downloads inputs into its own work folder, never into the repo's `songs/`, runs the
+existing command there and uploads the result. A worker job is a kind from the table plus checked
+parameters: the site can never send it a command line. A job whose worker disappears goes back to waiting.
+
+| method, path | |
+|---|---|
+| POST `/songs/{a}/{f}/jobs` `{kind, params}` | 201 Job; 400 with what is missing |
+| GET `/songs/{a}/{f}/jobs`, GET `/jobs/{id}`, DELETE `/jobs/{id}` | list, follow, cancel |
+| GET `/worker` | `{online, last_seen}` |
+| `/cli/worker/*` | bearer only: claim, heartbeat, finish, fail |
+
+### Editor routes
+
+Every write takes `base_version` and answers with the new one; 409 as everywhere.
+
+| route | owner file |
+|---|---|
+| GET/PUT `/songs/{a}/{f}/lyrics` `{base_version, cues:[{start,end,text}]}`, POST `.../lyrics/import` | `routers/lyrics.py` |
+| GET/PUT `/songs/{a}/{f}/words` (plain `lyrics.txt`, the words before they are timed) | `routers/lyrics.py` |
+| GET `/songs/{a}/{f}/drums` (grid by section), PUT `.../drums/edits`, notes and section-done routes | `routers/drums.py` |
+| PUT `/songs/{a}/{f}/sections`, PUT `/songs/{a}/{f}/pedal` | `routers/arrangement.py` |
+| GET `/show`, GET `/show/export` | `routers/show.py` |
+| GET `/songs/{a}/{f}/peaks?path=` waveform peaks for an audio file | `routers/jobs.py` |
+
+`gx100.not_needed: true` in `song.yaml` says the song needs no pedal change; the pedal piece is then complete.
