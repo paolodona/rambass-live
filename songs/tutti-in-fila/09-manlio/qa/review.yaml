@@ -60,6 +60,14 @@ notes:
   instrument: sidestick
   status: promoted
   created: '2026-08-24'
+- bar: 4
+  beat: 2.667
+  section: theme-intro-stop
+  kind: missing-hit
+  instrument: crash_2
+  comment: from the grid at 6.2.667
+  status: open
+  created: '2026-12-20'
 - bar: 5
   beat: 4.0
   section: theme-intro-stop
@@ -804,7 +812,8 @@ notes:
   beat: 3.0
   section: chorus-1
   kind: missing-hit
-  instrument: crash_2
+  instrument: crash
+  comment: 'from the grid: crash_2 → crash'
   status: promoted
   created: '2026-08-28'
 - bar: 34
@@ -814,16 +823,6 @@ notes:
   instrument: hihat_open
   swap_to: hihat_closed
   comment: chorus-1 is played on the closed hat throughout - swap the open hat here
-  status: promoted
-  created: '2026-08-28'
-- bar: 34
-  beat: 3.0
-  section: chorus-1
-  kind: swap-hit
-  instrument: crash_2
-  swap_to: crash
-  velocity: 100
-  comment: 'from the grid: crash_2 → crash'
   status: promoted
   created: '2026-08-28'
 - bar: 34
@@ -869,7 +868,8 @@ notes:
 - bar: 35
   section: chorus-1
   kind: missing-hit
-  instrument: crash_2
+  instrument: crash
+  comment: 'from the grid: crash_2 → crash'
   status: promoted
   created: '2026-08-28'
 - bar: 35
@@ -878,15 +878,6 @@ notes:
   instrument: hihat_open
   swap_to: hihat_closed
   comment: chorus-1 is played on the closed hat throughout - swap the open hat here
-  status: promoted
-  created: '2026-08-28'
-- bar: 35
-  section: chorus-1
-  kind: swap-hit
-  instrument: crash_2
-  swap_to: crash
-  velocity: 100
-  comment: 'from the grid: crash_2 → crash'
   status: promoted
   created: '2026-08-28'
 - bar: 35
@@ -1316,35 +1307,16 @@ notes:
   section: chorus-1
   kind: swap-hit
   instrument: hihat_open
-  swap_to: hihat_closed
-  comment: chorus-1 is played on the closed hat throughout - swap the open hat here
-  status: promoted
-  created: '2026-08-28'
-- bar: 39
-  beat: 4.0
-  section: chorus-1
-  kind: swap-hit
-  instrument: hihat_closed
   swap_to: hihat_pedal
-  velocity: 80
-  comment: 'from the grid: hihat_closed → hihat_pedal'
+  comment: chorus-1 is played on the closed hat throughout - swap the open hat here
   status: promoted
   created: '2026-08-28'
 - bar: 40
   section: chorus-1
   kind: swap-hit
   instrument: hihat_open
-  swap_to: hihat_closed
-  comment: chorus-1 is played on the closed hat throughout - swap the open hat here
-  status: promoted
-  created: '2026-08-28'
-- bar: 40
-  section: chorus-1
-  kind: swap-hit
-  instrument: hihat_closed
   swap_to: hihat_pedal
-  velocity: 80
-  comment: 'from the grid: hihat_closed → hihat_pedal'
+  comment: chorus-1 is played on the closed hat throughout - swap the open hat here
   status: promoted
   created: '2026-08-28'
 - bar: 40
@@ -1590,29 +1562,9 @@ notes:
   section: break-3
   kind: swap-hit
   instrument: tom_mid
-  swap_to: tom_low
+  swap_to: tom_low_mid
   velocity: 79
   comment: 'from the grid: tom_mid → tom_low'
-  status: promoted
-  created: '2026-08-28'
-- bar: 63
-  beat: 3.0
-  section: break-3
-  kind: swap-hit
-  instrument: tom_low
-  swap_to: tom_low_mid
-  velocity: 79
-  comment: 'from the grid: tom_low → tom_low_mid'
-  status: promoted
-  created: '2026-08-28'
-- bar: 63
-  beat: 3.167
-  section: break-3
-  kind: swap-hit
-  instrument: tom_low
-  swap_to: tom_low_mid
-  velocity: 93
-  comment: 'from the grid: tom_low → tom_low_mid'
   status: promoted
   created: '2026-08-28'
 - bar: 63
@@ -1620,7 +1572,7 @@ notes:
   section: break-3
   kind: swap-hit
   instrument: tom_mid
-  swap_to: tom_low
+  swap_to: tom_low_mid
   velocity: 93
   comment: 'from the grid: tom_mid → tom_low'
   status: promoted

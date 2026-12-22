@@ -18,6 +18,7 @@ Bar numbers are **Reaper's** ruler, with the 2-bar count-in included.
 
 - [ ] `6.1` **other** (other) — the volume/velocity of the sidestick is too low
 - [x] `6.2` **sidestick** (missing-hit) — no comment
+- [ ] `6.2.66667` **crash_2** (missing-hit) — from the grid at 6.2.667
 - [x] `7.4` **hihat_closed** (extra-hit) — no comment
 - [x] `7.4` **crash → crash_2** (swap-hit) — from the grid: crash → crash_2
 
@@ -126,17 +127,15 @@ Bar numbers are **Reaper's** ruler, with the 2-bar count-in included.
 - [x] `36.2` **hihat_closed** (missing-hit) — from the grid at 36.2
 - [x] `36.2.333` **hihat_closed** (missing-hit) — from the grid at 36.2.333
 - [x] `36.2.667` **hihat_closed** (missing-hit) — from the grid at 36.2.667
-- [x] `36.3` **crash_2** (missing-hit) — no comment
+- [x] `36.3` **crash** (missing-hit) — from the grid: crash_2 → crash
 - [x] `36.3` **hihat_open → hihat_closed** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
-- [x] `36.3` **crash_2 → crash** (swap-hit) — from the grid: crash_2 → crash
 - [x] `36.3.333` **hihat_closed** (missing-hit) — from the grid at 36.3.333
 - [x] `36.3.667` **hihat_closed** (missing-hit) — from the grid at 36.3.667
 - [x] `36.4` **crash_2** (missing-hit) — no comment
 - [x] `36.4` **hihat_open → hihat_closed** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
 - [x] `36.4.333` **hihat_closed** (missing-hit) — from the grid at 36.4.333
-- [x] `37.1` **crash_2** (missing-hit) — no comment
+- [x] `37.1` **crash** (missing-hit) — from the grid: crash_2 → crash
 - [x] `37.1` **hihat_open → hihat_closed** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
-- [x] `37.1` **crash_2 → crash** (swap-hit) — from the grid: crash_2 → crash
 - [x] `37.1.333` **hihat_closed** (missing-hit) — from the grid at 37.1.333
 - [x] `37.1.667` **hihat_closed** (missing-hit) — from the grid at 37.1.667
 - [x] `37.2` **hihat_open → hihat_closed** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
@@ -189,10 +188,8 @@ Bar numbers are **Reaper's** ruler, with the 2-bar count-in included.
 - [x] `41.2.333` **hihat_closed** (missing-hit) — from the grid at 41.2.333
 - [x] `41.3` **hihat_open → hihat_closed** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
 - [x] `41.3` **splash** (missing-hit) — no comment
-- [x] `41.4` **hihat_open → hihat_closed** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
-- [x] `41.4` **hihat_closed → hihat_pedal** (swap-hit) — from the grid: hihat_closed → hihat_pedal
-- [x] `42.1` **hihat_open → hihat_closed** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
-- [x] `42.1` **hihat_closed → hihat_pedal** (swap-hit) — from the grid: hihat_closed → hihat_pedal
+- [x] `41.4` **hihat_open → hihat_pedal** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
+- [x] `42.1` **hihat_open → hihat_pedal** (swap-hit) — chorus-1 is played on the closed hat throughout - swap the open hat here
 - [x] `42.2` **hihat_pedal** (missing-hit) — no comment
 
 ## verse-3
@@ -234,10 +231,8 @@ Bar numbers are **Reaper's** ruler, with the 2-bar count-in included.
 - [x] `65.2` **snare** (extra-hit) — from the grid at 65.2
 - [x] `65.2.167` **tom_mid** (missing-hit) — from the grid at 65.2.167
 - [x] `65.2.833` **tom_mid** (missing-hit) — from the grid at 65.2.833
-- [x] `65.3` **tom_mid → tom_low** (swap-hit) — from the grid: tom_mid → tom_low
-- [x] `65.3` **tom_low → tom_low_mid** (swap-hit) — from the grid: tom_low → tom_low_mid
-- [x] `65.3.167` **tom_low → tom_low_mid** (swap-hit) — from the grid: tom_low → tom_low_mid
-- [x] `65.3.167` **tom_mid → tom_low** (swap-hit) — from the grid: tom_mid → tom_low
+- [x] `65.3` **tom_mid → tom_low_mid** (swap-hit) — from the grid: tom_mid → tom_low
+- [x] `65.3.167` **tom_mid → tom_low_mid** (swap-hit) — from the grid: tom_mid → tom_low
 - [x] `65.3.333` **tom_mid → tom_low_mid** (swap-hit) — from the grid: tom_mid → tom_low_mid
 - [x] `65.3.5` **tom_mid → tom_low_mid** (swap-hit) — from the grid: tom_mid → tom_low_mid
 - [x] `65.3.667` **tom_mid → tom_low_mid** (swap-hit) — from the grid: tom_mid → tom_low_mid

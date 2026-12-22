@@ -3,7 +3,7 @@
 # producing commands -- do not hand-edit; delete a block to force a
 # rebuild.
 midi/drums-consolidated.mid:
-  code: 08d17156b5a6953e
+  code: 8afd5f8034cb1fb1
   inputs:
     midi/drums-quantized.mid: 0c0842557fd0003f
   manifest:
@@ -13,11 +13,11 @@ midi/drums-consolidated.mid:
     sections: 1f0c9531939b772d
     tempo: 72321402045f8010
   scalars: {}
-  self: 346b8d6f2edf8f2b
+  self: 90bf41cc0f94daf7
   step: drums consolidate
   version: 0.1.0
 midi/drums-quantized.mid:
-  code: 0c13ffc0855903e9
+  code: 0c171411997840f6
   inputs:
     midi/drums-raw.mid: 54d8cb3841ed8b0f
   manifest:
@@ -56,18 +56,19 @@ midi/drums-raw.mid:
   step: drums transcribe
   version: 0.1.0
 midi/drums-restored.mid:
-  code: 4bd237eaf9de1dc3
+  code: 93c4c40ac74b7095
   inputs:
-    midi/drums-consolidated.mid: 346b8d6f2edf8f2b
+    midi/drums-consolidated.mid: 90bf41cc0f94daf7
   manifest:
     bars: 282b639f9f9d4d15
     drums/additions: fa5bbebe0f55fbc5
     drums/map: c253d20d4554684f
     drums/removals: 706f486467852fdd
+    drums/subdivision: ae1949f77bd48bdc
     sections: 1f0c9531939b772d
     tempo: 72321402045f8010
   scalars: {}
-  self: 84fcb0599294f46d
+  self: 9eea2bf8582105de
   step: drums restore
   version: 0.1.0
 practice/align.yaml:
