@@ -22,8 +22,8 @@ import yaml
 
 from rambass import console as rambass_console
 from rambass.console import make_server
-from rambass.project import ProjectError
 from rambass.manifest import STAGES, Song, save_song
+from rambass.project import ProjectError
 from rambass.provenance import stamp
 
 
@@ -397,7 +397,8 @@ def test_the_page_says_what_is_rebuilding_where_it_can_be_seen():
     page = _page()
 
     assert 'id="running"' in page, "no fixed running bar"
-    assert "#running" in page and "position:fixed" in page,         "the running bar has to stay in view"
+    assert "#running" in page and "position:fixed" in page, \
+        "the running bar has to stay in view"
     assert ".step.busy" in page, "no marker for the row being rebuilt"
     assert 'classList.add("busy")' in page, "nothing marks the clicked row"
 

@@ -82,7 +82,7 @@ def test_the_version_probe_uses_the_resolved_path(monkeypatch):
                         lambda name: ToolLocation(rf"C:\ff\{name}.exe", "env"))
     monkeypatch.setattr(doctor, "_version", lambda cmd: seen.append(cmd) or "v")
     doctor.run_checks()
-    assert [rf"C:\ff\ffmpeg.exe", "-version"] in seen
+    assert [r"C:\ff\ffmpeg.exe", "-version"] in seen
 
 
 # ── which of the three routes found it ───────────────────────────────────────

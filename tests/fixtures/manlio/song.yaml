@@ -1,0 +1,1133 @@
+slug: manlio
+title: Manlio
+album: tutti-in-fila
+track: 9
+key: ''
+bars: 78
+tempo:
+  bpm: 60.0
+  time_signature: 4/4
+count_in:
+  bars: 2
+click:
+  enabled: true
+  accent_downbeat: true
+drums:
+  origin: extracted
+  kit: ''
+  map: general-midi
+  subdivision: 3
+  cymbal_subdivision: 3
+  backbeat_velocity: 96
+  additions:
+  - bar: 1
+    instrument: crash
+    velocity: 100
+    note: proposed by drums missing (theme-intro) - check by ear
+  - bar: 9
+    beat: 4.667
+    instrument: hihat_open
+    velocity: 104
+    note: 'from the grid: crash → hihat_open (was crash)'
+  - bar: 14
+    instrument: crash
+    velocity: 95
+    note: proposed by drums missing (verse-1-lift) - check by ear
+  - bar: 20
+    beat: 3.0
+    instrument: crash
+    velocity: 73
+    note: proposed by drums missing (verse-2) - check by ear
+  - bar: 28
+    beat: 3.0
+    instrument: crash
+    velocity: 89
+    note: proposed by drums missing (verse-2-lift) - check by ear
+  - bar: 32
+    beat: 3.0
+    instrument: crash
+    velocity: 103
+    note: 'from the grid: crash_2 → crash (was crash_2)'
+  - bar: 46
+    beat: 4.667
+    instrument: crash
+    velocity: 86
+    note: proposed by drums missing (verse-3) - check by ear
+  - bar: 55
+    instrument: crash
+    velocity: 100
+    note: proposed by drums missing (chorus-2) - check by ear
+  - bar: 65
+    beat: 3.0
+    instrument: crash
+    velocity: 111
+    note: proposed by drums missing (theme-finale) - check by ear
+  - bar: 1
+    beat: 2.0
+    instrument: crash_2
+    note: promoted from qa/review.yaml
+  - bar: 1
+    beat: 3.0
+    instrument: crash
+    note: promoted from qa/review.yaml
+  - bar: 3
+    instrument: crash
+    note: promoted from qa/review.yaml
+  - bar: 3
+    beat: 2.0
+    instrument: crash_2
+    note: promoted from qa/review.yaml
+  - bar: 4
+    beat: 2.0
+    instrument: sidestick
+    note: promoted from qa/review.yaml
+  - bar: 14
+    beat: 2.667
+    instrument: kick
+    note: promoted from qa/review.yaml
+  - bar: 15
+    beat: 2.667
+    instrument: kick
+    note: promoted from qa/review.yaml
+  - bar: 5
+    beat: 4.0
+    instrument: crash_2
+    velocity: 78
+    note: 'from the grid: crash → crash_2 (swapped in for crash)'
+  - bar: 13
+    beat: 4.0
+    instrument: hihat_open
+    note: from the grid at 15.4
+  - bar: 6
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 8.2
+  - bar: 6
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 8.4
+  - bar: 7
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 9.2
+  - bar: 7
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 9.4
+  - bar: 8
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 10.2
+  - bar: 8
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 10.4
+  - bar: 9
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 11.2
+  - bar: 9
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 11.4
+  - bar: 10
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 12.2
+  - bar: 11
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 13.2
+  - bar: 11
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 13.4
+  - bar: 12
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 14.2
+  - bar: 12
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 14.4
+  - bar: 13
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 15.2
+  - bar: 10
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 12.4
+  - bar: 17
+    beat: 3.0
+    instrument: hihat_open
+    velocity: 94
+    note: 'from the grid: hihat_closed → hihat_open (swapped in for hihat_closed)'
+  - bar: 15
+    beat: 4.5
+    instrument: hihat_closed
+    note: from the grid at 17.4.5
+  - bar: 15
+    beat: 4.833
+    instrument: hihat_closed
+    note: from the grid at 17.4.833
+  - bar: 15
+    beat: 4.167
+    instrument: hihat_closed
+    note: from the grid at 17.4.167
+  - bar: 17
+    beat: 4.0
+    instrument: hihat_pedal
+    note: promoted from qa/review.yaml
+  - bar: 18
+    beat: 2.0
+    instrument: tom_low
+    velocity: 59
+    note: 'from the grid: tom_mid → tom_low (swapped in for tom_mid)'
+  - bar: 21
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 23.2
+  - bar: 21
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 23.3.333
+  - bar: 21
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 23.4
+  - bar: 22
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 24.2
+  - bar: 22
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 24.3.333
+  - bar: 22
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 24.4
+  - bar: 23
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 25.2
+  - bar: 23
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 25.3.333
+  - bar: 23
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 25.4
+  - bar: 24
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 26.2
+  - bar: 24
+    beat: 2.667
+    instrument: hihat_open
+    velocity: 75
+    note: 'from the grid: hihat_closed → hihat_open (swapped in for hihat_closed)'
+  - bar: 24
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 26.3.333
+  - bar: 24
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 26.4
+  - bar: 25
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 27.2
+  - bar: 25
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 27.3.333
+  - bar: 25
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 27.4
+  - bar: 26
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 28.2
+  - bar: 26
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 28.3.333
+  - bar: 26
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 28.4
+  - bar: 27
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 29.2
+  - bar: 27
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 29.3.333
+  - bar: 27
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 29.4
+  - bar: 28
+    beat: 2.667
+    instrument: tom_high
+    note: 'from the grid: tom_mid → tom_high (was tom_mid)'
+  - bar: 32
+    instrument: hihat_open
+    velocity: 93
+    note: 'from the grid: hihat_closed → hihat_open (swapped in for hihat_closed)'
+  - bar: 30
+    beat: 2.333
+    instrument: hihat_closed
+    note: from the grid at 32.2.333
+  - bar: 32
+    beat: 4.0
+    instrument: crash_2
+    note: promoted from qa/review.yaml
+  - bar: 33
+    instrument: crash
+    note: 'from the grid: crash_2 → crash (was crash_2)'
+  - bar: 34
+    beat: 3.0
+    instrument: crash
+    note: 'from the grid: crash_2 → crash (was crash_2)'
+  - bar: 34
+    beat: 4.0
+    instrument: crash_2
+    note: promoted from qa/review.yaml
+  - bar: 35
+    instrument: crash
+    note: 'from the grid: crash_2 → crash (was crash_2)'
+  - bar: 36
+    beat: 3.0
+    instrument: crash
+    note: from the grid at 38.3
+  - bar: 36
+    beat: 4.0
+    instrument: crash_2
+    note: promoted from qa/review.yaml
+  - bar: 37
+    instrument: crash
+    note: from the grid at 39.1
+  - bar: 38
+    beat: 3.0
+    instrument: crash
+    note: from the grid at 40.3
+  - bar: 38
+    beat: 4.0
+    instrument: crash_2
+    note: promoted from qa/review.yaml
+  - bar: 39
+    instrument: crash
+    note: promoted from qa/review.yaml
+  - bar: 33
+    beat: 1.333
+    instrument: hihat_closed
+    note: from the grid at 35.1.333
+  - bar: 33
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 35.1.667
+  - bar: 33
+    beat: 2.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 33
+    beat: 3.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 33
+    beat: 4.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 34
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 34
+    beat: 3.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 34
+    beat: 4.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 35
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 35
+    beat: 2.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 35
+    beat: 3.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 35
+    beat: 4.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 36
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 36
+    beat: 3.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 36
+    beat: 4.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 37
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 37
+    beat: 2.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 37
+    beat: 3.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 37
+    beat: 4.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 38
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 38
+    beat: 3.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 38
+    beat: 4.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 39
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 39
+    beat: 2.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 39
+    beat: 3.0
+    instrument: hihat_closed
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped in for hihat_open)
+  - bar: 39
+    beat: 3.0
+    instrument: splash
+    note: promoted from qa/review.yaml
+  - bar: 39
+    beat: 4.0
+    instrument: hihat_pedal
+    note: 'from the grid: hihat_closed → hihat_pedal (was hihat_closed)'
+  - bar: 40
+    instrument: hihat_pedal
+    note: 'from the grid: hihat_closed → hihat_pedal (was hihat_closed)'
+  - bar: 33
+    beat: 2.333
+    instrument: hihat_closed
+    note: from the grid at 35.2.333
+  - bar: 33
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 35.3.333
+  - bar: 33
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 35.3.667
+  - bar: 33
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 35.4.667
+  - bar: 34
+    beat: 1.333
+    instrument: hihat_closed
+    note: from the grid at 36.1.333
+  - bar: 34
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 36.2
+  - bar: 34
+    beat: 2.333
+    instrument: hihat_closed
+    note: from the grid at 36.2.333
+  - bar: 34
+    beat: 2.667
+    instrument: hihat_closed
+    note: from the grid at 36.2.667
+  - bar: 34
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 36.3.333
+  - bar: 34
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 36.3.667
+  - bar: 34
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 36.4.333
+  - bar: 35
+    beat: 1.333
+    instrument: hihat_closed
+    note: from the grid at 37.1.333
+  - bar: 35
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 37.1.667
+  - bar: 35
+    beat: 2.333
+    instrument: hihat_closed
+    note: from the grid at 37.2.333
+  - bar: 35
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 37.3.333
+  - bar: 35
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 37.3.667
+  - bar: 35
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 37.4.333
+  - bar: 35
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 37.4.667
+  - bar: 33
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 35.4.333
+  - bar: 36
+    beat: 1.333
+    instrument: hihat_closed
+    note: from the grid at 38.1.333
+  - bar: 36
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 38.1.667
+  - bar: 36
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 38.2
+  - bar: 36
+    beat: 2.333
+    instrument: hihat_closed
+    note: from the grid at 38.2.333
+  - bar: 36
+    beat: 2.667
+    instrument: hihat_closed
+    note: from the grid at 38.2.667
+  - bar: 36
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 38.3.333
+  - bar: 36
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 38.3.667
+  - bar: 36
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 38.4.333
+  - bar: 37
+    beat: 1.333
+    instrument: hihat_closed
+    note: from the grid at 39.1.333
+  - bar: 37
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 39.1.667
+  - bar: 37
+    beat: 2.333
+    instrument: hihat_closed
+    note: from the grid at 39.2.333
+  - bar: 37
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 39.3.333
+  - bar: 37
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 39.3.667
+  - bar: 37
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 39.4.333
+  - bar: 37
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 39.4.667
+  - bar: 38
+    beat: 1.333
+    instrument: hihat_closed
+    note: from the grid at 40.1.333
+  - bar: 38
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 40.3.333
+  - bar: 38
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 40.3.667
+  - bar: 38
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 40.4.333
+  - bar: 39
+    beat: 1.333
+    instrument: hihat_closed
+    note: from the grid at 41.1.333
+  - bar: 39
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 41.1.667
+  - bar: 39
+    beat: 2.333
+    instrument: hihat_closed
+    note: from the grid at 41.2.333
+  - bar: 40
+    beat: 2.0
+    instrument: hihat_pedal
+    note: promoted from qa/review.yaml
+  - bar: 44
+    beat: 2.667
+    instrument: hihat_open
+    velocity: 94
+    note: 'from the grid: hihat_closed → hihat_open (swapped in for hihat_closed)'
+  - bar: 51
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 53.4.667
+  - bar: 52
+    beat: 4.5
+    instrument: hihat_closed
+    note: from the grid at 54.4.5
+  - bar: 53
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 55.1.667
+  - bar: 53
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 55.3.333
+  - bar: 53
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 55.3.667
+  - bar: 54
+    beat: 3.0
+    instrument: hihat_open
+    velocity: 97
+    note: 'from the grid: hihat_closed → hihat_open (swapped in for hihat_closed)'
+  - bar: 52
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 54.3.667
+  - bar: 53
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 55.4.333
+  - bar: 53
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 55.4.667
+  - bar: 54
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 56.1.667
+  - bar: 56
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 58.1.667
+  - bar: 56
+    beat: 4.333
+    instrument: hihat_closed
+    velocity: 100
+    note: 'from the grid: tom_mid → hihat_closed (swapped in for tom_mid)'
+  - bar: 56
+    beat: 4.5
+    instrument: hihat_open
+    note: from the grid at 58.4.5
+  - bar: 56
+    beat: 4.833
+    instrument: hihat_open
+    note: from the grid at 58.4.833
+  - bar: 57
+    beat: 1.667
+    instrument: hihat_closed
+    note: from the grid at 59.1.667
+  - bar: 56
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 58.3.667
+  - bar: 63
+    beat: 2.0
+    instrument: tom_mid
+    note: from the grid at 65.2
+  - bar: 63
+    beat: 2.167
+    instrument: tom_mid
+    note: from the grid at 65.2.167
+  - bar: 63
+    beat: 2.833
+    instrument: tom_mid
+    note: from the grid at 65.2.833
+  - bar: 63
+    beat: 3.0
+    instrument: tom_low_mid
+    velocity: 79
+    note: 'from the grid: tom_low → tom_low_mid (was tom_low)'
+  - bar: 63
+    beat: 3.167
+    instrument: tom_low_mid
+    velocity: 93
+    note: 'from the grid: tom_low → tom_low_mid (was tom_low)'
+  - bar: 63
+    beat: 3.333
+    instrument: tom_low_mid
+    velocity: 94
+    note: 'from the grid: tom_mid → tom_low_mid (swapped in for tom_mid)'
+  - bar: 63
+    beat: 3.5
+    instrument: tom_low_mid
+    velocity: 105
+    note: 'from the grid: tom_mid → tom_low_mid (swapped in for tom_mid)'
+  - bar: 63
+    beat: 3.667
+    instrument: tom_low_mid
+    velocity: 88
+    note: 'from the grid: tom_mid → tom_low_mid (swapped in for tom_mid)'
+  - bar: 63
+    beat: 3.833
+    instrument: tom_mid
+    note: from the grid at 65.3.833
+  - bar: 63
+    beat: 4.0
+    instrument: tom_low
+    velocity: 100
+    note: 'from the grid: tom_mid → tom_low (swapped in for tom_mid)'
+  - bar: 63
+    instrument: tom_high_mid
+    note: promoted from qa/review.yaml
+  - bar: 63
+    beat: 1.167
+    instrument: tom_high_mid
+    note: promoted from qa/review.yaml
+  - bar: 63
+    beat: 1.333
+    instrument: tom_high_mid
+    note: promoted from qa/review.yaml
+  removals:
+  - bar: 1
+    beat: 2.0
+    instrument: ride
+    note: promoted from qa/review.yaml (was hihat_open; theme-intro's voicing renames
+      it before the removals run)
+  - bar: 5
+    beat: 4.0
+    instrument: hihat_closed
+    note: promoted from qa/review.yaml
+  - bar: 17
+    beat: 4.0
+    instrument: snare
+    note: promoted from qa/review.yaml
+  - bar: 5
+    beat: 4.0
+    instrument: crash
+    note: 'from the grid: crash → crash_2 (swapped for crash_2)'
+  - bar: 9
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 11.4.667
+  - bar: 17
+    beat: 3.0
+    instrument: hihat_closed
+    note: 'from the grid: hihat_closed → hihat_open (swapped for hihat_open)'
+  - bar: 17
+    beat: 3.333
+    instrument: hihat_closed
+    note: from the grid at 19.3.333
+  - bar: 17
+    beat: 3.667
+    instrument: hihat_closed
+    note: from the grid at 19.3.667
+  - bar: 17
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 19.4
+  - bar: 17
+    beat: 4.333
+    instrument: hihat_closed
+    note: from the grid at 19.4.333
+  - bar: 17
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 19.4.667
+  - bar: 15
+    beat: 4.667
+    instrument: hihat_closed
+    note: from the grid at 17.4.667
+  - bar: 15
+    beat: 4.167
+    instrument: hihat_closed
+    note: from the grid at 17.4.167
+  - bar: 18
+    beat: 2.0
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → tom_low (swapped for tom_low)'
+  - bar: 18
+    beat: 2.667
+    instrument: snare
+    note: from the grid at 20.2.667
+  - bar: 19
+    beat: 3.667
+    instrument: snare
+    note: from the grid at 21.3.667
+  - bar: 19
+    beat: 4.5
+    instrument: snare
+    note: from the grid at 21.4.5
+  - bar: 19
+    beat: 4.833
+    instrument: snare
+    note: from the grid at 21.4.833
+  - bar: 20
+    instrument: snare
+    note: from the grid at 22.1
+  - bar: 24
+    beat: 2.667
+    instrument: hihat_closed
+    note: 'from the grid: hihat_closed → hihat_open (swapped for hihat_open)'
+  - bar: 32
+    instrument: hihat_closed
+    note: 'from the grid: hihat_closed → hihat_open (swapped for hihat_open)'
+  - bar: 32
+    beat: 2.0
+    instrument: snare
+    note: from the grid at 34.2
+  - bar: 32
+    beat: 2.0
+    instrument: hihat_closed
+    note: from the grid at 34.2
+  - bar: 32
+    beat: 2.667
+    instrument: hihat_closed
+    note: from the grid at 34.2.667
+  - bar: 32
+    beat: 3.0
+    instrument: hihat_open
+    note: from the grid at 34.3
+  - bar: 32
+    beat: 4.0
+    instrument: hihat_open
+    note: from the grid at 34.4
+  - bar: 33
+    instrument: hihat_open
+    note: from the grid at 35.1
+  - bar: 33
+    beat: 2.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 33
+    beat: 3.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 33
+    beat: 4.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 34
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 34
+    beat: 3.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 34
+    beat: 4.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 35
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 35
+    beat: 2.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 35
+    beat: 3.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 35
+    beat: 4.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 36
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 36
+    beat: 3.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 36
+    beat: 4.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 37
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 37
+    beat: 2.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 37
+    beat: 3.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 37
+    beat: 4.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 38
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 38
+    beat: 3.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 38
+    beat: 4.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 39
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 39
+    beat: 2.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 39
+    beat: 3.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 39
+    beat: 4.0
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 40
+    instrument: hihat_open
+    note: chorus-1 is played on the closed hat throughout - swap the open hat here
+      (swapped for hihat_closed)
+  - bar: 44
+    beat: 2.667
+    instrument: hihat_closed
+    note: 'from the grid: hihat_closed → hihat_open (swapped for hihat_open)'
+  - bar: 44
+    beat: 2.667
+    instrument: kick
+    note: from the grid at 46.2.667
+  - bar: 54
+    beat: 3.0
+    instrument: hihat_closed
+    note: 'from the grid: hihat_closed → hihat_open (swapped for hihat_open)'
+  - bar: 54
+    beat: 4.0
+    instrument: snare
+    note: from the grid at 56.4
+  - bar: 54
+    beat: 4.0
+    instrument: hihat_closed
+    note: from the grid at 56.4
+  - bar: 56
+    beat: 4.333
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → hihat_closed (swapped for hihat_closed)'
+  - bar: 63
+    beat: 3.0
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → tom_low (swapped for tom_low)'
+  - bar: 63
+    beat: 3.167
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → tom_low (swapped for tom_low)'
+  - bar: 63
+    beat: 4.0
+    instrument: snare
+    note: from the grid at 65.4
+  - bar: 64
+    beat: 3.0
+    instrument: sidestick
+    note: from the grid at 66.3
+  - bar: 64
+    beat: 4.667
+    instrument: snare
+    note: from the grid at 66.4.667
+  - bar: 65
+    beat: 1.5
+    instrument: snare
+    note: from the grid at 67.1.5
+  - bar: 63
+    beat: 2.0
+    instrument: snare
+    note: from the grid at 65.2
+  - bar: 63
+    beat: 3.333
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → tom_low_mid (swapped for tom_low_mid)'
+  - bar: 63
+    beat: 3.5
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → tom_low_mid (swapped for tom_low_mid)'
+  - bar: 63
+    beat: 3.667
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → tom_low_mid (swapped for tom_low_mid)'
+  - bar: 63
+    beat: 4.0
+    instrument: tom_mid
+    note: 'from the grid: tom_mid → tom_low (swapped for tom_low)'
+source:
+  audio: 09 Manlio.wav
+  url: ''
+  backing_track: ''
+stems:
+- drums
+- bass
+- other
+- vocals
+sections:
+- name: theme-intro
+  bar: 1
+  voicing:
+    hihat_open: ride
+    hihat_closed: ride
+- name: theme-intro-stop
+  bar: 4
+- name: verse-1
+  bar: 6
+  backbeat: sidestick
+- name: verse-1-lift
+  bar: 14
+- name: break-1
+  bar: 18
+- name: verse-2
+  bar: 20
+  beat: 3.0
+  backbeat: sidestick
+- name: verse-2-lift
+  bar: 28
+  beat: 3.0
+- name: chorus-1
+  bar: 32
+  beat: 3.0
+- name: break-2
+  bar: 40
+  beat: 3.0
+- name: verse-3
+  bar: 43
+  backbeat: sidestick
+- name: verse-3-lift
+  bar: 51
+- name: chorus-2
+  bar: 55
+- name: break-3
+  bar: 63
+- name: theme-finale
+  bar: 65
+  beat: 3.0
+  voicing:
+    hihat_open: ride_bell
+- name: closing-fill
+  bar: 77
+  beat: 3.0
+gx100:
+  channel: 1
+  changes: []
+video:
+  style: lyrics
+  lyrics: lyrics.md
+character:
+  genre: ballad
+  energy: 1
+  heaviness: 1
+  standing: known
+  role: ''
+  note: ''
+status:
+  source: done
+  analyze: done
+  stems: done
+  drums_midi: wip
+  quantize: done
+  kit: todo
+  render: todo
+  lyrics: todo
+  video: done
+  gx100: todo
+  rehearsed: todo
+notes: '60 BPM, not 120: the detected pulse was 60.02 and the octave was settled deliberately
+  rather than left to the beat tracker, which cannot cross an octave (analyze.refine_tempo
+  searches +-4%). Rounded from 60.02 to a flat 60 — the 0.02 is 107 ms across the
+  song, which is why the transcription was re-run against 60 rather than re-quantised
+  from MIDI placed at 60.02. GRID: this is a shuffle, not straight 16ths. The hi-hat
+  (513 hits) sits on 0, 1/3 and 2/3 of the beat: 85% of hats, kicks and crashes land
+  within 60 ms of a triplet-8th and only 5% on the 16th-only positions (1/4, 1/2,
+  3/4). Quantise it with `--subdivision 3 --cymbal-subdivision 3`; the default 4 is
+  the wrong grid and drags every triplet 83 ms onto a 16th. Toms are the exception
+  (19% on straight positions) because the fills are not shuffled.'

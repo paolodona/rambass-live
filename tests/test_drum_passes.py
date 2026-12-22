@@ -18,7 +18,6 @@ from rambass.transcribe import (
     suppress_cross_stem_bleed,
 )
 
-
 # ── enforce_playability ──────────────────────────────────────────────────────
 #
 # A drummer has two hands and two feet, and the feet are not interchangeable

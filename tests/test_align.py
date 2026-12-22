@@ -41,7 +41,6 @@ from rambass.align import (
 )
 from rambass.timeline import Timeline
 
-
 # ── fitting anchors from detected beats ──────────────────────────────────────
 
 
@@ -64,8 +63,8 @@ def test_a_take_that_speeds_up_gets_anchors_that_follow_it():
         step *= 0.99
     anchors = fit_anchors(beats, timeline, bars=8, every_beats=4)
     assert [a.bar for a in anchors] == list(range(1, 9))
-    gaps = [b.at - a.at for a, b in zip(anchors, anchors[1:])]
-    assert all(later < earlier for earlier, later in zip(gaps, gaps[1:]))
+    gaps = [b.at - a.at for a, b in zip(anchors, anchors[1:], strict=False)]
+    assert all(later < earlier for earlier, later in zip(gaps, gaps[1:], strict=False))
 
 
 def test_a_bar_with_no_beat_near_it_is_skipped_not_guessed():
@@ -375,9 +374,10 @@ def test_the_warp_keeps_the_backbeat_late_instead_of_flattening_it():
 
 
 def test_an_anchor_can_sit_mid_bar_and_survive_the_file():
-    from rambass.align import load_align, save_align
     import tempfile
     from pathlib import Path as _Path
+
+    from rambass.align import load_align, save_align
 
     with tempfile.TemporaryDirectory() as tmp:
         path = _Path(tmp) / "align.yaml"
@@ -905,7 +905,7 @@ def test_the_smoothed_path_never_runs_backwards():
     anchors, _ = _step_scenario()
     for lam in (0.3, DEFAULT_LAM, 3.0, 10.0, 100.0):
         at = [s.at for s in smooth_anchors(anchors, timeline, lam=lam)]
-        assert all(b > a for a, b in zip(at, at[1:])), f"lam={lam} reverses"
+        assert all(b > a for a, b in zip(at, at[1:], strict=False)), f"lam={lam} reverses"
 
 
 def test_lambda_zero_is_exactly_the_old_behaviour():

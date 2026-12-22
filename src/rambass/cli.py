@@ -477,7 +477,10 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
     from .analyze import analyze_tempo
     from .midiio import write_drum_midi
     from .transcribe import (
-        bands_with_hat_delta, detect_anchor, transcribe_drums, transcribe_parts,
+        bands_with_hat_delta,
+        detect_anchor,
+        transcribe_drums,
+        transcribe_parts,
     )
 
     project = _project()
@@ -571,8 +574,14 @@ def cmd_drums_import(args: argparse.Namespace) -> int:
 def cmd_drums_clean(args: argparse.Namespace) -> int:
     from .midiio import read_drum_midi, write_drum_midi
     from .quantize import (
-        CYMBALS, DEFAULT_SUBDIVISIONS, QuantizeSettings, deflam, humanize,
-        quantize, shape_velocities, trim_to_bars,
+        CYMBALS,
+        DEFAULT_SUBDIVISIONS,
+        QuantizeSettings,
+        deflam,
+        humanize,
+        quantize,
+        shape_velocities,
+        trim_to_bars,
     )
 
     project = _project()
@@ -720,9 +729,16 @@ def cmd_align(args: argparse.Namespace) -> int:
     not a pipeline stage. It must never gate the gig.
     """
     from .align import (
-        AlignMap, Anchor, fit_anchors, load_align, plan_problem,
-        residual_holdout_ms, residual_ms, save_align, smooth_anchors,
-        warp_plan, warp_samples,
+        AlignMap,
+        fit_anchors,
+        load_align,
+        plan_problem,
+        residual_holdout_ms,
+        residual_ms,
+        save_align,
+        smooth_anchors,
+        warp_plan,
+        warp_samples,
     )
     from .analyze import analyze_tempo
     from .audio import load_audio, write_wav
@@ -781,8 +797,8 @@ def cmd_align(args: argparse.Namespace) -> int:
                 # line and what is left is the swing inside the bar, which a
                 # linear segment cannot follow and a reference track does not
                 # need it to.
-                _say(f"   ^ worst case is over the 50 ms in "
-                     f"docs/practice-tracks.md."
+                _say("   ^ worst case is over the 50 ms in "
+                     "docs/practice-tracks.md."
                      + (" Try --every-beats 1." if args.every_beats > 1 else
                         " With an anchor on every beat this is the beat "
                         "tracker's own jitter, not a bad fit — fine for a "
@@ -795,7 +811,8 @@ def cmd_align(args: argparse.Namespace) -> int:
             if args.lam > 0 and len(fitted.anchors) >= 3:
                 moved = [abs(new.at - old.at) * 1000.0 for old, new in zip(
                     sorted(fitted.anchors, key=lambda a: a.position),
-                    smooth_anchors(fitted.anchors, timeline, lam=args.lam))]
+                    smooth_anchors(fitted.anchors, timeline, lam=args.lam),
+                    strict=False)]
                 moved.sort()
                 _say(f"   smoothed at lam {args.lam:g}: the render will sit "
                      f"{moved[len(moved) // 2]:.0f} ms from these anchors at the "
@@ -803,8 +820,8 @@ def cmd_align(args: argparse.Namespace) -> int:
             problem = plan_problem(fitted, timeline, bars=bars, lam=args.lam)
             if problem and not args.force:
                 _say(f"   ! {problem}")
-                _say(f"     NOT written — the map you have still works. Try a "
-                     f"finer --every-beats, or --force to write it anyway.")
+                _say("     NOT written — the map you have still works. Try a "
+                     "finer --every-beats, or --force to write it anyway.")
                 continue
             if args.dry_run:
                 _say("   dry run — nothing written.")
@@ -830,7 +847,7 @@ def cmd_align(args: argparse.Namespace) -> int:
         # picking it per channel would decorrelate the sides.
         warped = warp_samples(samples, sample_rate, plan)
         rates = [segment.rate for segment in plan]
-        step = max((abs(b - a) for a, b in zip(rates, rates[1:])), default=0.0)
+        step = max((abs(b - a) for a, b in zip(rates, rates[1:], strict=False)), default=0.0)
         _say(f"── {song.title}: warped {source.name} over {len(plan)} segments, "
              f"rate {min(rates):.3f}-{max(rates):.3f}, "
              + (f"smoothed at lam {args.lam:g}" if args.lam > 0
@@ -859,7 +876,11 @@ def cmd_drums_missing(args: argparse.Namespace) -> int:
     """
     from .midiio import read_drum_midi
     from .restore import (
-        NOTICEABLE, checklist, crash_candidates, group_missing, missing_hits,
+        NOTICEABLE,
+        checklist,
+        crash_candidates,
+        group_missing,
+        missing_hits,
         propose_additions,
     )
 
@@ -999,8 +1020,13 @@ def cmd_review_clips(args: argparse.Namespace) -> int:
     """
     from .align import load_align
     from .review import (
-        candidate_path, clip_name, clip_offsets, clip_sources, clip_spans,
-        cut_clip, reference_path,
+        candidate_path,
+        clip_name,
+        clip_offsets,
+        clip_sources,
+        clip_spans,
+        cut_clip,
+        reference_path,
     )
 
     project = _project()
@@ -2261,6 +2287,87 @@ def cmd_section_remove(args: argparse.Namespace) -> int:
     return 0
 
 
+# ── the band site ────────────────────────────────────────────────────────
+def cmd_remote_login(args: argparse.Namespace) -> int:
+    """Store a token made on the site. Never an argument: the shell would remember it."""
+    import getpass
+
+    from . import remote
+
+    url = remote.check_url(args.url)
+    token = (sys.stdin.readline() if args.token_stdin
+             else getpass.getpass(f"Token from {url}: ")).strip()
+    if not token:
+        raise ProjectError("no token given; make one on the site and paste it here")
+    name = remote.Client(url, token).me()
+    path = remote.save_login(url, token)
+    _say(f"signed in to {url} as {name} (kept in {path})")
+    return 0
+
+
+def _sync_plan(args: argparse.Namespace):
+    from . import remote
+
+    project = _project()
+    client = remote.Client(*remote.load_login())
+    state = remote.State(project, client.url)
+    there = client.files()
+    only = None
+    if args.song:
+        on_site = {ref for ref, _path in there}
+        only = {ref if ref in on_site else "{0.parent.name}/{0.name}".format(
+            project.find_song_dir(ref)) for ref in args.song}
+    plan = remote.compare(project, state, there, media=args.media, only=only)
+    return remote, project, client, state, plan
+
+
+def _sync_report(args: argparse.Namespace, plan, todo: list, verb: str, other: str,
+                 waiting: list, fix: str) -> None:
+    if args.dry_run:
+        for item in todo:
+            _say(f"  would {verb}  {item.name}  ({item.size / 1e6:.1f} MB)")
+    count = f"{len(todo)} file(s) {'to ' + verb if args.dry_run else 'done'}"
+    _say(f"{count}, {len(plan.same)} the same"
+         + (f", {len(waiting)} waiting for `rambass {other}`" if waiting else ""))
+    for item in plan.notes:
+        _say(f"  note: {item.name}: {item.why}")
+    if plan.conflicts:
+        _say(f"{len(plan.conflicts)} conflict(s), nothing was touched:")
+        for item in plan.conflicts:
+            _say(f"  {item.name}: {item.why}")
+        _say(f"  {fix}")
+    if not args.media:
+        _say("audio, video and pictures were left out; add --media for those")
+
+
+_CONFLICT_HELP = ("to settle one: `rambass pull --theirs <name>` takes the site's version, "
+                  "`rambass push --mine <name>` sends yours")
+
+
+def cmd_pull(args: argparse.Namespace) -> int:
+    remote, project, client, state, plan = _sync_plan(args)
+    remote.choose(plan, args.theirs, "pull")
+    if not args.dry_run:
+        remote.record_same(state, plan)
+        late = remote.pull(project, client, state, plan.pull, _say)
+        plan.pull = [item for item in plan.pull if item not in late]
+        plan.conflicts += late
+    _sync_report(args, plan, plan.pull, "get", "push", plan.push, _CONFLICT_HELP)
+    return 1 if plan.conflicts else 0
+
+
+def cmd_push(args: argparse.Namespace) -> int:
+    remote, _project_, client, state, plan = _sync_plan(args)
+    remote.choose(plan, args.mine, "push")
+    if not args.dry_run:
+        remote.record_same(state, plan)
+        late = remote.push(client, state, plan.push, _say)
+        plan.push = [item for item in plan.push if item not in late]
+        plan.conflicts += late
+    _sync_report(args, plan, plan.push, "send", "pull", plan.pull, _CONFLICT_HELP)
+    return 1 if plan.conflicts else 0
+
+
 # ── parser ───────────────────────────────────────────────────────────────
 def _add_song_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("song", nargs="*", help="song reference (slug, album/slug or path)")
@@ -2844,6 +2951,27 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("setlist")
     p.set_defaults(func=cmd_setlist_arc)
 
+    p = sub.add_parser("pull", help="get what is newer on the band site")
+    _add_sync_args(p)
+    p.add_argument("--theirs", action="append", default=[], metavar="NAME",
+                   help="a file in conflict: take the site's version (a copy of yours is kept "
+                        "in .rambass/replaced)")
+    p.set_defaults(func=cmd_pull)
+
+    p = sub.add_parser("push", help="send what is newer here to the band site")
+    _add_sync_args(p)
+    p.add_argument("--mine", action="append", default=[], metavar="NAME",
+                   help="a file in conflict: send your version over the site's")
+    p.set_defaults(func=cmd_push)
+
+    group = sub.add_parser("remote", help="the band site's address and token")
+    group_sub = group.add_subparsers(dest="remote_command", metavar="<subcommand>")
+    p = group_sub.add_parser("login", help="store a token made on the site")
+    p.add_argument("--url", default="https://live.rambass.com")
+    p.add_argument("--token-stdin", action="store_true",
+                   help="read the token from standard input instead of asking")
+    p.set_defaults(func=cmd_remote_login)
+
     p = sub.add_parser("mark", help="set a pipeline stage's status")
     _add_song_args(p)
     p.add_argument("stage", choices=STAGES)
@@ -2910,6 +3038,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     _remember_group_parsers(parser)
     return parser
+
+
+def _add_sync_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("song", nargs="*", help="only these songs (default: everything)")
+    p.add_argument("--media", action="store_true",
+                   help="audio, video and pictures too (off by default: they are big)")
+    p.add_argument("--dry-run", action="store_true", help="say what would happen, change nothing")
 
 
 def _remember_group_parsers(parser: argparse.ArgumentParser) -> None:

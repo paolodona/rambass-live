@@ -24,8 +24,6 @@ decision belongs to a human who is ready to listen to the result.
 
 from __future__ import annotations
 
-import pytest
-
 from rambass.provenance import (
     PIPELINE,
     fingerprint,

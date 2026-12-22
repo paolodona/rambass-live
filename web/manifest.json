@@ -1,0 +1,9 @@
+{
+  "name": "Ramba S.S. live",
+  "short_name": "Ramba live",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#130f2e",
+  "theme_color": "#130f2e",
+  "icons": [{ "src": "/web/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

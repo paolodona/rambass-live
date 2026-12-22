@@ -1,0 +1,141 @@
+"""One song: its page, its files, its facts and its history."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from ...manifest import Song
+from ...songfiles import AUDIO, suffix
+from ...timeline import parse_time_signature
+from .. import media
+from ..db.models import FileVersion
+from ..deps import CurrentUser, Db, StoreDep, require_same_origin
+from ..errors import ApiError
+from ..page import song_page
+from ..previews import DIRECT
+from ..store import Store
+
+router = APIRouter(prefix="/songs/{album}/{folder}", tags=["songs"],
+                   dependencies=[Depends(require_same_origin)])
+
+
+def get_song(album: str, folder: str, store: StoreDep) -> Song:
+    return store.song(album, folder)
+
+
+SongDep = Annotated[Song, Depends(get_song)]
+
+
+def version_shape(row: FileVersion) -> dict:
+    return row.model_dump(exclude={"seq"})
+
+
+@router.get("")
+def get_page(request: Request, db: Db, user: CurrentUser, song: SongDep) -> dict:
+    return song_page(request.app, db, song, user)
+
+
+def send_file(request: Request, store: Store, ref: str, path: str, v: str | None) -> Response:
+    if v is not None and v != store.version(ref, path):
+        # An earlier version, if this file ever had it and it was small enough to keep.
+        old = store.blob(v) if any(
+            row.sha256 == v for row in store.history(ref, path, limit=1000)) else None
+        if old is None:
+            store.open(ref, path)[0].close()  # a file that is not there says so itself
+            raise ApiError(404, "gone", "This version is not kept. Load the page again.")
+        handle, sha, size = old.open("rb"), v, old.stat().st_size
+    else:
+        handle, sha, stat = store.open(ref, path)
+        size = stat.st_size
+    return media.send(handle, size, name=path, etag=sha,
+                      cache=media.IMMUTABLE if v == sha else media.REVALIDATE,
+                      **_conditions(request))
+
+
+def _conditions(request: Request) -> dict:
+    return {"range_header": request.headers.get("range"),
+            "if_none_match": request.headers.get("if-none-match"),
+            "if_range": request.headers.get("if-range"), "head": request.method == "HEAD"}
+
+
+@router.api_route("/file", methods=["GET", "HEAD"])
+def get_file(request: Request, album: str, folder: str, path: str, store: StoreDep,
+             _user: CurrentUser, v: str | None = None) -> Response:
+    return send_file(request, store, f"{album}/{folder}", path, v)
+
+
+@router.api_route("/preview", methods=["GET", "HEAD"])
+def get_preview(request: Request, album: str, folder: str, path: str, store: StoreDep,
+                _user: CurrentUser, v: str | None = None) -> Response:
+    ref = f"{album}/{folder}"
+    if suffix(path) not in AUDIO:
+        raise ApiError(422, "not_audio", "There is nothing to listen to in this file.")
+    if suffix(path) in DIRECT:
+        return send_file(request, store, ref, path, None)
+    sha = store.version(ref, path)
+    if sha is None:
+        raise ApiError(404, "not_found", "This file is not there.")
+    previews = request.app.state.previews
+    ready = previews.ready(sha)
+    if ready is None:
+        if previews.failed(sha):
+            raise ApiError(422, "preview_failed",
+                           "This file could not be prepared for listening. It may be damaged.")
+        previews.request(ref, path, sha)
+        return JSONResponse({"status": "preparing"}, status_code=202,
+                            headers={"Retry-After": "2", "Cache-Control": "no-store"})
+    try:
+        handle = ready.open("rb")
+    except FileNotFoundError:  # trimmed this very moment
+        raise ApiError(503, "try_again", "Try that again.") from None
+    return media.send(handle, ready.stat().st_size, name=f"{path.rpartition('.')[0]}.m4a",
+                      etag=f"{sha}-m4a", cache=media.IMMUTABLE if v == sha else media.REVALIDATE,
+                      **_conditions(request))
+
+
+class Facts(BaseModel):
+    base_version: str
+    bpm: float | None = Field(default=None, gt=20, le=300)
+    key: str | None = Field(default=None, max_length=40)
+    bars: int | None = Field(default=None, ge=0, le=2000)
+    count_in_bars: int | None = Field(default=None, ge=0, le=16)
+    time_signature: str | None = Field(default=None, pattern=r"^\d{1,2}/(1|2|4|8|16)$")
+    notes: str | None = Field(default=None, max_length=20_000)
+
+
+@router.patch("/facts")
+def patch_facts(request: Request, album: str, folder: str, body: Facts, store: StoreDep, db: Db,
+                user: CurrentUser) -> dict:
+    def edit(song: Song) -> None:
+        if body.time_signature is not None:
+            song.time_signature = parse_time_signature(body.time_signature)
+        for name in ("bpm", "key", "bars", "count_in_bars", "notes"):
+            if (value := getattr(body, name)) is not None:
+                setattr(song, name, value.strip() if name == "key" else value)
+
+    store.edit_song(f"{album}/{folder}", edit, author=user.name, base_version=body.base_version,
+                    note="Song facts")
+    return song_page(request.app, db, store.song(album, folder), user)
+
+
+@router.get("/history")
+def get_history(album: str, folder: str, store: StoreDep, _user: CurrentUser, _song: SongDep,
+                path: str | None = None, limit: int = 50) -> dict:
+    rows = store.history(f"{album}/{folder}", path, limit=max(1, min(limit, 500)))
+    return {"versions": [version_shape(row) for row in rows]}
+
+
+class Restore(BaseModel):
+    version_id: str
+
+
+@router.post("/restore")
+def restore(album: str, folder: str, body: Restore, store: StoreDep, user: CurrentUser,
+            _song: SongDep) -> dict:
+    return version_shape(store.restore(f"{album}/{folder}", body.version_id, author=user.name))
+
+

@@ -1,8 +1,8 @@
 """Score the rebuilt drum part against Manlio's review pass.
 
 This is the tripwire the tuning phases are judged by. Manlio is the one song on
-*Tutti in Fila* that has been through a full review pass, so its four tracked
-MIDI files are the only ground truth in the repo:
+*Tutti in Fila* that has been through a full review pass, so a frozen copy of its
+MIDI (``tests/fixtures/manlio``) is the ground truth:
 
 ======================== ====================================================
 ``drums-quantized.mid``  input to :func:`~rambass.quantize.consolidate`
@@ -42,7 +42,13 @@ from rambass.midiio import DrumPerformance, read_drum_midi  # noqa: E402
 from rambass.quantize import ConsolidateSettings, consolidate  # noqa: E402
 from rambass.restore import fill_hat_runs  # noqa: E402
 
-MANLIO = Path(__file__).resolve().parents[1] / "songs" / "tutti-in-fila" / "09-manlio"
+#: A frozen copy of the song as it stood at commit 83e5a03, not the live folder.
+#:
+#: The live song keeps being edited -- every review pass rewrites its MIDI, and
+#: the hosted site will too -- and each edit moved the numbers below without
+#: anybody touching the code they are there to watch. ``source.url`` is blanked;
+#: everything else is the committed bytes. Do not refresh it to make a test pass.
+MANLIO = Path(__file__).resolve().parent / "fixtures" / "manlio"
 
 #: Instrument → placement class. See the module docstring: this is what makes
 #: the score a measurement of *where the hits are* rather than of the voicing,
@@ -64,18 +70,6 @@ CLASS: dict[str, str] = {
 #: the scorer drifted, and every delta the tuning phases assert stops meaning
 #: anything.
 BASELINE = (961, 126, 28)
-
-
-def _fixtures_present() -> bool:
-    return all((MANLIO / "midi" / name).exists() for name in (
-        "drums-quantized.mid", "drums-consolidated.mid", "drums-restored.mid",
-    )) and (MANLIO / "song.yaml").exists()
-
-
-pytestmark = pytest.mark.skipif(
-    not _fixtures_present(),
-    reason="Manlio's tracked MIDI is not in this checkout",
-)
 
 
 def load(variant: str):

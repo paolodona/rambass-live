@@ -1,0 +1,13 @@
+# An allow-list: only what the Dockerfile copies can ever reach an image. Songs are the band's
+# own recordings and never belong in one.
+*
+!pyproject.toml
+!uv.lock
+!src/
+!web/
+!config/
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+web/tests/

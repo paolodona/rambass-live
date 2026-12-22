@@ -20,8 +20,10 @@ Nothing outside `hosted/` imports `hosted/`. `hosted/` never imports librosa, de
 pedalboard or faster-whisper: those are jobs for the worker on Paolo's PC.
 Python 3.10 syntax and stdlib (`datetime.timezone.utc`, not `datetime.UTC`).
 
-The repo is PUBLIC. No email address, secret, Drive id, server address or audio in it,
-tests included (use `a@example.com`).
+The repo is PUBLIC. No email address, secret, server address or audio in it, tests included (use
+`a@example.com`), and no Drive id in the site's code, tests or docs. Files under `songs/` have
+carried links to files in Drive since before the site, and the git history keeps them: what protects
+those files is that they are not shared by link.
 
 ## Data directory (`LIVE_DATA_DIR`, `/data` in the container)
 
@@ -33,6 +35,7 @@ blobs/ab/<sha256>           earlier versions of files up to 5 MB (yaml, srt, mid
 previews/<sha256>.m4a       compressed streaming copies of audio
 uploads/<id>/               chunked uploads in progress
 secrets/                    Drive refresh token and service-account key, mode 0600
+before-restore-<time>/      what a restored backup replaced (`hosted/restore.py`)
 ```
 
 `config/` is refreshed from the image at start. `songs/` and `setlists/` are the
@@ -42,7 +45,8 @@ master copy and are never overwritten at start.
 
 `ENV, DATA_DIR, WEB_DIR, REPO_CONFIG_DIR, PUBLIC_URL, GOOGLE_CLIENT_ID,
 GOOGLE_CLIENT_SECRET, ALLOWED_EMAILS` (comma separated, case-insensitive),
-`ADMIN_EMAIL` (may connect Drive and issue CLI tokens), `GIT_REF, HOST, PORT, MAX_CHUNK_MB=50`.
+`ADMIN_EMAIL` (may connect Drive and issue CLI tokens), `GIT_REF, HOST, PORT, MAX_CHUNK_MB=50`,
+`MAX_DATA_GB=40` (the site's share of the disk; uploads, Drive copies and previews stop at it or before the disk is full).
 An empty allowlist lets NOBODY in. A person removed from the allowlist loses access on
 their next request, not at session expiry.
 
@@ -59,7 +63,7 @@ Eight pieces: `facts, drums, backing, count_in, lyrics, video, pedal, rehearsed`
 
 | origin | pieces that apply |
 |---|---|
-| `extracted`, `programmed` | all eight |
+| `extracted`, `programmed`, `recorded` | all eight |
 | `backing-track` | all but `drums` |
 | `a-cappella` | `video` (a title card) and `rehearsed` |
 
@@ -78,8 +82,9 @@ progress(pieces) -> (approved, total)
   is nothing. `song.status` is NEVER evidence of a file.
 * `in_progress`: something exists but is not complete (a lyrics draft, facts without `bars`).
 * `needs_listen`: complete, not approved in this version.
-* `approved`: the approved fingerprint equals the current one. `rehearsed` has no files:
-  it goes from `missing` to `approved` by a click.
+* `approved`: complete, and the approved fingerprint equals the current one. Approving a `missing` or
+  `in_progress` piece has no effect, so the site only offers it on `needs_listen`. The exception is
+  `rehearsed`, which has no files: it goes from `missing` to `approved` by a click.
 * `check_again` (true with state `needs_listen`): approved once, changed since.
 
 A fingerprint is a sha256 over the piece's own manifest fields and output files, plus the
@@ -89,7 +94,9 @@ Only pieces that apply take part. File hashes are cached by (path, size, mtime_n
 
 `blocked_by` is only for the impossible (timing lyrics with no audio at all: no base, source
 or vocal stem). Everything else is a warning and the person carries on.
-`next_action` is one plain English sentence for a musician, never a shell command.
+`blocked_by` and `warnings` are lists of plain sentences, empty when there is nothing to say.
+`next_action` is one plain English sentence for a musician, never a shell command; it is
+empty once approved.
 
 ## Clocks
 
@@ -121,10 +128,15 @@ serialised by a per-song lock. `FileVersion`: id, ref, path, sha256, size, autho
 (`restorable=False`). `edit_song` runs `save_song`, so a bad edit fails validation and changes nothing.
 `ref="_project"` addresses `setlists/*.yaml`.
 
+`write` refuses with `TooBig` a file too big for its kind (`songfiles.size_limit`): yaml 256 KB, lyrics 1 MB, MIDI
+and other text 5 MB, pictures and anything else 50 MB, audio and video 2 GB. `song.yaml`, `provenance.yaml` and setlists may not use YAML references
+(`&a`, `*a`), and names in `song.yaml` (slug, `source.audio`, `source.backing_track`, `video.lyrics`) have to stay inside the song.
+
 ## API (`/api/v1`, JSON, cookie session, same-origin for writes)
 
 Errors are `{"error": "<code>", "message": "<plain sentence>"}`. A stale write is 409 `conflict` with
-`current` (version) and `author`.
+`current` (version) and `author`. A body over 256 KB is 413 `too_big` before anything reads it (`hosted/limits.py`), except on
+the `PUT` routes that take a file.
 
 | method, path | result |
 |---|---|
@@ -141,22 +153,50 @@ Errors are `{"error": "<code>", "message": "<plain sentence>"}`. A stale write i
 | POST `/songs/{album}/{folder}/pieces/{key}/comments` | `{text}`; DELETE `/comments/{id}` own only |
 | GET `/songs/{album}/{folder}/history`; POST `.../restore` `{version_id}` | |
 | GET `/drive`, POST `/drive/connect` ... | drive router, admin only for connect |
-| `/cli/*` | bearer token: list files with shas, get, put with `base_version` |
+| POST `/songs/{album}/{folder}/uploads` | `{path, size, base_version, note?}` -> `{id, path, size, chunk_size, received:[0,2]}` |
+| GET / DELETE `/uploads/{id}` | the same shape, to resume; or give it up |
+| PUT `/uploads/{id}/chunks/{n}` | raw bytes, `application/octet-stream`, `n` from 0, every chunk `chunk_size` but the last |
+| POST `/uploads/{id}/finish` | `{sha256, base_version?}` -> `FileVersion`; 409 keeps the upload, so it can be finished again |
+| (uploads) | 413 `too_big` for its kind; 507 `disk_full`; 429 `too_many` over 5 open ones a person. The same path again replaces the first try |
+| GET/POST `/tokens`, DELETE `/tokens/{id}` | admin: the tokens the PC uses. POST `{label}` -> `{id, label, token}`, shown once. `/tokens.html` is a page for it that the server draws |
+| `/cli/*` | bearer token: `GET /cli/me`, `GET /cli/files`, `GET`/`PUT /cli/file?ref=&path=&base_version=`, `POST /cli/uploads` (with `ref`), then `/cli/uploads/{id}/...` as above |
 
-`SongRow`: `{ref, title, album, origin, position, minutes, approved, total, pieces:[{key,state,check_again,claimed_by}]}`.
+`/` sends a signed-out browser to `/signin.html`, which gets `?error=not_allowed|expired|failed` when a sign-in did not work; with no
+Google client set the server draws a "not set up yet" page there. A 401 from the API is `signed_out`: the page goes to `/signin.html`.
+Each of a piece's `outputs` also has `sha256`, for `v=`. `upload` on a piece is where a finished file for it goes,
+`{what, path, accept:[".wav"], base_version}`, or null when a file is not what it needs (`page.py:upload_place`): the card draws the
+upload button from it, and a `path` without an ending takes the chosen file's. The drums of an `extracted` song never have one: they are
+corrected in `song.yaml`. `claimed_by`, `approved_by` and `author` in a page are
+display names. A comment is `{id, piece, text, author, mine, created_at}`. `base_version` for a file
+that is not there yet is `null` (left out in a query string). A 202 from `/preview` is not an error: ask again after 2 s.
+In `/set`, `todo[].title` is the song's title and `todo[].piece_title` the piece's; songs that are
+not in `setlists/gig.yaml` come last in `order` with `position: null`.
+`skill` is one of `listen, facts, drums, mix, words, video, pedal, band`.
+
+`SongRow`: `{ref, title, album, origin, position, minutes, approved, total, pieces:[{key,state,check_again,claimed_by}], problem}`.
+`problem` is null, or a sentence for a song the site cannot read; its `pieces` are empty then.
 `SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,bars,count_in_bars,time_signature,notes},
 sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
 `drive.state` is `synced|waiting|failed|off`.
+
+## Running it on this machine
+
+`scripts/dev_live.py` serves the real app on 127.0.0.1 with a copy of this checkout's songs and a page that stands in for
+Google (`/dev/as/admin|member|stranger` signs in at once). The way in exists only in that file, which is not in the image.
+`node web/tests/dev-server.mjs` serves the pages alone, on made-up data.
 
 ## Extension points
 
 * `hosted/app.py` includes every router in `hosted/routers/__init__.py:ROUTERS`, then the drive router,
   and calls `drive.start(app)` / `drive.stop(app)` in the lifespan.
+* `app.state` has `settings, engine, store, previews, uploads`.
 * `hosted/deps.py` exports `Db, CurrentUser, AdminUser, StoreDep, require_same_origin, ApiError`.
 * Models: `hosted/db/models.py` (migration `0001`) and `hosted/drive/models.py` (migration `0002`,
   in the same `versions/` folder).
 * `web/app.js` routes `#/`, `#/song/<album>/<folder>`, `#/show`. A card is
-  `web/cards/<piece>.js` exporting `render(el, piece, song, ctx)`; `ctx` has `api`, `me`, `refresh()`.
+  `web/cards/<piece>.js` exporting `render(el, piece, song, ctx)`; `ctx` has `api`, `me`, `refresh()`,
+  `drafts`, `approve(piece)`, `claim(piece, bool)`. A card may also export `action(piece, song, ctx)`, its one
+  obvious button (`{label, run(el)}` or null); see `web/cards/README.md`. Also `#/drive`.
 
 ## Google Drive
 
@@ -187,3 +227,34 @@ Show/  Inbox/  Songs/<Album title>/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,
 * Deleted in Drive: mark missing and offer "put back". Never delete on our side, and never delete or
   overwrite a file the app did not create. `.RPP` files are read, never written.
 * No token or key in a log, an error body or the database. They live in `/data/secrets`.
+
+### Drive API
+
+Anyone signed in may look, check now, and settle a file. Connecting, keys and the self test are the admin's.
+
+| method, path | result |
+|---|---|
+| GET `/drive` | `DriveStatus`; always 200, also when Drive is off or broken |
+| POST `/drive/connect` | `{url}`: send the browser there. Google returns to `/api/v1/drive/oauth/callback`, which redirects to `/?drive=<result>#/`: `connected`, `access_denied`, `expired`, `no_scope`, `no_refresh`, `wrong_account`, `api_off`, `google`, `admin_only` |
+| POST `/drive/disconnect` | forgets the token; nothing in Drive changes |
+| PUT / DELETE `/drive/service-account` | `{key: "<the JSON file's text>"}` -> `{reader_email}` |
+| POST `/drive/share` | gives the reader (service account) Viewer on `Rambass Live/` |
+| POST `/drive/check` | 202, look at Drive now |
+| POST `/drive/selftest` | `{phase: "start"\|"check"\|"clean"}` -> `{ok, steps:[{key,title,ok,detail}], todo:[sentence]}` |
+| POST `/drive/files/{id}/resolve` | `{action}`, one of the `actions` of that entry in `attention`; 202 |
+| GET `/drive/inbox` | `{files:[{id,name,size,modified_at,author,state,ref,message}]}`, state `new\|copying\|done\|failed` |
+| POST `/drive/inbox/{id}/assign` | `{ref, folder: source\|stems\|midi\|render\|video\|practice\|reaper\|lyrics, replace?}`; 202, or 409 `exists` |
+
+`DriveStatus`: `{state: off|setup|ok|working|problem, headline, detail, is_admin, folder_url, last_checked_at,
+counts:{synced,waiting,failed,conflict,missing}, steps:[{key,title,done,help}], problems:[{code,message}],
+attention:[{id,kind,ref,path,name,message,actions:[{action,label}]}], skipped:[{name,where,message}], inbox_count,
+account, reader_email, free_bytes}` (the last three are null for anybody but the admin).
+
+`hosted/drive/__init__.py` exports `router`, `start(app)`, `stop(app)` and
+`piece_state(session, ref, paths) -> {"state": ...} | None` for `SongPage`. It reads `app.state.settings`,
+`app.state.engine` and `app.state.store`. `drive/fake.py` is the in-memory Drive the tests use.
+Setting it up is in `docs/drive-setup.md`; `scripts/drive_probe.py` is the self test without the page.
+
+* A file removed on the site stays in Drive: the site never deletes anything there.
+* The app may give the reader its Viewer access itself (POST `/drive/share`), as the folder is its own.
+* A site version of a file a person made in Drive goes up beside it as `name (site).ext`.

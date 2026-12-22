@@ -1,0 +1,30 @@
+# Production stack on the shared VPS (docs/deploy-live.md). Nginx Proxy Manager reaches the
+# container over the external `proxy` network as live-prod-live-1:8000; no ports are published.
+# Settings and secrets come from .env next to this file (see .env.deploy.example).
+services:
+  live:  # unique on the shared proxy network: never "web" or "api"
+    build:
+      context: .
+      args:
+        GIT_REF: ${GIT_REF:-unknown}
+    restart: unless-stopped
+    init: true
+    mem_limit: 768m
+    env_file: .env
+    volumes:
+      - live_data:/data  # database, songs, previews, Drive keys: survives rebuilds
+    networks:
+      - default
+      - proxy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  live_data:
+
+networks:
+  proxy:
+    external: true

@@ -282,8 +282,7 @@ def test_a_section_that_declares_nothing_keeps_its_dynamics():
 
 
 def test_the_backbeat_velocity_round_trips_through_song_yaml(project):
-    from rambass.manifest import load_song, save_song
-    from rambass.manifest import Song
+    from rambass.manifest import Song, load_song, save_song
 
     directory = project.songs_dir / "a" / "01-a"
     item = Song(slug="a", title="A", bpm=60.0, directory=directory,

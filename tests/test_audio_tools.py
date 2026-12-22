@@ -14,7 +14,6 @@ import pytest
 
 from rambass.audio import AudioError, ffmpeg_path, ffprobe_path, locate_tool
 
-
 # ── RAMBASS_FFMPEG ───────────────────────────────────────────────────────────
 #
 # Windows installs ffmpeg somewhere like
