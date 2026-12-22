@@ -20,7 +20,9 @@ from .auth.google import GoogleOidc
 from .db.session import make_engine, migrate
 from .deps import Db, optional_user, require_same_origin
 from .errors import install_error_handlers
+from .jobs import Jobs
 from .limits import BodyLimit
+from .peaks import Peaks
 from .previews import Encoder, Previews, encode_m4a
 from .room import Room
 from .routers import ROUTERS
@@ -96,17 +98,20 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
         migrate(engine)
     root = prepare_project(data, settings.repo_config_dir or REPO / "config")
     store = Store(root, data / "blobs", engine)
-    room = Room(data, engine, settings.max_data_gb * 1024**3)
+    room = Room(data, engine, settings.max_data_gb * 1024**3, reclaim=store.drop_oldest)
     previews = Previews(data / "previews", store, encode, room=room)
     store.subscribe(previews.on_change)
     uploads = Uploads(data / "uploads", engine, store, settings.max_chunk_mb * 1024 * 1024,
                       room=room)
+    jobs = Jobs(engine, store, uploads)
+    peaks = Peaks(data / "previews", store)
     if drive is True:
         drive = _drive()
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         uploads.clear_stale()
+        jobs.start()
         # Reading every song once fills the checksum cache, so the first person after a restart
         # does not wait for gigabytes of audio to be read.
         threading.Thread(target=_warm, args=(engine, store), name="warm", daemon=True).start()
@@ -123,6 +128,8 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
             if started:
                 await _maybe(drive.stop(app))
             previews.stop()
+            jobs.stop()
+            peaks.stop()
 
     app = FastAPI(title="live", docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
@@ -132,6 +139,8 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
     app.state.store = store
     app.state.previews = previews
     app.state.uploads = uploads
+    app.state.jobs = jobs
+    app.state.peaks = peaks
     app.state.oidc = oidc or GoogleOidc(settings)
     app.state.drive_module = drive or None
     for router in ROUTERS:

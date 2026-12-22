@@ -34,6 +34,17 @@ function server({ failOnce = -1, chunk = 4 } = {}) {
   };
   return got;
 }
+test('the recording can be sent from any place that needs it, first or again', async () => {
+  installDom();
+  const { recordingUpload } = await import('../lib/recording.js');
+  const { h } = await import('../lib/dom.js');
+  const place = { path: 'source/cover', accept: ['.wav', '.mp3'], base_version: null, what: 'the original recording' };
+  const host = h('div'); const ctx = { refresh: async () => {} };
+  assert.equal(recordingUpload(host, { ...song, recording: place }, ctx).querySelector('button').textContent, 'Upload the original recording');
+  assert.equal(recordingUpload(host, { ...song, recording: { ...place, base_version: 'v' } }, ctx).querySelector('button').textContent, 'Upload a new version of the recording');
+  assert.equal(recordingUpload(host, { ...song, recording: null }, ctx).querySelector('button'), null);
+});
+
 const TO = { path: 'render/cover.wav', accept: ['.wav'], base_version: 'v1', what: 'the backing track' };
 
 test('a file goes up in parts, a dropped part is sent again, and progress ends at 1', async () => {

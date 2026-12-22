@@ -517,3 +517,14 @@ def test_a_record_that_goes_round_in_circles(full):
     assert not any("broken" in text for text in drums.warnings)  # it came to an end by itself
     put(full, "provenance.yaml", "[" * 5000)
     assert "may be out of date" in by_key(full)["drums"].warnings[0]
+
+
+def test_a_part_written_here_says_which_sections_are_still_empty(make):
+    song = make(drums_origin="programmed", bars=12, drum_additions=[Addition(5, 1.0, "kick", 96)],
+                sections=[Section("intro", 1), Section("verse", 5), Section("out", 9)])
+    put(song, "midi/drums-restored.mid", midi())
+    consolidated = put(song, "midi/drums-consolidated.mid", midi())
+    said = "Nothing is played yet in intro and out."
+    assert said not in by_key(song)["drums"].warnings  # somebody's own file: it may be meant so
+    provenance.stamp(song, consolidated, step="drums from scratch")
+    assert said in by_key(song)["drums"].warnings

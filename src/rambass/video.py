@@ -31,8 +31,12 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .audio import ffmpeg_path, run
+from .audio import SOUND_INPUT, ffmpeg_path, run
 from .timeline import Timeline
+
+#: As :data:`rambass.audio.SOUND_INPUT`, for a picture: nothing that can name another file.
+PICTURE_INPUT = ("-protocol_whitelist", "file", "-format_whitelist",
+                 "image2,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe,gif")
 
 CUE_RE = re.compile(
     r"^\[\s*bar\s+(?P<bar>\d+)(?:[.:](?P<beat>\d+(?:\.\d+)?))?\s*\]\s*(?P<rest>.*)$",
@@ -241,10 +245,10 @@ def render_video(
             raise FileNotFoundError(f"image cue points at a missing file: {path}")
         resolved.append((path, start, min(end, duration)))
     for path, _, _ in resolved:
-        cmd += ["-loop", "1", "-i", str(path)]
+        cmd += [*PICTURE_INPUT, "-loop", "1", "-i", str(path)]
 
     if audio:
-        cmd += ["-i", str(audio)]
+        cmd += [*SOUND_INPUT, "-i", str(audio)]
 
     filters: list[str] = []
     current = "[0:v]"
@@ -430,7 +434,7 @@ def card_command(
         path = Path(background)
         if not path.is_file():
             raise FileNotFoundError(f"card background is missing: {path}")
-        cmd += ["-loop", "1", "-i", str(path)]
+        cmd += [*PICTURE_INPUT, "-loop", "1", "-i", str(path)]
         filters.append(
             f"[1:v]scale={settings['width']}:{settings['height']}"
             f":force_original_aspect_ratio=decrease,"

@@ -52,11 +52,11 @@ export async function sendFile(ref, to, file, { onProgress = () => {}, pause = 2
 export function uploader() {
   const el = h('div', { class: 'upload' });
   let busy = false;
-  function draw(piece, song, ctx) {
+  function draw(piece, song, ctx, { lead = true, label = '' } = {}) {
     if (busy) return;
     const to = piece.upload;
     if (!to) { fill(el); return; }
-    const wanted = ['missing', 'in_progress'].includes(piece.state);
+    const wanted = lead && ['missing', 'in_progress'].includes(piece.state);
     const slot = h('div', { class: 'slot' });
     const note = h('p', { class: 'quiet', role: 'status' });
     const input = h('input', { type: 'file', accept: to.accept.join(','), hidden: true, onchange: () => {
@@ -75,8 +75,8 @@ export function uploader() {
         await ctx.refresh();
       }, { onReload: ctx.refresh });
     } });
-    const btn = button(to.base_version ? 'Upload a new version' : `Upload ${to.what}`, { class: wanted ? 'primary' : '',
-      'data-focus': `${piece.key}-upload`, 'aria-describedby': `title-${piece.key}`,
+    const btn = button(label || (to.base_version ? 'Upload a new version' : `Upload ${to.what}`), { class: wanted ? 'primary' : '',
+      'data-focus': `${piece.key}-upload`, 'aria-describedby': label ? undefined : `title-${piece.key}`,
       onclick: () => { if (btn.getAttribute('aria-disabled') !== 'true') input.click(); } });
     fill(el, btn, input, note, slot);
   }

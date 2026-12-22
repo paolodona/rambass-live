@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlalchemy import Engine
@@ -19,17 +20,27 @@ def free_bytes(folder: Path) -> int:
 
 
 class Room:
-    def __init__(self, data: Path, engine: Engine, budget: int) -> None:
+    def __init__(self, data: Path, engine: Engine, budget: int,
+                 reclaim: Callable[[], bool] | None = None) -> None:
         self.data = Path(data)
         self.engine = engine
         self.budget = budget
+        #: Gives up one thing that is only nice to have; False when there is nothing left.
+        self.reclaim = reclaim
 
     def fits(self, size: int, keep_free: int) -> bool:
         """Can these bytes be written now, with `keep_free` left over? Cheap: asked per part."""
         return free_bytes(self.data) - size >= keep_free
 
     def enough(self, size: int, keep_free: int) -> bool:
-        """The same for a file that is about to be promised, on top of all promises."""
+        """The same for a file that is about to be promised, on top of all promises. Earlier
+        versions of big files make way for it."""
+        while not self._enough(size, keep_free):
+            if self.reclaim is None or not self.reclaim():
+                return False
+        return True
+
+    def _enough(self, size: int, keep_free: int) -> bool:
         with Session(self.engine) as db:
             uploads = list(db.exec(select(Upload.id, Upload.size, Upload.chunk_size)))
         coming = sum(max(0, whole - _parts(self.data / "uploads" / upload_id) * chunk)

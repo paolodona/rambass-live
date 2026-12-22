@@ -31,7 +31,7 @@ those files is that they are not shared by link.
 live.db                     SQLite, WAL, alembic
 project/                    a normal rambass project root (pyproject.toml marker,
                             songs/, setlists/, config/): the existing Python runs on it
-blobs/ab/<sha256>           earlier versions of files up to 5 MB (yaml, srt, mid, png)
+blobs/ab/<sha256>           earlier versions of files up to 5 MB, and the last two of bigger ones people send
 previews/<sha256>.m4a       compressed streaming copies of audio
 uploads/<id>/               chunked uploads in progress
 secrets/                    Drive refresh token and service-account key, mode 0600
@@ -124,8 +124,10 @@ class Store:
 
 `ref` is `"album/folder"`. `base_version=None` means "must not exist yet". Writes to one song are
 serialised by a per-song lock. `FileVersion`: id, ref, path, sha256, size, author, source
-(`site|drive|cli|job`), note, created_at, removed. Files over 5 MB are recorded without a blob
-(`restorable=False`). `edit_song` runs `save_song`, so a bad edit fails validation and changes nothing.
+(`site|drive|cli|job`), note, created_at, removed. A file over 5 MB is recorded without a
+blob (`restorable=False`) while it is in use; when it is replaced or removed under `render/`, `video/` or
+`source/` its last two earlier versions stay and can be put back, within the data budget, the one replaced
+longest ago going first (`drop_oldest`, called by `Room` when an upload needs the room). `edit_song` runs `save_song`, so a bad edit fails validation and changes nothing.
 `ref="_project"` addresses `setlists/*.yaml`.
 
 `write` refuses with `TooBig` a file too big for its kind (`songfiles.size_limit`): yaml 256 KB, lyrics 1 MB, MIDI
@@ -151,7 +153,7 @@ the `PUT` routes that take a file.
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/approval` | body `{fingerprint}`; 409 if it moved |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/claim` | who is on it; claims never block anybody |
 | POST `/songs/{album}/{folder}/pieces/{key}/comments` | `{text}`; DELETE `/comments/{id}` own only |
-| GET `/songs/{album}/{folder}/history`; POST `.../restore` `{version_id}` | |
+| GET `/songs/{album}/{folder}/history`; POST `.../restore` `{version_id}` | an earlier `song.yaml` takes the drum notes along and has the drum part made again: the answer then says `remaking: ["drums"]` |
 | GET `/drive`, POST `/drive/connect` ... | drive router, admin only for connect |
 | POST `/songs/{album}/{folder}/uploads` | `{path, size, base_version, note?}` -> `{id, path, size, chunk_size, received:[0,2]}` |
 | GET / DELETE `/uploads/{id}` | the same shape, to resume; or give it up |
@@ -178,6 +180,8 @@ not in `setlists/gig.yaml` come last in `order` with `position: null`.
 `SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,bars,count_in_bars,time_signature,notes},
 sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
 `drive.state` is `synced|waiting|failed|off`.
+`SongPage` also has `recording`, where the original recording goes, in the shape of `upload` (null for an a cappella song and one
+left out of the set), so it can be sent whatever state the cards are in (`web/lib/recording.js`); and `no_words`, `title_only`.
 
 ## Running it on this machine
 
@@ -270,6 +274,14 @@ register(kind, fn, title=...)                            # a light kind, run on 
 
 `Job`: id, ref, kind, title, where (`server|worker`), state (`waiting|running|done|failed|cancelled`),
 progress 0..1, message (a plain sentence), author, created_at, started_at, finished_at.
+`fn(run) -> str | None` returns the sentence to show. `run.work("midi/a.mid", ...)` is a `Song` in a
+throwaway folder with those files, so the functions of the rest of the package and
+`provenance.stamp` work as they are; `run.save(song, "midi/b.mid", ...)` puts the results in the song
+and carries their stamps over; `run.progress(0..1, "sentence")`; `run.ref`, `.song`, `.params`,
+`.author`, `.store`. `raise JobFailed("A sentence.")` or any `StoreError` is shown as it is.
+`register(..., needs=lambda song: "" or "What is missing.", fields=("tempo", ...))`: `fields` are the
+parts of `song.yaml` whose change makes a running job start over; without it, all of it.
+`hosted/drum_jobs.py` gives `rebuild(run)`, or registers itself on import.
 One light job at a time. A job reads files at known versions and writes its outputs through
 `Store.write` with `source="job"`; if an input moved while it ran it says so and writes nothing over newer work.
 
@@ -281,17 +293,22 @@ One light job at a time. A job reads files at known versions and writes its outp
 | `pedal_midi` | server | `midi/gx100.mid` |
 | `stems`, `drums_transcribe`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes |
 
-The worker is `rambass worker` on Paolo's PC: it polls over https with a CLI token (nothing connects
+The worker ([worker.md](worker.md)) is `rambass worker` on Paolo's PC: it polls over https with a CLI token (nothing connects
 in to the PC), downloads inputs into its own work folder, never into the repo's `songs/`, runs the
 existing command there and uploads the result. A worker job is a kind from the table plus checked
 parameters: the site can never send it a command line. A job whose worker disappears goes back to waiting.
+The worker says which kinds it can do and why not the others; the site does not offer those.
 
 | method, path | |
 |---|---|
 | POST `/songs/{a}/{f}/jobs` `{kind, params}` | 201 Job; 400 with what is missing |
-| GET `/songs/{a}/{f}/jobs`, GET `/jobs/{id}`, DELETE `/jobs/{id}` | list, follow, cancel |
+| GET `/songs/{a}/{f}/jobs` | `{jobs: [newest of each kind], kinds: {kind: {title, where, can, why}}, worker}` |
+| GET `/jobs/{id}`, DELETE `/jobs/{id}` | follow, cancel |
 | GET `/worker` | `{online, last_seen}` |
-| `/cli/worker/*` | bearer only: claim, heartbeat, finish, fail |
+| `/cli/worker/*` | bearer only (`finish` can be repeated after a lost answer: what is saved already is not saved twice; `fail` with `closing: true` hands the job back without counting a try): claim, `jobs/{id}/heartbeat`, `jobs/{id}/uploads` and `uploads/*`, `jobs/{id}/finish`, `jobs/{id}/fail` |
+
+In a card: `jobWidget({ref, kind, label, ctx, params, onDone})` from `web/lib/jobs.js`.
+A recording to look at and drag things on: `waveform({...})` from `web/lib/waveform.js`.
 
 ### Editor routes
 
@@ -299,11 +316,61 @@ Every write takes `base_version` and answers with the new one; 409 as everywhere
 
 | route | owner file |
 |---|---|
-| GET/PUT `/songs/{a}/{f}/lyrics` `{base_version, cues:[{start,end,text}]}`, POST `.../lyrics/import` | `routers/lyrics.py` |
-| GET/PUT `/songs/{a}/{f}/words` (plain `lyrics.txt`, the words before they are timed) | `routers/lyrics.py` |
-| GET `/songs/{a}/{f}/drums` (grid by section), PUT `.../drums/edits`, notes and section-done routes | `routers/drums.py` |
+| GET `/songs/{a}/{f}/lyrics` | `{version, broken, cues, waiting, words:{version,text}, problems:[{cue,text}], sources:[{path,version,broken,clock,cues}], count_in, timed_on, recording:{pairs,how}, screen, images}` |
+| PUT `/songs/{a}/{f}/lyrics` `{base_version, cues:[{start,end,text}], timed_on?:{path,bar1?,count_in?}}` | writes `lyrics.srt` with `rambass.lyrics`; `{version, cues, problems}` |
+| POST `/songs/{a}/{f}/lyrics/check` `{cues}`, POST `.../lyrics/import` `{name, text}` | `{problems}`, `{cues}`: nothing is written |
+| GET/PUT `/songs/{a}/{f}/words` `{base_version, text}` | `lyrics.txt`, the words before they are all timed: one phrase per line, an empty line is a verse break |
+| GET `/songs/{a}/{f}/drums` (grid by section), PUT `.../drums/edits`, notes and section-done routes (see below) | `routers/drums.py` |
 | PUT `/songs/{a}/{f}/sections`, PUT `/songs/{a}/{f}/pedal` | `routers/arrangement.py` |
-| GET `/show`, GET `/show/export` | `routers/show.py` |
-| GET `/songs/{a}/{f}/peaks?path=` waveform peaks for an audio file | `routers/jobs.py` |
+| GET `/show?setlist=`: each song's length, what stops it and what waits for a yes; GET `/show/export?setlist=&click=`: a zip sent as it is read (`hosted/show.py`, `hosted/zipstream.py`) with media, `show.rbs` with paths relative to itself, the ReaScript and two sheets. Never a `.RPP` | `routers/show.py` |
+| GET `/songs/{a}/{f}/peaks?path=` `{rate, seconds, peaks}` (base64 int8 low, high pairs), 202 while it is made | `routers/jobs.py` |
 
-`gx100.not_needed: true` in `song.yaml` says the song needs no pedal change; the pedal piece is then complete.
+Lyric times in the editor (`web/editors/lyrics*.js`) are always on the show clock. `recording.pairs` maps a
+recording onto it (`[recording seconds, show seconds]`), and `recording.how` says how far to trust that:
+`measured` from `practice/align.yaml`, `saved` when somebody set bar 1 by ear, `guess` otherwise. A bar 1 set by
+ear is kept in the note of the `lyrics.srt` version timed with it; the site never writes `align.yaml`, because
+the drum transcription reads it.
+
+`video.no_words: true` in `song.yaml` says nobody sings in the song: lyrics are complete and the video is only its title card
+(`title_only`, as for an a cappella song). Timed words win over it. PUT `/songs/{a}/{f}/no-words` `{base_version, no_words}` answers
+with the `SongPage`.
+
+`timed_on` is saved also when no line moved: the version stays, and its note gets a new row in the history (`Store.remark`).
+
+`gx100.not_needed: true` in `song.yaml` says the song needs no pedal change; the pedal piece is then complete. Listed changes win over it.
+
+`PUT .../sections` takes `{base_version, sections:[{name, bar, beat, was}]}` and answers with the `SongPage`. `was` is
+`{bar, beat}` of the section in the version being edited, null for a new one: that is how its note and how its drums are
+played (`backbeat`, `voicing`, `hats`) move along. `PUT .../pedal` takes `{base_version, changes:[{bar, memory, name}],
+not_needed}` and answers with the `SongPage`; GET `.../pedal` is `{version, not_needed, changes:[+ problem], sounds:[{memory,
+name}], map_problem}`. GET `.../arrangement` is `{recording: {source, anchors:[{bar, beat, at}]} | null, tempo_changes}`, read
+from `practice/align.yaml`. The site never writes that file: bar 1 marked by ear stays in the browser that marked it.
+A pedal change can only be at the start of a bar, also where a section starts in the middle of one.
+
+### Drums (`routers/drums.py`, `drum_edits.py`, `drum_jobs.py`, `web/editors/drums*.js`)
+
+| route, under `/songs/{a}/{f}/drums` | |
+|---|---|
+| GET `` | the part by section, notes, ticks, what can be listened to and why not; `?scratch=true` shows an empty grid for a song that waits for a recording |
+| POST `/preview` `{sections}` | the same with other section settings; saves nothing |
+| PUT `/edits` `{base_version, edits, sections}` | all or nothing; answers like GET. `edits`: `{kind: missing-hit, extra-hit, swap-hit or velocity, bar, beat, instrument, swap_to?, velocity?}`; `sections`: `{bar, beat, hats?, voicing?, backbeat?}` |
+| POST `/notes`, POST `/notes/act` `{key, action, base_version?}` | promote, demote, dismiss, reopen, remove. Only promote and demote change the part, so only they take `base_version` |
+| PUT `/done` `{bar, beat, done}` | no `base_version`: two people ticking different sections both count |
+| GET `/clip?side=&bar=&beat=&v=` | one section of `ref`, `ref-band`, `cand` or `cand-band` as FLAC, cut on that side's own clock |
+
+* The grid is computed (`drum_jobs.build`), it is what `drums_rebuild` would write now. The steps and settings are those of
+  `drums clean`, `consolidate` and `restore`, held to them byte for byte by `tests/hosted/test_drums_build.py`.
+* An edit is a line in `song.yaml`, through `review.promote_notes` and `demote_note`; for an `extracted` song also a promoted
+  note. A part written on the site keeps no notes about its own hits.
+* A MIDI file changed by hand is never replaced without `{"replace": true}`. Sections are voted on for the first time only
+  with `{"even_out": true}`. New code alone does not make a part again.
+* An edit changes only the hits it names. A line of `drums.additions` without a loudness takes the middle one of its drum, so
+  another edit could move it; the site writes down the loudness it had (`drum_edits.and_nothing_else`).
+* `bars: 0` in the answer means the length is not known: the grid then goes on to the last hit there is.
+* `take_behind` is true when the tempo changed after `drums-raw.mid` was made. Its hits are where they were played, on bars that
+  moved; `drums_transcribe` puts that right, a rebuild does not.
+* `not_evened` is a sentence when a part that was evened out has one section left, else "". Voting would make the whole song one
+  bar, so the part is built from `drums-quantized.mid`, and `drums-consolidated.mid` stays where it is, unused.
+* `?bar1=<seconds>` on GET, `/preview`, `/edits`, `/notes/act` and `/clip` says where bar 1 is in the recording, as marked by
+  ear in that browser. It is used only when there is no `practice/align.yaml`, and never saved.
+* The band under the new part is `practice/no_drums-aligned.wav` or nothing.

@@ -1,0 +1,91 @@
+# The worker: heavy jobs on the PC
+
+live.rambass.com is a small server. When somebody presses "Split the recording", "Make the video",
+"Write a first draft of the words", "Write out the drums" or "Play the drum part", the work waits
+until a program on Paolo's PC takes it. The site says so: while the PC is off it says the job waits.
+
+The program asks the site for work over https. Nothing connects in to the PC, no port is opened, and
+the site can only ask for the jobs in the table in `src/rambass/worker.py`, with values from fixed
+lists. It never sends a command.
+
+## Start it
+
+Once:
+
+1. Sign in this PC, if `rambass push` has never been used here: make a token at
+   <https://live.rambass.com/tokens.html> and give it to `rambass remote login`.
+2. See what this PC can do:
+
+   ```powershell
+   cd C:\Users\<you>\prj\rambass-live
+   .venv\Scripts\rambass worker --check
+   ```
+
+   It takes half a minute, because it has the drum plug-in play one bar. "no" comes with the reason,
+   and the site shows that reason instead of the button.
+
+Then, whenever the PC should work for the band:
+
+```powershell
+cd C:\Users\<you>\prj\rambass-live
+.venv\Scripts\rambass worker
+```
+
+Leave the window open. Ctrl+C stops it; a job it was in the middle of waits for the next start.
+`--once` does what is waiting now and stops.
+
+### Start it by itself when you sign in to Windows
+
+In PowerShell, in the repo folder:
+
+```powershell
+$repo = (Get-Location).Path
+$do = New-ScheduledTaskAction -Execute "$repo\.venv\Scripts\rambass.exe" -Argument "worker" -WorkingDirectory $repo
+$when = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$how = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0
+Register-ScheduledTask -TaskName "Ramba worker" -Action $do -Trigger $when -Settings $how
+```
+
+It runs as you, in a window. `Unregister-ScheduledTask -TaskName "Ramba worker"` takes it away.
+A PC that is asleep does no work: the job starts when it wakes up.
+
+## What each job needs here
+
+| job | needs | about, for a five minute song |
+|---|---|---|
+| Split the recording | ffmpeg, `uv pip install -e ".[separate]"` | several minutes on the processor |
+| Write out the drums | ffmpeg, `.[audio]`, and the split recording | a few minutes |
+| First draft of the words | ffmpeg, `.[lyrics]` | several minutes |
+| Play the drum part | `.[vst]` and EZdrummer 3 with a working licence | about a minute |
+| Make the video | ffmpeg | a few minutes |
+
+The times are guesses for this kind of PC, not measurements. The first split and the first draft
+also download their models.
+
+**EZdrummer without a licence starts normally and plays silence.** So a silent result counts as a
+failure, here and at the start-up check. Once the licence works again, start the worker again.
+
+## Where it works
+
+In `%LOCALAPPDATA%\rambass-worker` (`--folder` for another place; it refuses a folder inside the
+repo). It never reads or writes the repo's `songs/`. The files of the last job stay there until the
+next one, and everything its command printed is in `last-job.txt`. The whole folder can be deleted
+while the worker is not running.
+
+It uses the code and `config/` of this checkout. After a deploy, `git pull` here and start it again.
+
+## When something goes wrong
+
+* **The connection drops.** It keeps working, waits, and goes on with the download or upload where it
+  was. The site gives the job back to the queue after two and a half minutes of silence; when the PC
+  comes back first, it carries on.
+* **The PC is switched off in the middle.** At the next start it takes the same job again. If the heavy
+  part was finished it only sends the result. A job that stops the PC three times is given up.
+* **Somebody changes the song meanwhile**, in a part that matters for the job, or saves a newer result:
+  nothing is written over it, and the site says so.
+* **You close the worker during a job.** The job goes back to the queue, and that does not count as one
+  of the three.
+* **"... is not a recording that can be read"**: what was uploaded is not sound, whatever its name says.
+  ffmpeg is only allowed to open real audio formats here, never a playlist that points to other files.
+* **"This did not work on Paolo's computer"** on the site: read `last-job.txt`.
+* **"a worker is running already"**: only one can use a folder. Close the other window.

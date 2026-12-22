@@ -304,6 +304,12 @@ def song_artifacts(song: Song) -> dict[str, Path]:
         name: path for name, path in candidates.items()
         if path is not None and Path(path).exists()
     }
+    # A file left from before somebody said the song needs no pedal change, or starts without a
+    # count-in, would still sound and still switch the pedal. It is not part of this song.
+    needed = required_artifacts(song)
+    for name in ("sticks", "gx100"):
+        if name not in needed:
+            found.pop(name, None)
     # What actually goes on the VIDEO track: one item per region, never two. A
     # song's own lyric video wins because it already carries its title card as
     # its count-in lead-in (see video.py); the standalone card is for a song that
@@ -349,7 +355,14 @@ def required_artifacts(song: Song) -> tuple[str, ...]:
     """
     if song.drums_origin == "a-cappella":
         return ("screen",)
-    return ("backing", "sticks", "gx100", "screen")
+    # A song that starts without a count-in has no sticks, and one played on one
+    # sound from start to end (`gx100.not_needed`) sends the pedal nothing.
+    needs = ["backing", "sticks", "gx100", "screen"]
+    if song.count_in_bars == 0:
+        needs.remove("sticks")
+    if song.gx100_not_needed and not song.patch_changes:
+        needs.remove("gx100")
+    return tuple(needs)
 
 
 def _measured_duration(path: Path) -> float | None:
@@ -390,6 +403,11 @@ def plan_show(
         measured = length is not None
         if length is None:
             length = count_in + timeline.bar_beat_to_seconds(song.total_bars() + 1, 1.0)
+            # The video runs on the show clock too. A guess shorter than it would lay
+            # the end of this song's words over the start of the next one.
+            screen = found.get("screen")
+            if screen and measure is not None and screen.suffix.lower() == ".mp4":
+                length = max(length, measure(screen) or 0.0)
 
         slots.append(ShowSlot(
             song=song, index=index, start=cursor, length=length,

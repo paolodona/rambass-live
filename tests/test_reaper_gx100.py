@@ -399,6 +399,16 @@ def test_region_length_falls_back_to_bars_and_says_so(song):
     assert any("length is a guess" in r[1] for r in _records(script, "NOTE"))
 
 
+def test_a_video_longer_than_the_guess_does_not_run_into_the_next_song(song):
+    """Bars not counted yet, video made already: seen on the first export with one."""
+    from rambass.reaper import plan_show
+
+    _stub_artifacts(song, backing=False)
+    slots = plan_show([song, song], measure=lambda p: 500.0 if p.suffix == ".mp4" else None)
+    assert slots[0].length == pytest.approx(500.0) and not slots[0].measured
+    assert slots[1].start >= 500.0
+
+
 def test_a_song_with_nothing_built_still_gets_a_region(song):
     """The order has to stay visible while the songs are still being made."""
     script = build_setlist_script([song], measure=lambda p: None)

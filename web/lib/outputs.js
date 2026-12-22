@@ -51,7 +51,8 @@ export function lyricViewer(song, output, media = songMedia(song)) {
       return;
     }
     const lyrics = lyricClock(output.path);
-    const usable = media.filter((m) => cueOffset(lyrics, m.clock, song.facts) !== null);
+    // Nobody sings along to the stick clicks.
+    const usable = media.filter((m) => cueOffset(lyrics, m.clock, song.facts) !== null && !/^render\/(sticks|click)\b/.test(m.path));
     let player = null; let offset = 0; let lit = -1; let handsOff = 0;
     const lines = cues.map((cue, i) => {
       const at = cue.bar ? `bar ${rulerBar(cue.bar, song.facts)}` : clock(cue.start);
@@ -96,7 +97,7 @@ export function lyricViewer(song, output, media = songMedia(song)) {
     }
     if (usable.length) choose(usable[0]);
     const why = usable.length ? 'Press a line to hear it.'
-      : media.length ? 'The recordings here do not start where these words do, so the lines cannot follow them.'
+      : media.length ? 'The lines cannot follow the recording here. To hear them together, open the lyrics with the button above and choose Watch.'
         : 'There is nothing to play yet, so the lines cannot follow the song.';
     fill(el, h('h4', {}, `${output.label}, ${plural(cues.length, 'line')}`), picker, stage, h('p', { class: 'quiet' }, why), box);
   });

@@ -6,9 +6,11 @@ One file per piece, named after its key in `src/rambass/pieces.py`. The song pag
 ```js
 export function render(el, piece, song, ctx) {}      // required: fill el
 export function action(piece, song, ctx) {}          // optional: {label, run(el)} or null
+export const makes = true;                          // optional: it can be made here, so "Upload" does not lead
 ```
 
-* `ctx.api(path, {method, json, body})`, `ctx.me`, `await ctx.refresh()`, `ctx.drafts`.
+* `ctx.api(path, {method, json, body})`, `ctx.me`, `await ctx.refresh()`, `ctx.drafts`, `ctx.redraw(key)`
+  (that card again, from the song as it is now: never `render` with a `song` you kept).
 * `action` is the one obvious button on the card. Without it a card that is not finished offers
   "I'm on it". `run` receives the same `el`.
 * `render` runs again only when something the cards show has changed (`cardSignature` in

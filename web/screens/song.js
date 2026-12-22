@@ -12,7 +12,7 @@ import { uploader } from '../lib/upload.js';
 
 /** A card's inside is drawn again only when this changes, so a comment never stops the music. */
 export function cardSignature(piece, song) {
-  return JSON.stringify([piece.state, piece.fingerprint, piece.outputs, song.version, song.facts, song.sections,
+  return JSON.stringify([piece.state, piece.fingerprint, piece.outputs, song.version, song.facts, song.sections, song.recording,
     song.pieces.map((p) => p.outputs)]);
 }
 
@@ -45,6 +45,13 @@ export async function songScreen(root, route, app) {
       await api(piecePath(song.ref, piece.key, 'claim'), { method: mine ? 'PUT' : 'DELETE' });
       toast(mine ? "The others can see you're on it" : 'You are off it');
       await ctx.refresh();
+    },
+    /** Draw the inside of one card again, from the song as it is now: after an editor was closed. */
+    redraw(key) {
+      const piece = song.pieces.find((p) => p.key === key); const c = cards.get(key);
+      if (!piece || !c || !root.isConnected) return;
+      c.signature = null;
+      drawCard(piece);
     },
   };
 
@@ -96,8 +103,10 @@ export async function songScreen(root, route, app) {
     const mine = isMe(piece.claimed_by, app.me);
     const undo = piece.state === 'approved';
     // A piece that waits for a file leads with sending it.
-    const lead = piece.upload && ['missing', 'in_progress'].includes(piece.state);
-    c.up.draw(piece, song, ctx);
+    // Not when the card can make it right here: then sending a file is for who has one already.
+    const lead = piece.upload && !card.makes && ['missing', 'in_progress'].includes(piece.state);
+    const quiet = lead || (card.makes && main?.label === "I'm on it");
+    c.up.draw(piece, song, ctx, { lead });
     keepFocus(c.side, () => fill(c.side,
       h('div', { class: 'card-top' }, h('h2', { id: `title-${piece.key}`, tabindex: -1 }, piece.title), stateTag(state)),
       piece.next_action && !undo && h('p', { class: 'next' }, piece.next_action),
@@ -107,7 +116,7 @@ export async function songScreen(root, route, app) {
       undo && h('p', { class: 'quiet' }, piece.approved_by ? `Approved by ${person(piece.approved_by)}, ${when(piece.approved_at)}.` : 'Approved.'),
       piece.claimed_by && !undo && h('p', { class: 'claim' }, mine ? "You're on it." : `${person(piece.claimed_by)} is on it. You can still help.`),
       h('div', { class: 'buttons' }, lead && c.up.el,
-        main && button(main.label, { class: lead ? '' : 'primary', 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => main.run(c.body)) }),
+        main && button(main.label, { class: quiet ? '' : 'primary', 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => main.run(c.body)) }),
         undo && button('Undo approval', { 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => ctx.approve(piece, false)) }),
         mine && !undo && button("I'm off it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, false)) }),
         !undo && !piece.claimed_by && main && main.label !== "I'm on it"
@@ -118,11 +127,15 @@ export async function songScreen(root, route, app) {
     const signature = cardSignature(piece, song);
     if (signature !== c.signature) {
       c.signature = signature;
+      // What somebody opened stays open: "Done." in a box that just closed is not read.
+      const folds = () => [...c.body.querySelectorAll('details')].map((d) => [d, d.querySelector('summary')?.textContent]);
+      const opened = new Set(folds().filter(([d]) => d.open).map(([, name]) => name));
       keepFocus(c.body, () => {
         try { card.render(c.body, piece, song, ctx); } catch (err) {
           console.error(err);
           fill(c.body, h('p', { class: 'notice bad' }, 'This card could not be shown. Load the page again.'));
         }
+        for (const [d, name] of folds()) if (opened.has(name)) d.open = true;
       });
     }
     c.body.hidden = !c.body.childNodes.length;

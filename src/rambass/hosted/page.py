@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlmodel import Session, col, select
 
 from ..manifest import MANIFEST_NAME, Song
-from ..pieces import RESTS_ON, TITLES, Piece, inside, pieces_for, progress
+from ..pieces import RESTS_ON, TITLES, Piece, inside, pieces_for, progress, title_only
 from ..project import ProjectError
 from ..reaper import existing_card, project_length_seconds
 from ..setlist import Setlist
@@ -204,7 +204,19 @@ def song_page(app: FastAPI, db: Session, song: Song, me: User) -> dict:
         "next": order[at + 1] if at is not None and at + 1 < len(order) else None,
         "pieces": full,
         "excluded": song.excluded,
+        "no_words": song.no_words, "title_only": title_only(song),
+        "recording": recording_place(store, song),
     }
+
+
+def recording_place(store: Store, song: Song) -> dict | None:
+    """Where the original recording goes, whatever the pieces need right now. The one that is
+    there keeps its name, or the song would have two."""
+    if song.excluded or song.drums_origin == "a-cappella":
+        return None
+    there = inside(song, song.source_path())
+    return _place(store, song, "the original recording", there.relative_to(song.dir).as_posix()
+                  if there else f"source/{song.source_audio or song.slug}", RECORDINGS)
 
 
 def upload_place(store: Store, song: Song, piece: Piece) -> dict | None:
@@ -212,7 +224,7 @@ def upload_place(store: Store, song: Song, piece: Piece) -> dict | None:
     `rambass.pieces` looks for. None where a file is not what the piece needs.
 
     A path without an ending takes the ending of the file somebody chooses."""
-    unsung = song.drums_origin == "a-cappella"
+    unsung = title_only(song)
     base, card = inside(song, song.backing_track_path()), existing_card(song)
     places = {
         "backing": ("the backing track", base.relative_to(song.dir).as_posix() if base else
@@ -231,7 +243,11 @@ def upload_place(store: Store, song: Song, piece: Piece) -> dict | None:
                             RECORDINGS)
     if piece.key not in places:
         return None
-    what, path, accept = places[piece.key]
+    return _place(store, song, *places[piece.key])
+
+
+def _place(store: Store, song: Song, what: str, path: str, accept: list[str] | None
+           ) -> dict | None:
     accept = accept if accept and suffix(path) not in AUDIO else [suffix(path)]
     ref = ref_of(song)
     if path_problem(ref, path) is not None:

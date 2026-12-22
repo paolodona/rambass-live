@@ -6,6 +6,7 @@
 !src/
 !web/
 !config/
+!reaper/scripts/
 **/__pycache__
 **/*.pyc
 **/.env

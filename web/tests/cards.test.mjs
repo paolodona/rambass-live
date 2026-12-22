@@ -6,6 +6,8 @@ import { createState, P, TITLE } from './dev-fixtures.mjs';
 import { h } from '../lib/dom.js';
 import { cardFor } from '../cards/index.js';
 import { primaryAction, cardSignature } from '../screens/song.js';
+import { takesBack } from '../lib/history.js';
+import { markedBar1 } from '../lib/clock.js';
 import { comments } from '../lib/comments.js';
 import { problem } from '../lib/ui.js';
 import { drafts } from '../lib/drafts.js';
@@ -63,8 +65,26 @@ test('each card leads with one action that fits its state', () => {
   assert.equal(label('drums', 'approved'), undefined);
   assert.equal(label('facts', 'in_progress'), 'Fill in the facts');
   assert.equal(label('rehearsed', 'missing'), 'We have rehearsed it');
-  assert.equal(label('lyrics', 'missing'), "I'm on it");
-  assert.equal(label('lyrics', 'missing', { claimed_by: 'Luca' }), undefined);
+  assert.equal(label('lyrics', 'missing'), 'Write the words');
+  assert.equal(label('lyrics', 'needs_listen'), 'Approve');
+  assert.equal(label('backing', 'missing'), "I'm on it");
+  assert.equal(label('backing', 'missing', { claimed_by: 'Luca' }), undefined);
+});
+
+test('what can be made here does not lead with sending a file', () => {
+  const makes = Object.keys(TITLE).filter((key) => cardFor(key).makes).sort();
+  assert.deepEqual(makes, ['count_in', 'drums', 'pedal', 'video']);
+});
+
+test('bringing back an earlier song says what goes with it', () => {
+  assert.equal(takesBack([]), '');
+  assert.match(takesBack([{ note: 'Drum corrections', author: 'anna@example.com' }, {}]), /since then: Drum corrections, by .+; a change\.$/);
+});
+
+test('bar 1 marked by ear counts for the recording and its stems, not for the backing track', () => {
+  assert.equal(markedBar1({ barOne: { 'render/x.wav': 0, 'source/x.wav': 2.4 } }), 2.4);
+  assert.equal(markedBar1({ barOne: { 'render/x.wav': 0 } }), undefined);
+  assert.equal(markedBar1(null), undefined);
 });
 
 test('a comment or a claim does not redraw a card, a new file does', () => {

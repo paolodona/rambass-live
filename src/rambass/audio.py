@@ -229,9 +229,16 @@ def run(cmd: list[str], *, quiet: bool = True) -> subprocess.CompletedProcess:
     return result
 
 
+#: Goes before every ``-i``. ffmpeg looks at what a file holds and not at its name, and some
+#: formats are lists of other files: a DASH manifest called ``song.wav`` makes it open whatever the
+#: manifest names. So only formats that hold their own sound, and only from this disk.
+SOUND_FORMATS = "wav,w64,aiff,caf,flac,mp3,aac,mov,ogg,matroska,avi"
+SOUND_INPUT = ("-protocol_whitelist", "file", "-format_whitelist", SOUND_FORMATS)
+
+
 def duration_seconds(path: str | Path) -> float:
     result = run([
-        ffprobe_path(), "-v", "error",
+        ffprobe_path(), "-v", "error", *SOUND_INPUT,
         "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1",
         str(path),
@@ -250,7 +257,7 @@ def load_mono(path: str | Path, sample_rate: int = 22050) -> tuple[np.ndarray, i
     result = subprocess.run(
         [
             ffmpeg_path(), "-v", "error", "-nostdin",
-            "-i", str(path),
+            *SOUND_INPUT, "-i", str(path),
             "-ac", "1", "-ar", str(sample_rate),
             "-f", "f32le", "-",
         ],
@@ -282,7 +289,7 @@ def load_audio(
     result = subprocess.run(
         [
             ffmpeg_path(), "-v", "error", "-nostdin",
-            "-i", str(path),
+            *SOUND_INPUT, "-i", str(path),
             "-ac", str(channels), "-ar", str(sample_rate),
             "-f", "f32le", "-",
         ],
@@ -347,7 +354,7 @@ def to_wav(
     target.parent.mkdir(parents=True, exist_ok=True)
     run([
         ffmpeg_path(), "-v", "error", "-y", "-nostdin",
-        "-i", str(source),
+        *SOUND_INPUT, "-i", str(source),
         "-ac", str(channels), "-ar", str(sample_rate),
         "-c:a", "pcm_s24le",
         str(target),
@@ -364,7 +371,7 @@ def measure_loudness(path: str | Path) -> dict:
     result = subprocess.run(
         [
             ffmpeg_path(), "-v", "info", "-nostdin",
-            "-i", str(path),
+            *SOUND_INPUT, "-i", str(path),
             "-af", "loudnorm=print_format=summary",
             "-f", "null", "-",
         ],

@@ -121,13 +121,14 @@ class Client:
         return f"Client({self.url!r})"
 
     def _open(self, method: str, path: str, *, query: dict | None = None,
-              body: bytes | None = None, kind: str = "") -> http.client.HTTPResponse:
+              body: bytes | None = None, kind: str = "",
+              extra: dict[str, str] | None = None) -> http.client.HTTPResponse:
         url = f"{self.url}/api/v1/cli{path}"
         if given := {k: v for k, v in (query or {}).items() if v is not None}:
             url += f"?{urllib.parse.urlencode(given)}"
         # Cloudflare turns away urllib's own User-Agent.
         headers = {"Authorization": f"Bearer {self._token}", "User-Agent": "rambass-cli/1",
-                   "Accept": "application/json"}
+                   "Accept": "application/json", **(extra or {})}
         if kind:
             headers["Content-Type"] = kind
         request = urllib.request.Request(url, data=body, method=method, headers=headers)

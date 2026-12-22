@@ -478,8 +478,15 @@ class Song:
     # live
     gx100_channel: int = 1
     patch_changes: list[PatchChange] = field(default_factory=list)
+    #: Somebody decided this song is played on one sound from start to end. An
+    #: empty change list cannot say that: it is also what "nobody has looked
+    #: yet" looks like. Listed changes win over it, so adding one is enough.
+    gx100_not_needed: bool = False
     video_style: str = "lyrics"
     lyrics_file: str = "lyrics.md"
+    #: Somebody said there is nothing to sing here, so a title card is all the screen needs.
+    #: Words that are timed win over it, as listed pedal changes do over ``gx100.not_needed``.
+    no_words: bool = False
     character: Character = field(default_factory=Character)
 
     status: dict = field(default_factory=dict)
@@ -550,8 +557,10 @@ class Song:
             click={**{"enabled": True, "accent_downbeat": True}, **(data.get("click") or {})},
             gx100_channel=int(gx100.get("channel", 1)),
             patch_changes=[PatchChange.from_dict(p) for p in _as_list(gx100.get("changes"))],
+            gx100_not_needed=bool(gx100.get("not_needed", False)),
             video_style=str(video.get("style", "lyrics")),
             lyrics_file=str(video.get("lyrics", "lyrics.md")),
+            no_words=bool(video.get("no_words", False)),
             character=Character.from_dict(data.get("character")),
             status={k: str(v) for k, v in (data.get("status") or {}).items()},
             notes=str(data.get("notes", "")),
@@ -605,8 +614,12 @@ class Song:
             "gx100": {
                 "channel": self.gx100_channel,
                 "changes": [p.to_dict() for p in self.patch_changes],
+                **({"not_needed": True} if self.gx100_not_needed else {}),
             },
-            "video": {"style": self.video_style, "lyrics": self.lyrics_file},
+            "video": {
+                "style": self.video_style, "lyrics": self.lyrics_file,
+                **({"no_words": True} if self.no_words else {}),
+            },
             "character": self.character.to_dict(),
             "status": {stage: self.status.get(stage, "todo") for stage in STAGES},
             "notes": self.notes,

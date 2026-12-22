@@ -157,6 +157,17 @@ local function find_track(name)
   return nil
 end
 
+-- A path in the .rbs may be relative: then it is beside the .rbs. That is how
+-- the show the band site packs works on whatever computer it is unpacked on.
+local rbs_dir = ""
+
+local function resolve(path)
+  if not path or path == "" then return "" end
+  if path:match("^[/\\]") or path:match("^%a:") then return path end
+  local sep = package.config:sub(1, 1)
+  return rbs_dir .. (sep == "\\" and path:gsub("/", "\\") or path)
+end
+
 local function insert_media(track_name, path, position, length)
   local track = find_track(track_name)
   if not track then
@@ -200,6 +211,8 @@ local function build(path)
     reaper.MB("Could not open:\n" .. path, "rambass", 0)
     return
   end
+
+  rbs_dir = path:match("^(.*[/\\])[^/\\]*$") or ""
 
   reaper.Undo_BeginBlock()
   reaper.ClearConsole()
@@ -260,7 +273,7 @@ local function build(path)
         -- against it, re-running the build should not silently re-mute it.
 
       elseif kind == "ITEM" or kind == "MIDI" then
-        if insert_media(f[2], f[3], tonum(f[4], 0), tonum(f[5], 0)) then
+        if insert_media(f[2], resolve(f[3]), tonum(f[4], 0), tonum(f[5], 0)) then
           counts[kind] = counts[kind] + 1
         end
 
@@ -326,6 +339,13 @@ local function main()
   local preset = os.getenv("RAMBASS_RBS")
   if preset and preset ~= "" then
     build(preset)
+    return
+  end
+
+  -- The show from the band site has its build script right here, and only one.
+  local beside = script_dir .. sep .. "show.rbs"
+  if reaper.file_exists(beside) then
+    build(beside)
     return
   end
 

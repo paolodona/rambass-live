@@ -14,7 +14,7 @@ def test_the_migration_and_the_models_agree(engine):
     found = inspect(engine)
     ours = [m for _n, m in pyinspect.getmembers(models, pyinspect.isclass)
             if issubclass(m, SQLModel) and hasattr(m, "__table__")]
-    assert len(ours) == 9
+    assert len(ours) == 11
     for model in ours:
         table = model.__table__
         columns = {c["name"]: c for c in found.get_columns(table.name)}

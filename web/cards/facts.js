@@ -5,6 +5,9 @@ import { toForm, check, changes, FIELDS } from '../lib/facts.js';
 import { plural } from '../lib/state.js';
 import { rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
+import { byEar, sectionsKey } from '../editors/arrangement.js';
+import { consequences } from '../editors/arrangement-rules.js';
+import { recordingUpload } from '../lib/recording.js';
 
 const LABELS = {
   bpm: ['Tempo (BPM)', 'As exact as you can: 1% off is three seconds over a song.'],
@@ -15,8 +18,51 @@ const LABELS = {
   notes: ['Notes', ''],
 };
 const draftKey = (song) => `${song.ref}.facts`;
+const boxes = new WeakMap();   // card body -> its parts
+let tools = null;              // {ref, view}: the by-ear tools of the song they were opened for last
 
+/** The form is drawn again whenever something changed; the tools under it are only told, so the
+ *  sound goes on. */
 export function render(el, piece, song, ctx) {
+  let box = boxes.get(el);
+  if (!box || el.childNodes[0] !== box.form) {
+    box = { form: h('div', { class: 'facts-box' }), rec: h('div', { class: 'rec-box' }), ear: h('div', { class: 'ear-box' }) };
+    boxes.set(el, box);
+    fill(el, box.form, box.rec, box.ear);
+  }
+  renderForm(box.form, song, ctx);
+  renderRecording(box.rec, song, ctx);
+  renderTools(box.ear, song, ctx);
+}
+
+function renderRecording(el, song, ctx) {
+  const to = song.recording;
+  keepFocus(el, () => fill(el, to && [h('h3', {}, 'Original recording'),
+    h('p', { class: 'quiet' }, to.base_version ? `${to.path.split('/').pop()} is here. The words, the bars and the drums are worked out from it.`
+      : 'Not here yet. With it the words can be timed, the bars found by ear and the drums taken from it.'),
+    recordingUpload(el, song, ctx)]));
+}
+
+function renderTools(el, song, ctx) {
+  const open = tools && tools.ref === song.ref;
+  if (open) tools.song = song;      // what Close goes back to: this drawing's own may be an old one
+  if (open && el.contains(tools.view.el)) { tools.view.update(song, ctx); return; }
+  const show = async () => {
+    const start = !tools || tools.ref !== song.ref;
+    if (start) { tools?.view.stop(); tools = { ref: song.ref, song, view: byEar(song, ctx) }; } else tools.view.update(song, ctx);
+    fill(el, h('div', { class: 'ear-head' }, h('h3', { tabindex: -1 }, 'Work it out by ear'),
+      button('Close', { class: 'small', 'data-focus': 'ear-close', onclick: () => {
+        const now = tools.song; tools.view.stop(); tools = null; renderTools(el, now, ctx); el.querySelector('button')?.focus();
+      } })), tools.view.el);
+    if (start) await tools.view.start(); else tools.view.attach();
+  };
+  if (open) { show(); return; }
+  fill(el, ctx.drafts.get(sectionsKey(song.ref)) && h('p', { class: 'notice' }, 'You have changes to the sections that are not saved yet. They are in here.'),
+    button('Work it out by ear', { 'data-focus': 'ear-open', onclick: () => { show(); el.querySelector('h3')?.focus(); } }),
+    h('p', { class: 'quiet' }, 'Tap the tempo, check it with a click, mark where the band starts and stops, and place the sections.'));
+}
+
+function renderForm(el, song, ctx) {
   const saved = toForm(song.facts);
   const draft = ctx.drafts.get(draftKey(song)) || {};
   const form = { ...saved, ...draft };
@@ -25,12 +71,22 @@ export function render(el, piece, song, ctx) {
   const save = button('Save facts', { type: 'submit', class: 'primary', 'data-focus': 'facts-save' });
   const discard = button('Undo my changes', { 'data-focus': 'facts-discard', onclick: () => {
     ctx.drafts.clear(draftKey(song));
-    render(el, piece, song, ctx);
+    renderForm(el, song, ctx);
     inputsFocus(el);
   } });
   const buttons = h('div', { class: 'buttons' }, save, discard);
+  const costs = h('div', { class: 'costs', role: 'status' });
   const changed = () => Object.keys(changes(form, song.facts)).length > 0;
-  const paint = () => { buttons.hidden = !changed(); };
+  let said = '';
+  const paint = () => {
+    buttons.hidden = !changed();
+    // Said before anybody saves. A value that is still being typed says nothing.
+    const now = changes(form, song.facts); const wrong = check(form);
+    const list = consequences(song, Object.fromEntries(Object.entries(now).filter(([name]) => !wrong[name])));
+    if (said === list.join()) return;
+    said = list.join();
+    fill(costs, list.length > 0 && h('div', { class: 'notice' }, h('p', {}, 'If you save this:'), h('ul', {}, list.map((s) => h('li', {}, s)))));
+  };
 
   const field = (name) => {
     const [label, hint] = LABELS[name];
@@ -73,7 +129,7 @@ export function render(el, piece, song, ctx) {
       toast('Facts saved');
       await ctx.refresh();
     }, { kept: 'What you typed is still here.', onReload: ctx.refresh });
-  } }, FIELDS.map(field), buttons, slot);
+  } }, FIELDS.map(field), costs, buttons, slot);
 
   const sections = song.sections || [];
   keepFocus(el, () => fill(el, formEl, sections.length > 0 && h('details', { class: 'sections' },

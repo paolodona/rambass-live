@@ -264,9 +264,12 @@ def _drums(song: Song) -> _Found:
             found.warnings.append(
                 "This drum part has not been through the final corrections yet.")
         found.warnings += _behind(song, best, "The drum part")
+        if silent := _silent_sections(song):
+            found.warnings.append(f"Nothing is played yet in {_and(silent)}.")
         listen = song.path("qa", "candidate.wav")
         if not listen.is_file():
-            found.warnings.append("There is no recording of the new drums to listen to yet.")
+            found.warnings.append("The drums have not been played on the studio kit yet. "
+                                  "The grid plays them on a simple one.")
         elif listen.stat().st_mtime < best.stat().st_mtime:
             found.warnings.append(
                 "The drums recording looks older than the drum part, so it may not "
@@ -291,6 +294,31 @@ def _drums(song: Song) -> _Found:
     else:
         found.next_action = "Write the drum part, or upload one as a MIDI file."
     return found
+
+
+def _silent_sections(song: Song) -> list[str]:
+    """Sections of a part written hit by hit that nobody has got to. A part from a file or a
+    recording is not judged: there a silent section may be how the song goes."""
+    if song.drums_origin != "programmed" or not song.drum_additions or not song.sections:
+        return []
+    try:
+        stamps = provenance.read_stamps(song)
+        step = stamps.get("midi/drums-consolidated.mid", {}).get("step")
+    except (OSError, ValueError, AttributeError, yaml.YAMLError):
+        return []
+    if step != "drums from scratch":
+        return []
+    ordered = sorted(song.sections, key=lambda s: s.position)
+    played = set()
+    for hit in song.drum_additions:
+        before = [i for i, s in enumerate(ordered) if s.position <= (hit.bar, hit.beat)]
+        played.add(before[-1] if before else -1)
+    return list(dict.fromkeys(s.name for i, s in enumerate(ordered)
+                              if i not in played and not s.hats and not s.backbeat))
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def _backing(song: Song) -> _Found:
@@ -355,7 +383,13 @@ def _count_in(song: Song) -> _Found:
         outputs=_outputs(song, [(sticks, "Count-in"),
                                 (song.path("render", "click.wav"), "Click track")]),
     )
-    if sticks.is_file():
+    if bars == 0:
+        found.state = "complete"
+        found.summary = "This song starts without a count-in."
+        found.next_action = "Check that everybody knows how it starts, then approve."
+        if sticks.is_file():
+            found.warnings.append("There is still a count-in file from before. It is not used.")
+    elif sticks.is_file():
         found.files = {"sticks": sticks}
         broken, seconds = _audio(sticks)
         if broken:
@@ -369,11 +403,17 @@ def _count_in(song: Song) -> _Found:
             found.warnings.append(
                 f"The count-in lasts {seconds:.1f} seconds, but {counted} at this "
                 f"tempo take {wanted:.1f}. It was probably made at another tempo.")
-    elif bars == 0:
-        found.state = "complete"
-        found.summary = "This song starts without a count-in."
-        found.next_action = "Check that everybody knows how it starts, then approve."
     return found
+
+
+def wordless(song: Song) -> bool:
+    """Somebody said there are no words, and no timed ones are here to say otherwise."""
+    return song.no_words and not any(_cues(song, inside(song, song.lyrics_path())))
+
+
+def title_only(song: Song) -> bool:
+    """A title card is all this song puts on the screen."""
+    return song.drums_origin == "a-cappella" or wordless(song)
 
 
 def _lyrics(song: Song) -> _Found:
@@ -386,6 +426,8 @@ def _lyrics(song: Song) -> _Found:
                     and _cues(song, p)[0]]
     base = inside(song, song.backing_track_path())
     has_audio = bool(base or song.source_path() or song.stem_path("vocals"))
+    words = inside(song, song.path("lyrics.txt"))
+    waiting = untimed_words(cues, _text(words)) if words else []
     found = _Found(
         "missing", "No lyrics yet.", "Write the words and time them to the song.",
         # Cues are in seconds from the first count-in click, so the count-in
@@ -395,6 +437,7 @@ def _lyrics(song: Song) -> _Found:
             (path if cues or broken else None, "Lyrics"),
             *((p, "Lyrics draft, not checked") for p in drafts),
             *((p, f"Other lyrics file {p.name}") for p in alternatives),
+            (words if waiting else None, "The words, not timed yet"),
             (song.stem_path("vocals"), "Vocals from the recording"),
         ]),
     )
@@ -410,6 +453,10 @@ def _lyrics(song: Song) -> _Found:
         found.state = "in_progress"
         found.summary = f"{len(cues)} lines, some still example text."
         found.next_action = "Replace the example lines with the real words."
+    elif cues and waiting:
+        found.state = "in_progress"
+        found.summary = f"{_lines(len(cues))} timed, {len(waiting)} still to time."
+        found.next_action = "Time the rest of the words."
     elif cues:
         found.state = "complete"
         found.summary = f"{len(cues)} timed line{'' if len(cues) == 1 else 's'}."
@@ -429,6 +476,16 @@ def _lyrics(song: Song) -> _Found:
         found.summary = "There is a draft, not checked by anybody."
         found.next_action = "Correct the words and the timing in the draft."
         found.warnings += filter(None, (_cues(song, p)[1] for p in drafts))
+    elif waiting:
+        found.state = "in_progress"
+        found.summary = f"The words are here, {_lines(len(waiting))}, not timed yet."
+        found.next_action = "Time the words to the song."
+    if wordless(song):
+        found.state, found.files = "complete", {}
+        found.fields = {"no_words": True}
+        found.summary = "This song has no words."
+        found.next_action = "Check that nobody sings in this song, then approve."
+        return found
     if path is not None and path.suffix != ".md" and not cues and not broken:
         found.warnings.append(f"{path.name} is empty.")
     if found.state != "complete" and not has_audio:
@@ -438,7 +495,7 @@ def _lyrics(song: Song) -> _Found:
 
 
 def _video(song: Song) -> _Found:
-    unsung = song.drums_origin == "a-cappella"
+    unsung = title_only(song)
     artifacts = song_artifacts(song)
     card = inside(song, existing_card(song))
     screen = inside(song, artifacts.get("screen" if unsung else "video"))
@@ -450,7 +507,7 @@ def _video(song: Song) -> _Found:
         "Make the title card." if unsung else "Make the video from the lyrics.",
         fields={"title": song.title, "style": song.video_style},
         outputs=_outputs(song, [
-            (screen, "Title card" if unsung else "Video"),
+            (screen, "Title card" if screen == card else "Video"),
             (card if card != screen else None, "Title card"),
             *((path, path.name) for path in _files(song, "video", KINDS)
               if path not in listed and KINDS[path.suffix.lower()] in ("video", "image")),
@@ -462,8 +519,9 @@ def _video(song: Song) -> _Found:
         if broken:
             return _unreadable(found, broken, "Make it again, or upload it again.")
         found.state = "complete"
-        found.summary = "The title card is ready." if unsung else "The video is ready."
-        found.next_action = ("Look at the title card, then approve." if unsung
+        clip = screen != card  # a song that had words once may still have its video
+        found.summary = "The video is ready." if clip else "The title card is ready."
+        found.next_action = ("Look at the title card, then approve." if not clip
                              else "Watch the video with the song, then approve.")
         if not unsung:
             if not _cues(song, inside(song, song.lyrics_path()))[0]:
@@ -488,10 +546,17 @@ def _pedal(song: Song) -> _Found:
         "missing", "No pedal changes yet.",
         "List which pedal sound goes with which part of the song.",
         fields={"channel": song.gx100_channel,
-                "changes": sorted([c.bar, c.memory] for c in song.patch_changes)},
+                "changes": sorted([c.bar, c.memory] for c in song.patch_changes),
+                **({"not_needed": True} if song.gx100_not_needed else {})},
         outputs=_outputs(song, [(midi, "Pedal changes")]),
     )
-    if midi.is_file():
+    if song.gx100_not_needed and not count:
+        found.state = "complete"
+        found.summary = "This song needs no pedal changes."
+        found.next_action = "Check that one sound is right for the whole song, then approve."
+        if midi.is_file():
+            found.warnings.append("There is still a pedal changes file from before.")
+    elif midi.is_file():
         found.files = {"changes": midi}
         broken = _midi_problem(midi)
         if broken:
@@ -521,6 +586,34 @@ RULES: dict[str, Callable[[Song], _Found]] = {
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
+def untimed_words(cues: list, text: str) -> list[str]:
+    """The lines of `lyrics.txt` that come after the timed ones, which is how far somebody got.
+
+    Compared word by word, because the lines may have been split differently since. Words that
+    do not start like the timed ones are another version of the text, and nothing is guessed."""
+    timed = " ".join(cue.text for cue in cues).split()
+    out: list[str] = []
+    for line in text.lstrip("\ufeff").splitlines():
+        words = line.split()
+        here, timed = timed[:len(words)], timed[len(words):]
+        if here != words[:len(here)]:
+            return []
+        if rest := " ".join(words[len(here):]):
+            out.append(rest)
+    return [] if timed else out
+
+
+def _lines(count: int) -> str:
+    return f"{count} line{'' if count == 1 else 's'}"
+
+
+def _text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig") if path.stat().st_size <= MAX_READ else ""
+    except (OSError, ValueError):
+        return ""
+
+
 def _unreadable(found: _Found, problem: str, action: str) -> _Found:
     found.state, found.next_action = "in_progress", action
     found.summary = "There is a file, but it cannot be used."

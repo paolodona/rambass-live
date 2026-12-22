@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -9,15 +10,20 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ...manifest import Song
+from ...project import ProjectError
 from ...songfiles import AUDIO, suffix
 from ...timeline import parse_time_signature
 from .. import media
 from ..db.models import FileVersion
 from ..deps import CurrentUser, Db, StoreDep, require_same_origin
+from ..drum_edits import after_restore
+from ..drum_jobs import RESTORED, build
 from ..errors import ApiError
 from ..page import song_page
 from ..previews import DIRECT
-from ..store import Store
+from ..store import Store, StoreError
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/songs/{album}/{folder}", tags=["songs"],
                    dependencies=[Depends(require_same_origin)])
@@ -134,8 +140,34 @@ class Restore(BaseModel):
 
 
 @router.post("/restore")
-def restore(album: str, folder: str, body: Restore, store: StoreDep, user: CurrentUser,
-            _song: SongDep) -> dict:
-    return version_shape(store.restore(f"{album}/{folder}", body.version_id, author=user.name))
+def restore(request: Request, album: str, folder: str, body: Restore, store: StoreDep,
+            user: CurrentUser, before: SongDep) -> dict:
+    """`song.yaml` is more than one file: the notes on the drums follow it, and the drum part is
+    made again when it is not what the song says now."""
+    ref = f"{album}/{folder}"
+    row = store.restore(ref, body.version_id, author=user.name)
+    remaking = row.path == "song.yaml" and _drums_follow(request, store, ref, before, user.name)
+    return {**version_shape(row), "remaking": ["drums"] if remaking else []}
+
+
+def _drums_follow(request: Request, store: Store, ref: str, before: Song, author: str) -> bool:
+    after = store.song(*ref.split("/"))
+    if after.drums_origin in ("a-cappella", "backing-track"):
+        return False
+    try:
+        with store.lock(ref):
+            built = build(after, store.project)
+            if built is None:
+                return False
+            after_restore(store, ref, before, after, author=author,
+                          part=lambda song: build(song, store.project).performance)
+        if not built.files or built.by_hand or not after.path(RESTORED).is_file():
+            return False
+        request.app.state.jobs.enqueue(ref, "drums_rebuild", {}, author)
+        return True
+    except (StoreError, ProjectError) as exc:
+        # The version is back all the same; the drum card says what is behind.
+        log.warning("the drums of %s did not follow: %s", ref, exc)
+        return False
 
 

@@ -103,6 +103,11 @@ rambass push --media          # the audio and video as well; this is several GB
 From then on the site is the master copy of `songs/` and `setlists/`. `rambass pull` brings its
 changes back to the PC, where they can be committed.
 
+### 7b. The PC that does the heavy work
+
+Splitting recordings, first drafts of the words and making videos happen on Paolo's PC, with the
+same token: see [worker.md](worker.md). The site works without it; those jobs wait.
+
 ### 8. Nightly backup
 
 ```bash
@@ -131,6 +136,13 @@ and the web tests. One test is left out, by name, and the script prints why.
 A deploy restarts the site: it is away for a few seconds, and an upload in progress goes on where
 it was. The scripts never run `down -v`, `volume rm` or `system prune`, and neither should you:
 the first two delete the songs, the last one clears the other sites' build caches.
+
+The image carries `fonts-dejavu-core`, which the title cards are drawn in, and `reaper/scripts/`, which
+goes into the zip of the show. After the first deploy with them, make one title card and download the
+show once.
+
+Downloading the show is one long answer, as long as all the backing tracks and videos together. It
+is sent as it is read, so it needs hardly any memory, and it tells the proxy not to collect it first.
 
 ## Day to day, on the server
 

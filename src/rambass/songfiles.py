@@ -14,7 +14,8 @@ from pathlib import Path
 PROJECT_REF = "_project"
 
 SUBFOLDERS = ("source", "stems", "midi", "render", "video", "practice", "reaper", "qa")
-TOP_LEVEL = re.compile(r"song\.yaml|provenance\.yaml|lyrics(\.draft)?\.(srt|vtt|lrc|md)")
+TOP_LEVEL = re.compile(r"song\.yaml|provenance\.yaml|lyrics(\.draft)?\.(srt|vtt|lrc|md)"
+                       r"|lyrics\.txt")
 SETLIST = re.compile(r"setlists/[A-Za-z0-9][A-Za-z0-9._-]*\.yaml")
 SLUG = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 

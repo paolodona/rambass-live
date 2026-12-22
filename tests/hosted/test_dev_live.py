@@ -114,5 +114,5 @@ def test_the_real_site_has_no_such_way_in(data_dir, engine):
         assert "dev_live" not in path.read_text(encoding="utf-8")
         assert "/dev/" not in path.read_text(encoding="utf-8").replace("/dev/null", "")
     assert "scripts" not in (ROOT / "Dockerfile").read_text(encoding="utf-8").replace(
-        "by scripts/deploy-production.ps1", "")
+        "by scripts/deploy-production.ps1", "").replace("reaper/scripts/", "")  # the Lua one
     assert "!scripts" not in (ROOT / ".dockerignore").read_text(encoding="utf-8")

@@ -33,6 +33,11 @@ export function clockOf(path, pieceKey = '') {
   return null;
 }
 
+/** Bar 1 of the recording in seconds, when somebody marked it on this device under Song facts. The
+ *  stems are the recording taken apart, so they count too. `byEar` is the draft of those tools. */
+export const markedBar1 = (byEar) => Object.entries(byEar?.barOne || {})
+  .find(([path, at]) => /^(source|stems)\//.test(path) && typeof at === 'number')?.[1];
+
 export function lyricClock(path) {
   // A draft was written down from the recording and nobody has moved it to the show yet.
   return /\.draft\.[a-z]+$/.test(String(path)) ? 'recording' : 'show';

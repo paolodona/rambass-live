@@ -32,7 +32,7 @@ from sqlmodel import Session, col, delete, select
 
 from ...songfiles import size_problem
 from ..room import Room
-from ..store import BLOB_LIMIT, Conflict, NotFound, Store, StoreError
+from ..store import BIG_KEPT_IN, BLOB_LIMIT, Conflict, NotFound, Store, StoreError
 from . import names
 from .client import (
     FOLDER_MIME,
@@ -80,7 +80,8 @@ class DriveSync:
         self.http = http or httpx.Client(timeout=httpx.Timeout(60, connect=15))
         self.clock = clock
         self.room = Room(Path(settings.data_dir), engine,
-                         getattr(settings, "max_data_gb", 40) * 1024**3)
+                         getattr(settings, "max_data_gb", 40) * 1024**3,
+                         reclaim=store.drop_oldest)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._sleep = sleep or (lambda s: self._stop.wait(s) and None)
@@ -1175,6 +1176,8 @@ class DriveSync:
             who = f" by {link.remote_author}" if link.remote_author else ""
             text = f"This was changed on the site and in Drive{who}. Which one do you want?"
             with contextlib.suppress(OSError, StoreError):
+                if link.path.startswith(BIG_KEPT_IN):
+                    return text
                 if self.store.path(link.ref, link.path).stat().st_size > BLOB_LIMIT:
                     text += (" The file is too big for the site to keep an old copy, so choosing"
                              " the one from Drive replaces the one on the site for good.")

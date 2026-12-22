@@ -1,0 +1,190 @@
+// The grid of one section: a row for each drum, a place for each step, loud hits tall. Drawn as
+// plain boxes with one real button on top, the cursor, so a long section stays light and the
+// keyboard and a screen reader have one thing to follow, not two thousand.
+import { h, fill } from '../lib/dom.js';
+import { drumName } from '../lib/kit.js';
+import { cells, dueAt, sayBeat } from './drums-model.js';
+
+export const ZOOMS = [12, 17, 24, 32, 44, 60];
+const NEAR = 0.6;   // of a step: as far as a finger may miss a hit
+export const loudness = (v) => (v < 40 ? 'very soft' : v < 76 ? 'soft' : v < 105 ? 'normal' : v < 123 ? 'loud' : 'very loud');
+
+export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
+  const rows = h('div', { class: 'dg-rows' });
+  const marks = h('div', { class: 'dg-marks', 'aria-hidden': 'true' });
+  const ruler = h('div', { class: 'dg-ruler', 'aria-hidden': 'true' });
+  const canvas = h('canvas', { class: 'dg-canvas', 'aria-hidden': 'true' });
+  const waveName = h('span', { class: 'dg-name' }, 'Original');
+  const waveRow = h('div', { class: 'dg-wave', 'aria-hidden': 'true' }, waveName, h('div', { class: 'dg-view' }, canvas));
+  const head = h('div', { class: 'dg-head', 'aria-hidden': 'true' });
+  const cursor = h('button', { type: 'button', class: 'dg-cursor', 'data-focus': 'grid', 'aria-describedby': 'dg-help' });
+  const inner = h('div', { class: 'dg-inner' }, marks, h('div', { class: 'dg-top' }, h('span', { class: 'dg-name' }), ruler), waveRow, rows, cursor, head);
+  const scroller = h('div', { class: 'dg', role: 'group', 'aria-label': 'Drum grid' }, inner);
+  const live = h('p', { class: 'sr', role: 'status' });
+  const more = h('div', { class: 'dg-all' });
+  const el = h('div', { class: 'dg-box' }, scroller, more, live,
+    h('p', { class: 'sr', id: 'dg-help' }, 'Arrow keys move over the grid. Enter adds a hit or chooses the one that is there. Delete takes it out. Plus and minus make it louder or softer.'));
+  let v = null; let all = []; let zoom = null; let at = { row: 0, cell: 0 }; let touched = 0;
+  const names = new Map();
+
+  const nameWidth = () => names.values().next().value?.offsetWidth || 104;
+  const total = () => all.length * zoom;
+  const xOf = (sec) => (sec / v.section.duration) * total();
+  const cellAt = (sec) => { let best = 0; for (let i = 0; i < all.length; i += 1) if (Math.abs(all[i].at - sec) < Math.abs(all[best].at - sec)) best = i; return best; };
+  const step = () => v.section.duration / Math.max(1, all.length);
+
+  function fit() {
+    const width = (scroller.clientWidth || 360) - 104;
+    if (width < 600) return ZOOMS[3];
+    const want = width / Math.min(all.length, 4 * (v.section.bars[0]?.beats || 4) * v.subdivision);
+    return Math.min(44, Math.max(17, want));
+  }
+
+  function draw() {
+    const was = v && v.section.bar === look().section.bar ? scroller.scrollLeft : 0;
+    v = look(); all = cells(v.section, v.subdivision);
+    if (!zoom) zoom = fit();
+    inner.style.setProperty('--w', `${total()}px`);
+    inner.style.setProperty('--cell', `${zoom}px`);
+    fill(marks, v.section.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => {
+      const x = b.start - v.section.start + i * b.beat_seconds;
+      return x < -0.001 || x >= v.section.duration - 0.001 ? null : h('i', { class: i ? '' : 'bar', style: `left:${xOf(x)}px` });
+    })).filter(Boolean));
+    fill(ruler, v.section.bars.map((b) => {
+      const x = Math.max(0, b.start - v.section.start);
+      return h('span', { style: `left:${xOf(x)}px` }, b.start < v.section.start - 0.001 ? `${b.bar + v.countIn}.${v.section.beat}` : String(b.bar + v.countIn),
+        zoom * v.subdivision >= 48 && Array.from({ length: b.beats - 1 }, (_, i) => { const y = b.start - v.section.start + (i + 1) * b.beat_seconds; return y > x + 0.001 && y < v.section.duration - 0.001 && h('small', { style: `left:${xOf(y - x)}px` }, String(i + 2)); }));
+    }));
+    names.clear();
+    const hits = v.hits.reduce((map, x) => { (map[x.drum] ||= []).push(x); return map; }, {});
+    fill(rows, v.drums.map((drum, r) => {
+      const name = h('button', { type: 'button', class: 'dg-name', tabindex: -1, title: `Hear the ${drumName(drum).toLowerCase()}`, onclick: () => onHear(drum) }, drumName(drum));
+      names.set(drum, name);
+      return h('div', { class: `dg-row${v.fixed(drum) ? ' fixed' : ''}` }, name,
+        h('div', { class: 'dg-track', onclick: (event) => press(event, r) }, (hits[drum] || []).map((x, i, row) => {
+          const from = xOf(dueAt(v.section, x.bar, x.beat)); const next = row[i + 1]; const wide = Math.min(zoom - 3, next ? xOf(dueAt(v.section, next.bar, next.beat)) - from - 2 : zoom);
+          const on = v.picked && v.picked.key === x.key;
+          return h('span', { class: `dg-hit ${x.state}${on ? ' on' : ''}`, style: `left:${from}px;width:${Math.max(6, wide)}px;--v:${Math.round(20 + 80 * Math.min(1, x.loud / 127))}%` },
+            h('b'), x.state === 'new' && h('em', {}, '+'), x.state === 'gone' && h('em', {}, '×'), x.state === 'louder' && h('em', {}, '~'));
+        })));
+    }));
+    waveRow.hidden = v.waveNote === null;
+    at.row = Math.min(at.row, v.drums.length - 1); at.cell = Math.min(at.cell, all.length - 1);
+    scroller.scrollLeft = was;
+    place(false); drawWave();
+  }
+
+  // the cursor ---------------------------------------------------------------------------
+  const under = (r = at.row, c = at.cell) => {
+    const drum = v.drums[r]; const cell = all[c]; let best = null; let far = NEAR * step();
+    for (const x of v.hits) if (x.drum === drum) { const d = Math.abs(dueAt(v.section, x.bar, x.beat) - cell.at); if (d < far) { far = d; best = x; } }
+    return best;
+  };
+  function say() {
+    const cell = all[at.cell]; const x = under();
+    if (!cell || !v.drums.length) return '';
+    const what = !x ? 'empty' : x.state === 'gone' ? 'taken out' : loudness(x.loud) + (x.state === 'new' ? ', new' : '');
+    return `${drumName(v.drums[at.row])}, bar ${cell.bar + v.countIn}, ${sayBeat(cell.beat, v.subdivision)}: ${what}`;
+  }
+  function place(speak = true) {
+    const cell = all[at.cell]; const row = rows.children ? rows.children[at.row] : null;
+    cursor.hidden = !cell || !row;
+    if (cursor.hidden) return;
+    cursor.style.top = `${row.offsetTop}px`; cursor.style.left = `${nameWidth() + xOf(cell.at)}px`;
+    cursor.setAttribute('aria-label', say());
+    if (speak) live.textContent = say();
+  }
+  function show() {
+    const x = xOf(all[at.cell].at); const wide = scroller.clientWidth - nameWidth();
+    if (x < scroller.scrollLeft + zoom) scroller.scrollLeft = x - 2 * zoom;
+    else if (x > scroller.scrollLeft + wide - 2 * zoom) scroller.scrollLeft = x - wide + 3 * zoom;
+  }
+  function use(r, c, sec) {
+    at = { row: r, cell: c }; touched = Date.now();
+    const drum = v.drums[r]; let hit = under();
+    if (sec !== undefined) {   // two hits closer than a step: the one under the finger
+      for (const x of v.hits) if (x.drum === drum && (!hit || Math.abs(dueAt(v.section, x.bar, x.beat) - sec) < Math.abs(dueAt(v.section, hit.bar, hit.beat) - sec)) && Math.abs(dueAt(v.section, x.bar, x.beat) - sec) < NEAR * step()) hit = x;
+    }
+    if (hit) onPick(hit); else if (!v.fixed(drum)) onAdd({ bar: all[c].bar, beat: all[c].beat, drum });
+    place();
+  }
+  function press(event, r) {
+    const sec = ((event.clientX - event.currentTarget.getBoundingClientRect().left) / total()) * v.section.duration;
+    // A tap means the step it is in, and a hit is drawn from its step to the right.
+    use(r, cellAt(sec - step() / 2), sec - step() / 2);
+    cursor.focus({ preventScroll: true });
+  }
+  cursor.addEventListener('click', () => use(at.row, at.cell));
+  cursor.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const perBeat = v.subdivision; const move = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], PageUp: [0, -4 * perBeat], PageDown: [0, 4 * perBeat], Home: [0, -1e6], End: [0, 1e6] }[event.key];
+    if (move) {
+      event.preventDefault(); touched = Date.now();
+      at = { row: Math.max(0, Math.min(v.drums.length - 1, at.row + move[0])), cell: Math.max(0, Math.min(all.length - 1, at.cell + move[1])) };
+      place(); show(); rows.children[at.row].scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    if (onKey(event.key, under())) { event.preventDefault(); place(); }
+  });
+
+  // the picture of the original --------------------------------------------------------------
+  function drawWave() {
+    if (waveRow.hidden || !v) return;
+    waveName.textContent = v.waveNote || 'Original';
+    const wide = Math.max(50, scroller.clientWidth - nameWidth()); const high = 56; const dpr = globalThis.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(wide * dpr)) { canvas.width = Math.round(wide * dpr); canvas.height = high * dpr; canvas.style.width = `${wide}px`; canvas.style.height = `${high}px`; }
+    const g = canvas.getContext('2d'); if (!g.clearRect) return;
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    if (!v.wave) return;
+    g.fillStyle = '#9d92e0';
+    const { low, high: up, top } = v.wave; const n = low.length; const from = scroller.scrollLeft; const w = total();
+    for (let px = 0; px < canvas.width; px += 1) {
+      const a = Math.floor(((from + px / dpr) / w) * n); const b = Math.max(a + 1, Math.floor(((from + (px + 1) / dpr) / w) * n));
+      if (a >= n) break;
+      let lo = 0; let hi = 0;
+      for (let i = a; i < b && i < n; i += 1) { lo = Math.min(lo, low[i]); hi = Math.max(hi, up[i]); }
+      const mid = canvas.height / 2; const k = (mid * 0.95) / (top || 1);
+      g.fillRect(px, mid - hi * k, 1, Math.max(1, (hi - lo) * k));
+    }
+  }
+  let asked = false;
+  scroller.addEventListener('scroll', () => { if (!asked) { asked = true; requestAnimationFrame(() => { asked = false; drawWave(); }); } });
+  for (const kind of ['pointerdown', 'wheel', 'touchmove']) scroller.addEventListener(kind, () => { touched = Date.now(); }, { passive: true });
+
+  return {
+    el, draw, place, all: more,
+    resize() { if (v) { place(false); drawWave(); } },
+    /** A new section starts at its first beat. */
+    start() { at = { row: at.row, cell: 0 }; zoom = zoom || null; scroller.scrollLeft = 0; draw(); },
+    zoom(by) {
+      const mid = (scroller.scrollLeft + (scroller.clientWidth - nameWidth()) / 2) / total();
+      const next = by > 0 ? ZOOMS.find((z) => z > zoom + 0.5) : [...ZOOMS].reverse().find((z) => z < zoom - 0.5);
+      if (!next) return;
+      zoom = next; draw();
+      scroller.scrollLeft = mid * total() - (scroller.clientWidth - nameWidth()) / 2; drawWave();
+    },
+    /** The line that shows where it is playing. It turns the page unless somebody is looking. */
+    head(part) {
+      head.hidden = part === null;
+      if (part === null || !v) return;
+      const x = part * total();
+      head.style.transform = `translateX(${nameWidth() + x}px)`;
+      const wide = scroller.clientWidth - nameWidth();
+      if (Date.now() - touched > 4000 && (x < scroller.scrollLeft || x > scroller.scrollLeft + wide - 8)) scroller.scrollLeft = Math.max(0, x - 8);
+    },
+    /** Keep the row that is being worked on above whatever covers the bottom of the screen. */
+    clear(top) { const row = rows.children[at.row]; const under = row ? row.getBoundingClientRect().bottom - top + 6 : 0; if (under > 0) el.closest('dialog').scrollBy(0, under); },
+    bar: () => all[at.cell]?.bar, beat: () => all[at.cell]?.beat, focus: () => cursor.focus({ preventScroll: true }),
+  };
+}
+
+/** Lowest and highest of each few samples, once for a whole recording. */
+export function outlineOf(buffer, points = 12000) {
+  const data = buffer.getChannelData(0); const n = Math.min(points, data.length); const low = new Float32Array(n); const high = new Float32Array(n); let top = 0;
+  for (let i = 0; i < n; i += 1) {
+    let lo = 0; let hi = 0;
+    for (let j = Math.floor(i * data.length / n), end = Math.floor((i + 1) * data.length / n); j < end; j += 1) { if (data[j] < lo) lo = data[j]; if (data[j] > hi) hi = data[j]; }
+    low[i] = lo; high[i] = hi; top = Math.max(top, hi, -lo);
+  }
+  return { low, high, top };
+}

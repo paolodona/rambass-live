@@ -2368,6 +2368,15 @@ def cmd_push(args: argparse.Namespace) -> int:
     return 1 if plan.conflicts else 0
 
 
+def cmd_worker(args: argparse.Namespace) -> int:
+    """Do the heavy work the band site asks for, until Ctrl+C (docs/worker.md)."""
+    from . import remote
+    from .worker import run_worker
+
+    return run_worker(remote.load_login, folder=args.folder, config=_project().config_dir,
+                      say=_say, once=args.once, check=args.check)
+
+
 # ── parser ───────────────────────────────────────────────────────────────
 def _add_song_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("song", nargs="*", help="song reference (slug, album/slug or path)")
@@ -2971,6 +2980,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--token-stdin", action="store_true",
                    help="read the token from standard input instead of asking")
     p.set_defaults(func=cmd_remote_login)
+
+    p = sub.add_parser("worker", help="do the heavy work the band site asks this PC for")
+    p.add_argument("--folder", type=Path, default=None,
+                   help="where to work (default: a folder of its own, outside the repo)")
+    p.add_argument("--check", action="store_true",
+                   help="say what this PC can do, and stop")
+    p.add_argument("--once", action="store_true", help="do what is waiting now, and stop")
+    p.set_defaults(func=cmd_worker)
 
     p = sub.add_parser("mark", help="set a pipeline stage's status")
     _add_song_args(p)

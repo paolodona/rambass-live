@@ -774,13 +774,13 @@ def cut_clip(source, target, *, start: float, duration: float) -> None:
     """
     from pathlib import Path
 
-    from .audio import ffmpeg_path, run
+    from .audio import SOUND_INPUT, ffmpeg_path, run
 
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     run([ffmpeg_path(), "-v", "error", "-nostdin", "-y",
          "-ss", f"{max(start, 0.0):.3f}", "-t", f"{max(duration, 0.05):.3f}",
-         "-i", str(source), str(target)])
+         *SOUND_INPUT, "-i", str(source), str(target)])
 
 
 def candidate_path(song, override=None):

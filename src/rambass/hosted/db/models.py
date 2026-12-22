@@ -130,3 +130,36 @@ class Upload(SQLModel, table=True):
     source: str
     note: str = ""
     created_at: str = Field(default_factory=now_iso)
+
+
+class Job(SQLModel, table=True):
+    """Something being made for a song (migration 0003). The rules are in `hosted/jobs.py`."""
+
+    __tablename__ = "jobs"
+    id: str = Field(default_factory=new_id, primary_key=True)
+    ref: str
+    kind: str
+    place: str  # server | worker
+    state: str = "waiting"  # waiting | running | done | failed | cancelled
+    params: str = "{}"  # JSON
+    basis: str = "{}"  # JSON: the versions it is being made from
+    progress: float = 0
+    message: str = ""
+    author: str
+    again: bool = False  # asked for once more, with something changed, while it ran
+    attempts: int = 0
+    worker: str | None = None
+    beat: float = 0  # time.time() of the worker's last sign of life
+    created_at: str = Field(default_factory=now_iso)
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class Worker(SQLModel, table=True):
+    """A PC that has asked for work, and what it can do."""
+
+    __tablename__ = "workers"
+    id: str = Field(primary_key=True)
+    kinds: str = "{}"  # JSON: {kind: "" or why it cannot}
+    seen: float = 0
+    last_seen_at: str = Field(default_factory=now_iso)

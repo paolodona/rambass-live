@@ -2,7 +2,9 @@
 
 Every write names the version it replaces, happens under that song's lock, lands with an
 atomic replace and leaves a row in `file_versions`. The bytes of files up to 5 MB are kept in
-`blobs/` so an earlier version can be put back; bigger ones (audio, video) are only recorded.
+`blobs/` so an earlier version can be put back. Of a bigger file somebody sent (a base, a video, a
+recording) the last two earlier versions stay, until the room is needed; what a job can make again
+is only recorded.
 """
 
 from __future__ import annotations
@@ -25,7 +27,7 @@ from uuid import uuid4
 import yaml
 from sqlalchemy import Engine, func
 from sqlalchemy.dialects.sqlite import insert
-from sqlmodel import Session, col, delete, select
+from sqlmodel import Session, col, delete, select, update
 
 from ..manifest import MANIFEST_NAME, Song, load_song, save_song
 from ..project import Project, ProjectError
@@ -44,6 +46,9 @@ from .db.models import FileHash, FileVersion
 log = logging.getLogger("live.store")
 
 BLOB_LIMIT = 5 * 1024 * 1024
+#: Where the last `KEEP_BIG` earlier versions of files over the limit are kept too.
+BIG_KEPT_IN = ("render/", "video/", "source/")
+KEEP_BIG = 2
 CHUNK = 1024 * 1024
 SOURCES = ("site", "drive", "cli", "job")
 
@@ -234,6 +239,21 @@ class Store:
         self._notify(row)
         return row
 
+    def remark(self, ref: str, path: str, note: str, *, author: str, base_version: str) -> None:
+        """Say something new about the version that is there, whose content stays as it is. Nobody
+        who follows changes has to know."""
+        with self.lock(ref):
+            current = self.version(ref, path)
+            if current is None or current != base_version:
+                raise Conflict(current, self._author(ref, path))
+            last = self._last_row(ref, path)
+            size = self.path(ref, path).stat().st_size
+            with self._session() as db:
+                self._add(db, FileVersion(seq=0, ref=ref, path=path, sha256=current, size=size,
+                                          author=author, source="site", note=note,
+                                          restorable=bool(last and last.restorable)))
+                db.commit()
+
     def create_song(self, ref: str, data: bytes, *, author: str, source: str = "cli",
                     note: str = "") -> FileVersion:
         """A song the server does not have yet: its folder and `song.yaml`."""
@@ -283,9 +303,7 @@ class Store:
             if current != base_version:
                 raise Conflict(current, self._author(ref, path))
             size = target.stat().st_size
-            kept = size <= BLOB_LIMIT
-            if kept:
-                self._keep(current, target)
+            kept = self._keep_old(path, current, target)
             with self._session() as db:
                 row = self._add(db, FileVersion(
                     seq=0, ref=ref, path=path, sha256=current, size=size, author=author,
@@ -293,9 +311,11 @@ class Store:
                 db.flush()
                 db.exec(delete(FileHash).where(col(FileHash.ref) == ref,
                                                col(FileHash.path) == path))
+                dropped = self._mark_big(db, ref, path, None)
                 target.unlink()
                 db.commit()
                 db.refresh(row)
+            self._drop(dropped)
         self._notify(row)
         return row
 
@@ -316,6 +336,7 @@ class Store:
         _check_content(ref, path, data)
         if current is not None:
             self._ensure_recorded(ref, path, target, current)
+            self._keep_old(path, current, target)
         target.parent.mkdir(parents=True, exist_ok=True)
         staged = target.parent / f".{uuid4().hex}.tmp"
         try:
@@ -337,10 +358,12 @@ class Store:
                     author=author, source=source, note=note, restorable=kept))
                 db.flush()  # what the database would refuse, it refuses before the file moves
                 db.exec(_hash_row(ref, path, stat, incoming_sha))
+                dropped = self._mark_big(db, ref, path, incoming_sha)
                 _swap(staged, target)
                 db.commit()
                 db.refresh(row)
-                return row
+            self._drop(dropped)
+            return row
         finally:
             staged.unlink(missing_ok=True)
 
@@ -391,10 +414,11 @@ class Store:
             raise NotFound("There is no such version.")
         blob = self.blob(row.sha256)
         if not row.restorable or blob is None:
-            raise NotRestorable("This file is too big for the site to keep its earlier versions.")
+            raise NotRestorable("The site no longer has this version. Of a big file it keeps the "
+                                "last two, and of what it can make again none.")
         when = row.created_at[:16].replace("T", " ")
         with self.lock(ref):
-            return self.write(ref, row.path, blob.read_bytes(), author=author,
+            return self.write(ref, row.path, blob, author=author,
                               base_version=self.version(ref, row.path),
                               note=f"Put back the version of {when}")
 
@@ -402,11 +426,75 @@ class Store:
         path = self.blobs / sha[:2] / sha
         return path if path.is_file() else None
 
-    def _keep(self, sha: str, source: Path) -> None:
+    # big files ----------------------------------------------------------------------------
+
+    def _keep_old(self, path: str, sha: str, target: Path) -> bool:
+        """Keep the content that is about to go, when it is of a kind that is kept."""
+        if target.stat().st_size > BLOB_LIMIT and not path.startswith(BIG_KEPT_IN):
+            return False
+        self._keep(sha, target, link=True)
+        return True
+
+    def _mark_big(self, db: Session, ref: str, path: str, current: str | None) -> list[str]:
+        """Say which big versions of this file can be put back: the last `KEEP_BIG` that are not
+        the one in use. Returns the contents nothing needs any more; `_drop` them once this is
+        committed."""
+        rows = db.exec(select(FileVersion).where(
+            FileVersion.ref == ref, FileVersion.path == path, FileVersion.size > BLOB_LIMIT
+        ).order_by(col(FileVersion.seq).desc())).all()
+        earlier = [sha for sha in dict.fromkeys(row.sha256 for row in rows)
+                   if sha != current and self.blob(sha)]
+        for row in rows:
+            row.restorable = row.sha256 in earlier[:KEEP_BIG]
+            db.add(row)
+        db.flush()
+        return self._unneeded(db, {row.sha256 for row in rows})
+
+    @staticmethod
+    def _unneeded(db: Session, shas: set[str]) -> list[str]:
+        return [sha for sha in shas if db.exec(select(FileVersion.id).where(
+            FileVersion.sha256 == sha, col(FileVersion.restorable))).first() is None]
+
+    def _drop(self, shas: list[str]) -> None:
+        for sha in shas:
+            with contextlib.suppress(OSError):  # being sent right now on Windows: next time
+                (self.blobs / sha[:2] / sha).unlink()
+
+    def drop_oldest(self) -> bool:
+        """Give up the big version that was replaced longest ago, to make room. False: none."""
+        with self._session() as db:
+            replaced: dict[str, int] = {}
+            places = db.exec(select(FileVersion.ref, FileVersion.path).where(
+                FileVersion.size > BLOB_LIMIT, col(FileVersion.restorable)).distinct()).all()
+            for ref, path in places:
+                following = None  # the change that came after the row looked at
+                for row in db.exec(select(FileVersion).where(
+                        FileVersion.ref == ref, FileVersion.path == path
+                ).order_by(col(FileVersion.seq).desc())):
+                    if row.restorable and row.size > BLOB_LIMIT:
+                        gone = row.seq if row.removed or following is None else following
+                        replaced[row.sha256] = max(gone, replaced.get(row.sha256, 0))
+                    following = row.seq
+            if not replaced:
+                return False
+            sha = min(replaced, key=replaced.__getitem__)
+            db.exec(update(FileVersion).where(col(FileVersion.sha256) == sha)
+                    .values(restorable=False))
+            db.commit()
+        self._drop([sha])
+        return True
+
+    def _keep(self, sha: str, source: Path, *, link: bool = False) -> None:
+        """`link`: the source is about to be replaced or removed, so its bytes can stay where
+        they are instead of being copied."""
         path = self.blobs / sha[:2] / sha
         if path.is_file():
             return
         path.parent.mkdir(parents=True, exist_ok=True)
+        if link:
+            with contextlib.suppress(OSError):  # another disk, or one that cannot
+                os.link(source, path)
+                return
         tmp = path.with_name(f".{uuid4().hex}.tmp")
         try:
             shutil.copyfile(source, tmp)
