@@ -32,6 +32,18 @@ separate = [
 vst = [
     "pedalboard>=0.9.12",
 ]
+# The hosted band site (live.rambass.com), src/rambass/hosted/. Never imported by
+# the core commands: a laptop at a venue does not need a web framework.
+server = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlmodel>=0.0.22",
+    "alembic>=1.13",
+    "pydantic-settings>=2.4",
+    "httpx>=0.27",
+    "pyjwt[crypto]>=2.9",
+    "python-multipart>=0.0.12",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
@@ -40,6 +52,7 @@ dev = [
 [project.scripts]
 rambass = "rambass.cli:main"
 rambass-console = "rambass.cli:console_main"
+rambass-server = "rambass.hosted.__main__:main"
 
 [build-system]
 requires = ["hatchling"]
