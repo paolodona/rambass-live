@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 from .. import provenance
 from ..align import edited_by_hand, load_align, plan_problem, save_align, warp_song
-from ..beats import fit_song, load_check
+from ..beats import NO_BAR_ONE, fit_song, load_check
 from ..manifest import MANIFEST_NAME, Song
 from ..project import ProjectError
 from ..review import ALIGNED_BED, warp_state
@@ -45,8 +45,9 @@ MAP, BED, DRUMS = "practice/align.yaml", "stems/no_drums.wav", "stems/drums.wav"
 WARPED_DRUMS, CHECK = "practice/drums-aligned.wav", "practice/align-check.yaml"
 #: What the warps rest on: a change to one of these is when they may have fallen behind.
 WATCHED = frozenset({MANIFEST_NAME, MAP, BED, DRUMS})
-#: What the map rests on.
-FIT_WATCHED = frozenset({MANIFEST_NAME, BED, DRUMS})
+#: What the map rests on -- the map too, because bar 1 alone, written by the drum transcription
+#: after the stems, is what lets the fit start.
+FIT_WATCHED = frozenset({MANIFEST_NAME, MAP, BED, DRUMS})
 #: `provenance`'s own lists for the steps, so a running job starts over on the same changes.
 FIELDS = provenance.step_for(ALIGNED_BED).fields
 FIT_FIELDS = provenance.step_for(MAP).fields
@@ -61,6 +62,9 @@ NO_BED = ("The band without its drums is not here yet. Split off the drums, and 
 BEHIND = ("The band was lined up for an older version of this song, so it would drift against "
           "the new drums. It is being lined up again.")
 MAKING = "The band is being lined up with the click."
+DRUMS_MAKING = "The original drums are being lined up with the click."
+DRUMS_BEHIND = ("The original drums were lined up for an older version of this song. They are "
+                "being lined up again.")
 UNUSABLE = ("Somewhere in the song the beats found in the recording are too far apart to line "
             "the band up. Find the beats again.")
 EDITED = ("The beat map was changed by hand after it was measured, so it was left as it is. "
@@ -101,6 +105,10 @@ def fit(run: JobRun) -> str:
     from .jobs import JobFailed
 
     song = run.work(MAP, DRUMS, BED)
+    if song.align_anchor() is None:
+        # Never guessed here: a guessed bar 1 put Tutti In Fila's 6.73 bars late and the map
+        # still looked healthy, while the transcription and the lyrics read it as measured.
+        raise JobFailed(NO_BAR_ONE)
     if not run.params.get("replace") and edited_by_hand(song):
         raise JobFailed(EDITED)
     run.progress(0.1, "Listening to the drums and the band.")
@@ -124,8 +132,9 @@ def fit(run: JobRun) -> str:
 
 
 def fit_due(song: Song) -> bool:
-    """Should the site find the beats again by itself? Never over a map moved by hand."""
-    if fit_needs(song):
+    """Should the site find the beats again by itself? Never over a map moved by hand, and
+    never without a bar 1 to keep: that is a measurement, and the site does not guess it."""
+    if fit_needs(song) or song.align_anchor() is None:
         return False
     entry = provenance.verdict(song, MAP)
     if entry is None or entry.state in ("ok", "edited"):
@@ -186,8 +195,11 @@ def lined_up(song: Song) -> str:
     median = round(float(check.get("median_ms", 0)))
     p90 = round(float(check.get("p90_ms", 0)))
     signed = round(float(check.get("signed_median_ms", 0)))
+    matched, hits = int(check.get("matched", 0)), int(check.get("hits", 0))
     out = (f"The original drums, lined up with the click, land within {median} ms of the new "
-           f"part's kick and snare for half of the hits, and within {p90} ms for nine in ten.")
+           f"part's kick and snare for half of the hits, and within {p90} ms for nine in ten. "
+           f"That is over the {matched} of its {hits} hits that have a drum of the original "
+           f"near them.")
     if abs(signed) >= 15:
         way = "after" if signed > 0 else "before"
         out += f" Most of them come {abs(signed)} ms {way} the new part."
@@ -208,10 +220,15 @@ def band(song: Song) -> dict:
     if load_align(song.path(MAP)).mode == "none":
         if fit_needs(song):
             out.update(kind="stems", params={"only_drums": True}, why=NO_BED)
+        elif song.align_anchor() is None:
+            out.update(kind="drums_transcribe", why=NO_BAR_ONE)
         else:
             out.update(kind=FIT, why=NO_BEATS)
     elif not song.stem_path("no_drums"):
         out.update(kind="stems", params={"only_drums": True}, why=NO_BED)
+    elif warp_state(song, ALIGNED_BED).state == "current":
+        # Only the original drums are left: the band plays fine, so say so about the drums.
+        out.update(kind=KIND, why=DRUMS_BEHIND if state.state == "behind" else DRUMS_MAKING)
     else:
         out.update(kind=KIND, why=BEHIND if state.state == "behind" else MAKING)
     return out

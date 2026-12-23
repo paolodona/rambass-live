@@ -111,6 +111,9 @@ def map_bytes(at=0.4, drift=0.0, bpm=117.0) -> bytes:
     return text.encode()
 
 
+BAR_ONE = b"anchors:\n  - {bar: 1, at: 0.4}\n"  # what `drums transcribe` writes
+
+
 def put(store, path, data, author="Vik"):
     return store.write(MANLIO, path, data, author=author, base_version=store.version(MANLIO, path))
 
@@ -201,13 +204,50 @@ def test_a_band_that_is_behind_is_not_played_under_the_new_drums(client, song, s
 
 
 # ── what has to come first, said on the page ─────────────────────────────
-def test_with_no_beats_found_the_page_says_the_site_is_finding_them(client, song, store, jobs):
+def test_with_no_bar_one_the_page_asks_for_the_drums_to_be_written_out(client, song, store, jobs):
     jobs.stop()  # so what the page says before the site has done it can be seen
     put(store, BED, bed_bytes())
     put(store, DRUMS_STEM, drums_bytes())
     state, side = band(client)
-    assert (state["state"], state["kind"]) == ("missing", "align_fit")
-    assert "beats" in side["why"] and "Paolo" not in side["why"]
+    assert (state["state"], state["kind"]) == ("missing", "drums_transcribe")
+    assert "bar 1" in side["why"] and "Paolo" not in side["why"]
+
+
+def test_with_no_bar_one_the_site_makes_no_map(client, song, store, jobs):
+    """Measured on the review of af82148: guessed, Tutti In Fila's bar 1 came out at 14.270 s
+    against the true 0.352 s (the drums enter at bar 7) and the map still looked healthy. So
+    the site never guesses: a drum stem with a silent intro and no bar 1 makes no map, and the
+    page asks for the drums to be written out, which measures bar 1."""
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes(at=6.0))
+    assert jobs.wait_idle(60)
+    assert "align_fit" not in [kind for kind, _ in kinds_of(jobs)]
+    assert not store.path(MANLIO, MAP).exists()
+    state, side = band(client)
+    assert state["kind"] == "drums_transcribe" and "bar 1" in side["why"]
+
+
+def test_asked_to_find_the_beats_with_no_bar_one_it_says_so(client, song, store, jobs):
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    jobs.enqueue(MANLIO, "align_fit", {}, "Ada")
+    assert jobs.wait_idle(60)
+    [row] = fits(jobs)
+    assert row.state == "failed" and "bar 1" in row.message
+    assert "/" not in row.message and "rambass" not in row.message
+    assert not store.path(MANLIO, MAP).exists()
+
+
+def test_a_bar_one_written_after_the_stems_finds_the_beats(client, song, store, jobs):
+    """The transcription writes bar 1 alone, after the stems: that is when the fit can start."""
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    put(store, MAP, BAR_ONE)
+    assert jobs.wait_idle(60)
+    made = load_align(store.path(MANLIO, MAP))
+    assert made.mode == "piecewise" and made.offset == 0.4 and len(made.anchors) > 50
 
 
 def test_with_no_band_without_drums_the_page_offers_to_split_them_off(client, song, store):
@@ -242,6 +282,7 @@ def test_the_pc_is_not_asked_whether_it_can_find_beats(tmp_path, monkeypatch):
 def test_a_new_drum_stem_finds_the_beats_and_lines_everything_up(client, song, store, jobs):
     """Nobody presses anything: the stems arrive, the site finds the beats, and the new map lines
     up the band and the original drums."""
+    put(store, MAP, BAR_ONE)
     put(store, BED, bed_bytes())
     put(store, DRUMS_STEM, drums_bytes(), author="Ada")
     assert jobs.wait_idle(60)
@@ -269,6 +310,7 @@ def test_bar_one_of_the_map_is_kept_when_the_beats_are_found(client, song, store
 
 def edited_map(store, jobs):
     """A map the site made, then moved by ear."""
+    put(store, MAP, BAR_ONE)
     put(store, BED, bed_bytes())
     put(store, DRUMS_STEM, drums_bytes())
     assert jobs.wait_idle(60)
@@ -309,6 +351,7 @@ def test_a_pc_job_to_find_beats_left_waiting_is_taken_over_by_the_site(client, s
     ever and block the site's own."""
     from rambass.hosted.db.models import Job
 
+    put(store, MAP, BAR_ONE)
     put(store, BED, bed_bytes())
     put(store, DRUMS_STEM, drums_bytes())
     assert jobs.wait_idle(60)
@@ -321,7 +364,24 @@ def test_a_pc_job_to_find_beats_left_waiting_is_taken_over_by_the_site(client, s
     assert (newest.place, newest.state) == ("server", "done")
 
 
+def test_a_pc_job_taken_over_keeps_what_it_was_asked(client, song, store, jobs):
+    """`replace` asked of the PC is still asked of the site: dropped, the job would refuse with
+    "changed by hand", which is the opposite of the request."""
+    from rambass.hosted.db.models import Job
+
+    edited_map(store, jobs)
+    with jobs._change() as db:
+        db.add(Job(ref=MANLIO, kind="align_fit", place="worker", author="Old",
+                   params='{"replace": true}'))
+    jobs.start()
+    assert jobs.wait_idle(60)
+    newest = next(r for r in jobs.of_song(MANLIO) if r.kind == "align_fit")
+    assert (newest.place, newest.state) == ("server", "done")
+    assert len(load_align(store.path(MANLIO, MAP)).anchors) > 50
+
+
 def test_the_page_says_how_close_the_original_lands_to_the_new_part(client, song, store, jobs):
+    put(store, MAP, BAR_ONE)
     put(store, BED, bed_bytes())
     put(store, DRUMS_STEM, drums_bytes())
     assert jobs.wait_idle(60)
@@ -333,6 +393,21 @@ def test_the_page_says_how_close_the_original_lands_to_the_new_part(client, song
         "median_ms": 10.2, "p90_ms": 31.0, "signed_median_ms": -0.3}), encoding="utf-8")
     said = client.get(DRUMS).json()["band"]["lined_up"]
     assert "10 ms" in said and "31 ms" in said and "/" not in said
+    # Out of how many: a hit with no drum of the original near it is not counted.
+    assert "291" in said and "324" in said
+
+
+def test_when_only_the_original_drums_fell_behind_the_page_says_so(client, song, store, jobs):
+    """The band plays fine; telling a bandmate it is out of date would send them looking."""
+    put(store, MAP, BAR_ONE)
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    jobs.stop()
+    store.path(MANLIO, WARPED_DRUMS).unlink()
+    state, _side = band(client)
+    assert state["kind"] == "align_warp"
+    assert "original drums" in state["why"] and "The band" not in state["why"]
 
 
 def test_the_kinds_are_offered_with_the_others(client, song):

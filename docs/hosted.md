@@ -319,12 +319,20 @@ file is stale?"* Tutti In Fila's warp was made at 12:41 on 2026-12-22, its stems
   last beats found put it (so it follows drift), with a confidence; the band's stem stands in where
   the drum stem is silent; and an anchor the smooth path fitted without it cannot explain is
   rejected, not followed. `rambass align --fit` runs the same code. The PC's `align_fit` kind is
-  gone, and an open row of it from before is taken over by the site at start-up (`Jobs.start`).
+  gone, and an open row of it from before is taken over by the site at start-up (`Jobs.start`),
+  with its params (`replace` included) as they were asked.
+* **The site never guesses bar 1.** No bar 1 in the map, no fit: it is not queued, and asked for
+  it fails with "Nobody has measured where bar 1 is in the recording yet" (`beats.NO_BAR_ONE`). The
+  page offers `drums_transcribe` instead, which measures bar 1 and writes it alone into the map --
+  and that write starts the fit, because the map is one of the files the fit watches. A guess at
+  the first strong hit put Tutti In Fila's bar 1 at 14.270 s against 0.352 s, 6.73 bars late,
+  in a map that looked healthy.
 * Both jobs are queued **by themselves** (`jobs.WATCHERS`) and at start-up (`jobs.AT_START`), which
   is how new code reaches existing songs after a deploy. The fit, when `stems/drums.wav`,
   `stems/no_drums.wav` or the tempo or bars change and the map is missing or behind -- **never over
   a map changed by hand** (`provenance` says "edited"), nor over an unstamped one with more than
-  bar 1; bar 1 alone, as the drum transcription writes it, is a measurement the fit keeps. It is
+  bar 1, nor with no bar 1 at all; bar 1 alone, as the drum transcription writes it, is a
+  measurement the fit keeps, and writing it is one more change the fit acts on. It is
   queued before the warp, jobs run in order, and the map it writes is one more change the warp
   acts on. The warp, when the map, a stem or `song.yaml` is written and either warp is behind.
 * "Behind" is `review.warp_state`: the warps' **own** provenance (unstamped, the map, the stem, tempo,
@@ -335,8 +343,12 @@ file is stale?"* Tutti In Fila's warp was made at 12:41 on 2026-12-22, its stems
   site has made them again.
 * A band that is behind is **not played**, the same rule as a missing one: it drifts. The drums
   page (`band` in `GET .../drums`: `{state, kind, params, why, lined_up}`) says why and offers the
-  job that comes first: `stems` (`only_drums`) with no stems, `align_fit` with no map, else the
-  warp. `lined_up` is `practice/align-check.yaml` as a sentence, shown next to the band switch.
+  job that comes first: `stems` (`only_drums`) with no stems, `drums_transcribe` with no bar 1,
+  `align_fit` with bar 1 alone, else the warp -- worded about the original drums when only their
+  warp is behind, since the band then plays fine. `lined_up` is `practice/align-check.yaml` as a
+  sentence, shown next to the band switch, and it says over how many of the part's hits: a hit
+  with no onset of the original within 100 ms is not counted (702 of 1017 on Tutti In Fila, where
+  the hits without an onset of their own had picked a neighbour 90-120 ms away under the old map).
 * **The gauge** (`beats.line_up`, written by the warp into `practice/align-check.yaml`, tied to the
   fingerprint of the stretched drums it measured): onsets of `practice/drums-aligned.wav` against
   the kick and snare of `Song.best_drum_midi()`, each hit's nearest onset within 100 ms; count,

@@ -743,12 +743,13 @@ def cmd_align(args: argparse.Namespace) -> int:
         edited_by_hand,
         load_align,
         plan_problem,
+        residual_holdout_ms,
         save_align,
         smooth_anchors,
         warp_bed,
         warp_song,
     )
-    from .beats import fit_song
+    from .beats import NO_BAR_ONE, fit_song
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
@@ -769,12 +770,21 @@ def cmd_align(args: argparse.Namespace) -> int:
                      f"or put the source mix in place first")
                 continue
             _say(f"── {song.title}: finding the beats")
+            if args.keep_bar_one and song.align_anchor() is None:
+                # Bar 1 is a measurement and everything downstream reads it as one; a guess
+                # put Tutti In Fila's 6.73 bars late. Guess only on request.
+                _say(f"   {NO_BAR_ONE} (`rambass drums transcribe {song.slug}`), or pass "
+                     f"--refit-bar-one to guess it at the first strong hit.")
+                continue
             found = fit_song(song, keep_bar_one=args.keep_bar_one, lam=args.lam)
             fitted = found.amap
             if args.every_beats > 1:
                 per = timeline.time_signature[0]
                 fitted.anchors = [a for a in fitted.anchors if a.position == (1, 1.0) or (
                     ((a.bar - 1) * per + int(a.beat) - 1) % args.every_beats == 0)]
+                # The residual saved with the map describes the map that is saved.
+                fitted.residual_max_ms, fitted.residual_mean_ms = residual_holdout_ms(
+                    fitted, timeline)
             if len(fitted.anchors) < 2:
                 _say("   no beat found near where the tempo puts it — bar 1 is "
                      "probably wrong, or the tempo is")

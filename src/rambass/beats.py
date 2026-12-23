@@ -37,7 +37,7 @@ from .align import (
     DEFAULT_LAM,
     AlignMap,
     Anchor,
-    _second_difference,
+    _pinned_solve,
     residual_holdout_ms,
 )
 from .project import ProjectError
@@ -195,14 +195,15 @@ def find_beats(drums: Envelope, timeline: Timeline, *, bars: int, start_at: floa
     odd beat. A beat with no clear peak near its prediction is **skipped, not guessed** -- the
     same rule as :func:`~rambass.align.fit_anchors`, for the same reason.
     """
-    per_bar = timeline.time_signature[0]
     known: list[tuple[float, float]] = [(0.0, float(start_at))]  # (grid, source)
     out: list[Beat] = []
     loud_drums = _loud_reference(drums)
     loud_band = _loud_reference(band) if band is not None else -120.0
-    for index in range(1, bars * per_bar):
-        bar = index // per_bar + 1
-        beat = float(index % per_bar + 1)
+    # Each bar by its own time signature: a song that changes metre labels its beats by the bar
+    # they are in, not by the first bar's count.
+    every = [(bar, float(beat)) for bar in range(1, bars + 1)
+             for beat in range(1, timeline.time_signature_at(bar)[0] + 1)][1:]
+    for bar, beat in every:
         grid = timeline.bar_beat_to_seconds(bar, beat)
         beat_seconds = timeline.bar_length_seconds(bar) / timeline.time_signature_at(bar)[0]
         # Where the band is against the grid, from the beats found last: the median of their
@@ -248,20 +249,20 @@ def _left_out(anchors: list[Anchor], timeline: Timeline, lam: float) -> np.ndarr
 
     The smoothing spline is a linear smoother, so this needs no refit per anchor: with ``H``
     the inverse of the system :func:`~rambass.align.smooth_anchors` solves (bar 1 pinned), the
-    left-out residual is the plain one over ``1 - H_ii``. That is the point of it. An anchor
-    next to a gap is one the path is free to bend towards -- the librosa map's bar 9 beat 2,
-    466 ms behind the grid after eight bars with no anchor at all, sat 35 ms off the path
-    fitted through it and 77 ms off the path fitted without it.
+    left-out residual is the plain one over ``1 - H_ii``. Only ``diag(H)`` is needed, and the
+    system is banded, so :func:`~rambass.align._pinned_solve` gets it in O(N) with no BLAS.
+
+    Leaving out is the point of it. An anchor next to a gap is one the path is free to bend
+    towards -- the librosa map's bar 9 beat 2, 466 ms behind the grid after eight bars with no
+    anchor at all, sat 35 ms off the path fitted through it and 77 ms off the path fitted
+    without it.
     """
     grid = np.array([a.grid_seconds(timeline) for a in anchors], dtype=float)
     at = np.array([a.at for a in anchors], dtype=float)
     if lam <= 0.0 or not np.all(np.diff(grid) > 0):
         return np.zeros(len(anchors))
-    penalty = _second_difference(grid)
-    system = np.eye(len(anchors)) + lam * (penalty.T @ penalty)
-    inverse = np.linalg.inv(system[1:, 1:])
-    fitted = inverse @ (at[1:] - system[1:, 0] * at[0])
-    leverage = np.clip(np.diag(inverse), 0.0, 0.999)
+    fitted, leverage = _pinned_solve(grid, at, lam, leverage=True)
+    fitted, leverage = fitted[1:], np.clip(leverage, 0.0, 0.999)
     out = np.zeros(len(anchors))
     out[1:] = (at[1:] - fitted) / (1.0 - leverage) * 1000.0
     return out
@@ -300,8 +301,9 @@ def guess_bar_one(env: Envelope, bpm: float) -> float:
     """Where bar 1 probably is, for a song nobody has marked: the first strong onset.
 
     A guess and said to be one: which beat of the bar the music starts on is a musical
-    question (docs/drums.md). It is used only when there is no bar 1 in the map at all; a bar
-    1 that is there -- measured, or moved by ear -- is always kept.
+    question (docs/drums.md). It is used only when somebody asks for it (``rambass align --fit
+    --refit-bar-one``), never by the site: on Tutti In Fila, whose drums enter at bar 7, it
+    found 14.270 s against the true 0.352 s.
     """
     if not len(env.values):
         return 0.0
@@ -444,11 +446,22 @@ def stem_envelope(path, *, load=None) -> Envelope:
     return env
 
 
+#: Said when there is no bar 1 to keep and nobody asked for a guess.
+NO_BAR_ONE = ("Nobody has measured where bar 1 is in the recording yet, so its beats cannot be "
+              "found. Writing out the drums from the recording measures it.")
+
+
 def fit_song(song, *, keep_bar_one: bool = True, lam: float = DEFAULT_LAM, load=None) -> Fit:
     """Find this song's beats from its stems: ``rambass align --fit`` and the site's job.
 
     The drum stem first, the band's stem where the drums are silent. With no drum stem the whole
     recording stands in for it, as the old fit did, and nothing stands in for the band.
+
+    Bar 1 is kept, and with none to keep this **refuses** (:data:`NO_BAR_ONE`) rather than
+    guessing: :func:`guess_bar_one` put Tutti In Fila's bar 1 at 14.270 s against the true
+    0.352 s, because its drums enter at bar 7, and the map it made still looked healthy (517
+    anchors, 39 ms leave-one-out) -- while everything downstream reads align.yaml's bar 1 as a
+    measurement. *keep_bar_one* False is the explicit request to guess (``--refit-bar-one``).
     """
     drums_path = song.stem_path("drums")
     reference = drums_path or song.source_path()
@@ -457,6 +470,8 @@ def fit_song(song, *, keep_bar_one: bool = True, lam: float = DEFAULT_LAM, load=
                            "recording into instruments first.")
     band_path = song.stem_path("no_drums") if drums_path else None
     start = song.align_anchor() if keep_bar_one else None
+    if keep_bar_one and start is None:
+        raise ProjectError(NO_BAR_ONE)
     drums = stem_envelope(reference, load=load)
     band = stem_envelope(band_path, load=load) if band_path else None
     return fit_map(drums, song.timeline(), bars=song.bars or song.total_bars(),

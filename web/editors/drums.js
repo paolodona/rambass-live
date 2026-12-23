@@ -24,7 +24,7 @@ const FIRST = ['crash', 'ride', 'hihat_open', 'hihat_closed', 'tom_high', 'tom_m
 const BASIC = ['crash', 'hihat_open', 'hihat_closed', 'snare', 'kick'];
 const LEVELS = [['Soft', 60], ['Normal', 92], ['Loud', 118]];
 /** What the button says for each job that gets the band under the new part lined up. */
-const BAND_JOB = { align_warp: 'Line the band up', align_fit: 'Find the beats', stems: 'Split off the drums' };
+const BAND_JOB = { align_warp: 'Line the band up', align_fit: 'Find the beats', stems: 'Split off the drums', drums_transcribe: 'Write out the drums' };
 const WHAT = { 'missing-hit': 'Added', 'extra-hit': 'Taken out', 'swap-hit': 'Changed', 'wrong-instrument': 'Wrong drum', timing: 'Timing', velocity: 'Loudness', other: 'Remark' };
 const option = (value, label, now) => h('option', { value, selected: value === now }, label);
 const select = (label, options, now, onchange, more = {}) => h('label', { class: 'dr-field' }, h('span', {}, label), h('select', { ...more, onchange: (e) => onchange(e.currentTarget.value, e.currentTarget) }, options.map(([v, l]) => option(v, l, now))));

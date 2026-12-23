@@ -194,3 +194,125 @@ def test_finding_the_beats_of_six_minutes_fits_in_little_memory():
     finally:
         tracemalloc.stop()
     assert peak < 40 * 1024 * 1024
+
+
+# ── the review of af82148 ─────────────────────────────────────────────────
+def _dense_reference(grid, at, lam):
+    """The smoothing system written out in full, bar 1 pinned: what the banded code must equal."""
+    n = len(grid)
+    penalty = np.zeros((n - 2, n))
+    for i in range(n - 2):
+        left, right = grid[i + 1] - grid[i], grid[i + 2] - grid[i + 1]
+        span = left + right
+        penalty[i, i:i + 3] = (2.0 / (left * span), -2.0 / (left * right), 2.0 / (right * span))
+        penalty[i] *= np.sqrt(span / 2.0)
+    system = np.eye(n) + lam * penalty.T @ penalty
+    inverse = np.linalg.inv(system[1:, 1:])
+    fitted = inverse @ (at[1:] - system[1:, 0] * at[0])
+    return fitted, np.diag(inverse)
+
+
+def _uneven_anchors(count, seed=4):
+    rng = np.random.default_rng(seed)
+    positions = sorted(rng.choice(np.arange(1, count * 2), size=count - 1, replace=False))
+    anchors = [Anchor(bar=1, beat=1.0, at=0.4)]
+    for k in positions:
+        anchors.append(Anchor(bar=1 + int(k) // 4, beat=float(int(k) % 4 + 1),
+                              at=0.4 + 0.5 * int(k) + float(rng.normal(0, 0.02))))
+    return anchors
+
+
+def test_the_banded_smoothing_is_the_dense_one():
+    """The system is pentadiagonal, so it is solved banded: the dense inverse cost O(N^3) per
+    rejected anchor and ran 150x slower under multi-threaded OpenBLAS. Same numbers, though."""
+    timeline = Timeline(bpm=120.0)
+    anchors = _uneven_anchors(200)
+    grid = np.array([a.grid_seconds(timeline) for a in anchors])
+    at = np.array([a.at for a in anchors])
+    fitted, leverage = _dense_reference(grid, at, 1.0)
+    smoothed = smooth_anchors(anchors, timeline, lam=1.0)
+    assert smoothed[0].at == anchors[0].at
+    assert np.allclose([a.at for a in smoothed[1:]], fitted, atol=1e-9)
+    left = beats._left_out(anchors, timeline, 1.0)
+    expected = (at[1:] - fitted) / (1.0 - np.clip(leverage, 0.0, 0.999)) * 1000.0
+    assert left[0] == 0.0
+    assert np.allclose(left[1:], expected, atol=1e-6)
+
+
+def test_rejecting_outliers_in_a_long_song_takes_moments():
+    """Measured on the review: 1800 beats with 5% outliers took 101 s single-threaded and 225 s
+    with default threading on the dense inverse, on the site's one light-job thread."""
+    import time
+
+    timeline = Timeline(bpm=120.0)
+    rng = np.random.default_rng(9)
+    anchors = [Anchor(bar=1, beat=1.0, at=0.5)]
+    for k in range(1, 1500):
+        off = float(rng.normal(0, 0.015))
+        if k % 20 == 7:
+            off += float(rng.choice([-1, 1])) * 0.12
+        anchors.append(Anchor(bar=1 + k // 4, beat=float(k % 4 + 1), at=0.5 + 0.5 * k + off))
+    began = time.perf_counter()
+    kept, dropped = beats.reject_outliers(anchors, timeline)
+    took = time.perf_counter() - began
+    assert took < 5.0
+    assert len(dropped) >= 70 and all(abs(r.off_ms) > 30 for r in dropped)
+    assert kept[0].at == 0.5
+
+
+def test_a_change_of_metre_labels_every_beat_by_its_own_bar():
+    """Bar and beat come from the bar's own time signature, not the song's first one."""
+    from rambass.timeline import TempoChange
+
+    timeline = Timeline(bpm=120.0, changes=[TempoChange(bar=3, time_signature=(3, 4))])
+    truth = {}
+    for bar in range(1, 7):
+        for beat in range(1, timeline.time_signature_at(bar)[0] + 1):
+            truth[(bar, float(beat))] = 0.5 + timeline.bar_beat_to_seconds(bar, float(beat))
+    env = beats.onset_envelope(hits_at(truth.values(), 15.0), RATE)
+    found = beats.find_beats(env, timeline, bars=6, start_at=0.5)
+    assert {(b.bar, b.beat) for b in found} == set(truth) - {(1, 1.0)}
+    assert max(abs(b.at - truth[(b.bar, b.beat)]) for b in found) * 1000 < 3.0
+
+
+class _Unmarked:
+    """A song with stems and no bar 1 anywhere."""
+
+    source_audio = "take.wav"
+    bars = 8
+
+    def __init__(self, folder, start=None):
+        self.folder, self.start = folder, start
+
+    def stem_path(self, name):
+        return self.folder / f"{name}.wav"
+
+    def source_path(self):
+        return None
+
+    def align_anchor(self):
+        return self.start
+
+    def timeline(self):
+        return Timeline(bpm=120.0)
+
+    def total_bars(self):
+        return 8
+
+
+def test_with_no_bar_one_the_fit_refuses_rather_than_guessing(tmp_path):
+    """Measured on the review: the guess put Tutti In Fila's bar 1 at 14.270 s against the true
+    0.352 s (the drums enter at bar 7), and the map still looked healthy. Bar 1 is a
+    measurement; the fit guesses it only when asked to."""
+    played = take(Timeline(bpm=120.0), 8, bar_one=2.345)
+    samples = hits_at(played.values(), 25.0)
+
+    def load(_path, _rate):
+        return samples, RATE
+
+    with pytest.raises(beats.ProjectError, match="bar 1"):
+        beats.fit_song(_Unmarked(tmp_path), load=load)
+    asked = beats.fit_song(_Unmarked(tmp_path), keep_bar_one=False, load=load)
+    assert asked.bar_one_guessed
+    kept = beats.fit_song(_Unmarked(tmp_path, start=2.345), load=load)
+    assert not kept.bar_one_guessed and kept.amap.offset == 2.345

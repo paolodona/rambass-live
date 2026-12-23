@@ -179,7 +179,13 @@ Three things that were measured rather than assumed, so nobody re-litigates them
      is 35 ms off the path fitted through it and 78 ms off the path fitted
      without it, and the plain residual never rejected it. Limit: 3.5 robust
      standard deviations and never under 30 ms, the drummer's own timing; bar 1
-     is never dropped, and at most a quarter of the anchors go.
+     is never dropped, and at most a quarter of the anchors go. The system is
+     pentadiagonal and solved banded (`align._pinned_solve`, O(N), no BLAS):
+     the dense inverse took 101 s for 1800 beats with 5% outliers, 225 s with
+     default OpenBLAS threading; 1500 beats with 75 rejected now take ~1 s.
+  5. **never guesses bar 1** unless asked (`--refit-bar-one`): the first
+     strong hit is bar 7 on Tutti in Fila, 14.270 s against 0.352 s, and the
+     map it made looked healthy. The site refuses outright.
 
   Measured on the server's own stems, the new map against librosa's, per beat:
   Tutti in Fila **-29 ms** signed median (|d| median 30, p90 44, 507 beats in

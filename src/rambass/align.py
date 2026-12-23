@@ -297,26 +297,108 @@ def residual_holdout_ms(amap: AlignMap, timeline: Timeline) -> tuple:
 DEFAULT_LAM = 1.0
 
 
-def _second_difference(grid: np.ndarray) -> np.ndarray:
-    """The operator whose squared sum approximates ``integral (s'')^2 dt``.
+def _second_difference(grid: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The operator whose squared sum approximates ``integral (s'')^2 dt``, as its three bands.
 
-    Unevenly spaced on purpose: an anchor may be missing where the detector
-    found no beat, and three-point second differences over uneven spacing are
-    the standard weighting. Each row is scaled by ``sqrt(mean spacing)`` so the
-    sum approximates the integral rather than a raw count, which is what keeps
-    *lam* meaning the same thing at one anchor per beat and one per bar.
+    Row ``i`` is ``(a[i], b[i], c[i])`` at columns ``i, i + 1, i + 2``. Unevenly spaced on
+    purpose: an anchor may be missing where the detector found no beat, and three-point second
+    differences over uneven spacing are the standard weighting. Each row is scaled by
+    ``sqrt(mean spacing)`` so the sum approximates the integral rather than a raw count, which
+    is what keeps *lam* meaning the same thing at one anchor per beat and one per bar.
     """
+    left = grid[1:-1] - grid[:-2]
+    right = grid[2:] - grid[1:-1]
+    span = left + right
+    scale = np.sqrt(span / 2.0)
+    return (2.0 / (left * span) * scale, -2.0 / (left * right) * scale,
+            2.0 / (right * span) * scale)
+
+
+def _smoothing_bands(grid: np.ndarray, lam: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``I + lam * P.T @ P`` as its main, first and second diagonals (it is pentadiagonal)."""
     n = len(grid)
-    out = np.zeros((n - 2, n), dtype=float)
-    for i in range(n - 2):
-        left = grid[i + 1] - grid[i]
-        right = grid[i + 2] - grid[i + 1]
-        span = left + right
-        out[i, i] = 2.0 / (left * span)
-        out[i, i + 1] = -2.0 / (left * right)
-        out[i, i + 2] = 2.0 / (right * span)
-        out[i] *= np.sqrt(span / 2.0)
-    return out
+    a, b, c = _second_difference(grid)
+    main, first, second = np.ones(n), np.zeros(max(n - 1, 0)), np.zeros(max(n - 2, 0))
+    main[:-2] += lam * a * a
+    main[1:-1] += lam * b * b
+    main[2:] += lam * c * c
+    first[:-1] += lam * a * b
+    first[1:] += lam * b * c
+    second += lam * a * c
+    return main, first, second
+
+
+def _pinned_solve(grid: np.ndarray, at: np.ndarray, lam: float, *,
+                  leverage: bool = False) -> tuple[np.ndarray, np.ndarray | None]:
+    """The smoothed path with the first anchor held exactly, and optionally ``diag`` of the
+    inverse of the system the free anchors solve (their leverages).
+
+    Banded, in O(N): the system is pentadiagonal, so an LDL^T factor has two sub-diagonals, and
+    the inverse's diagonal comes from the same factor by the Takahashi recurrence. It used to be
+    a dense solve -- fine at one call, but the beat finder's outlier rejection refits once per
+    anchor it drops, and a dense inverse there was O(N^3) a round: 101 s for 1800 beats, and 150
+    times slower again under multi-threaded OpenBLAS. No BLAS is involved now.
+    """
+    main, first, second = _smoothing_bands(grid, lam)
+    # The free anchors: drop row and column 0; what anchor 0 contributes moves to the right.
+    d, e, f = main[1:].tolist(), first[1:].tolist(), second[1:].tolist()
+    rhs = (at[1:] - 0.0).tolist()
+    if len(rhs) >= 1:
+        rhs[0] -= first[0] * at[0]
+    if len(rhs) >= 2:
+        rhs[1] -= second[0] * at[0]
+    m = len(d)
+    # LDL^T with unit lower L: l1[i] = L[i+1, i], l2[i] = L[i+2, i].
+    diag = [0.0] * m
+    l1 = [0.0] * m
+    l2 = [0.0] * m
+    for i in range(m):
+        value = d[i]
+        if i >= 1:
+            value -= l1[i - 1] * l1[i - 1] * diag[i - 1]
+        if i >= 2:
+            value -= l2[i - 2] * l2[i - 2] * diag[i - 2]
+        diag[i] = value
+        if i + 1 < m:
+            off = e[i] - (l1[i - 1] * l2[i - 1] * diag[i - 1] if i >= 1 else 0.0)
+            l1[i] = off / value
+        if i + 2 < m:
+            l2[i] = f[i] / value
+    y = [0.0] * m
+    for i in range(m):
+        value = rhs[i]
+        if i >= 1:
+            value -= l1[i - 1] * y[i - 1]
+        if i >= 2:
+            value -= l2[i - 2] * y[i - 2]
+        y[i] = value
+    x = [0.0] * m
+    for i in range(m - 1, -1, -1):
+        value = y[i] / diag[i]
+        if i + 1 < m:
+            value -= l1[i] * x[i + 1]
+        if i + 2 < m:
+            value -= l2[i] * x[i + 2]
+        x[i] = value
+    fitted = np.empty(len(at), dtype=float)
+    fitted[0] = at[0]
+    fitted[1:] = x
+    if not leverage:
+        return fitted, None
+    # Takahashi: Z = inverse, from the bottom up, only within the band.
+    z0 = [0.0] * m  # Z[i, i]
+    z1 = [0.0] * m  # Z[i, i + 1]
+    z2 = [0.0] * m  # Z[i, i + 2]
+    for i in range(m - 1, -1, -1):
+        a1 = l1[i] if i + 1 < m else 0.0
+        a2 = l2[i] if i + 2 < m else 0.0
+        z11 = z0[i + 1] if i + 1 < m else 0.0
+        z22 = z0[i + 2] if i + 2 < m else 0.0
+        z12 = z1[i + 1] if i + 2 < m else 0.0
+        z1[i] = -(a1 * z11 + a2 * z12) if i + 1 < m else 0.0
+        z2[i] = -(a1 * z12 + a2 * z22) if i + 2 < m else 0.0
+        z0[i] = 1.0 / diag[i] - a1 * z1[i] - a2 * z2[i]
+    return fitted, np.array(z0)
 
 
 def smooth_anchors(anchors, timeline: Timeline, *,
@@ -364,12 +446,6 @@ def smooth_anchors(anchors, timeline: Timeline, *,
     at = np.array([a.at for a in ordered], dtype=float)
     if not np.all(np.diff(grid) > 0):
         return ordered
-    penalty = _second_difference(grid)
-    # Dense, because the anchor counts are small (310 on Manlio, 556 on Tutti in
-    # Fila: 4 ms and 32 ms to solve) and `I + lam * P.T @ P` being pentadiagonal
-    # is not worth a hand-rolled banded solver in a module that must stay pure
-    # numpy. Revisit only if something ever anchors a long song per 16th.
-    system = np.eye(len(ordered)) + lam * (penalty.T @ penalty)
     # The first anchor is held **exactly**, so smoothing preserves
     # :attr:`AlignMap.offset` rather than nudging it. Two reasons, and the
     # second is the one that bit. It is the anchor most likely to be a
@@ -379,9 +455,7 @@ def smooth_anchors(anchors, timeline: Timeline, *,
     # it is also the anchor smoothing moves most. Unpinned it moved bar 1 of a
     # test fixture by +16 ms, which pushed the downbeat to target -0.016 s and
     # cut it off the front of the render entirely.
-    fitted = np.empty(len(ordered), dtype=float)
-    fitted[0] = at[0]
-    fitted[1:] = np.linalg.solve(system[1:, 1:], at[1:] - system[1:, 0] * at[0])
+    fitted, _ = _pinned_solve(grid, at, lam)
     return [Anchor(bar=a.bar, beat=a.beat, at=float(value))
             for a, value in zip(ordered, fitted)]
 

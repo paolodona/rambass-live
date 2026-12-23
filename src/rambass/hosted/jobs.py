@@ -374,7 +374,7 @@ class Jobs:
                                                  col(Job.state).in_(OPEN))).all():
                 if row.kind not in WORKER_KINDS and row.kind in KINDS:
                     row.place, row.state, row.worker, row.progress = "server", "waiting", None, 0
-                    row.attempts, row.params = 0, "{}"
+                    row.attempts = 0  # params kept: a `replace` asked of the PC still holds
                     db.add(row)
             for row in db.exec(select(Job).where(Job.place == "server", Job.state == "running")):
                 if row.attempts >= MAX_ATTEMPTS:

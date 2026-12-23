@@ -359,6 +359,16 @@ above; 111 MB peak): queued by itself when a stem is split again or the tempo/ba
 map is missing or behind — never over a map changed by hand, nor an unstamped one with more than
 bar 1 — before the warp, so the warp runs once with the new map. It keeps bar 1; `{"replace":
 true}` measures over a hand-moved map on request. There is no PC `align_fit` any more.
+**The site never guesses bar 1.** With no bar 1 in align.yaml the fit is not queued and refuses
+if asked (`beats.NO_BAR_ONE`); the page offers "Write out the drums", whose transcription measures
+it, and a bar-1-only map written later starts the fit (`MAP` is in `FIT_WATCHED`). Measured: the
+first-strong-hit guess put Tutti In Fila's bar 1 at 14.270 s against the true 0.352 s (drums enter
+at bar 7) and the map still looked healthy (517 anchors, 39 ms leave-one-out) — while the
+transcription, the lyrics editor and the drums page all read align.yaml's bar 1 as measured. The
+CLI guesses only with `--refit-bar-one`. And the smoothing is **solved banded** (`align._pinned_solve`,
+LDL^T plus the Takahashi recurrence for the leverages, O(N), no BLAS): the dense inverse in the
+rejection loop took 101 s for 1800 beats single-threaded and 225 s with default OpenBLAS threads,
+on the site's one light-job thread; banded, 1500 beats with 75 rejected take under a second.
 And **line endings are never a change** (`provenance.same_file`): Tutti In Fila's untouched map read
 as EDITED on the server only because Windows wrote it CRLF. See docs/hosted.md, Jobs.
 

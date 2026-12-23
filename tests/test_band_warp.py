@@ -367,3 +367,43 @@ def test_the_command_warps_both_and_checks_them(cwd_song, monkeypatch):
     again = load_song(song.dir)
     assert warp_state(again).state == "current"
     assert load_check(again)["matched"] > 100
+
+
+def test_a_thinned_map_reports_its_own_residual(cwd_song, monkeypatch):
+    """`--every-beats` thins the anchors after the fit measured them; the leave-one-out residual
+    saved with the map has to describe the map that was saved, not the one before thinning."""
+    from rambass import audio
+    from rambass.align import load_align, residual_holdout_ms
+
+    song = cwd_song
+    monkeypatch.setattr(audio, "load_mono", _mono)
+    _bed(song)
+    _drums(song, offset=0.5)
+    path = song.path("practice", "align.yaml")
+    save_align(path, AlignMap(anchors=[Anchor(bar=1, beat=1.0, at=0.5)]))
+    from rambass import align as align_module
+
+    saved = []
+    real_save = align_module.save_align
+    monkeypatch.setattr(align_module, "save_align",
+                        lambda target, amap: (saved.append(amap), real_save(target, amap))[1])
+    assert main(["align", song.slug, "--fit", "--every-beats", "4"]) == 0
+    [made] = saved  # as saved, before the file rounds each anchor to the millisecond
+    assert len(made.anchors) == 32 and len(load_align(path).anchors) == 32
+    worst, mean = residual_holdout_ms(made, song.timeline())
+    assert (made.residual_max_ms, made.residual_mean_ms) == (worst, mean)
+
+
+def test_the_command_will_not_guess_bar_one_unless_asked(cwd_song, monkeypatch, capsys):
+    from rambass import audio
+
+    song = cwd_song
+    monkeypatch.setattr(audio, "load_mono", _mono)
+    _bed(song)
+    _drums(song, offset=0.5)
+    path = song.path("practice", "align.yaml")
+    assert main(["align", song.slug, "--fit"]) == 0
+    assert not path.exists()
+    assert "--refit-bar-one" in capsys.readouterr().out
+    assert main(["align", song.slug, "--fit", "--refit-bar-one"]) == 0
+    assert path.exists()
