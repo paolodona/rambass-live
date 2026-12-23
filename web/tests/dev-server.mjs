@@ -64,6 +64,11 @@ export function devServer() {
       return send(404, { error: 'not_found', message: 'Not here.' });
     }
     if (p[3] === 'facts') { const { base_version, ...facts } = body; if (base_version !== o.version) return send(409, { error: 'conflict', author: 'Luca', current: o.version }); Object.assign(o.facts, facts); o.version = `v${ids += 1}`; return send(200, { version: o.version }); }
+    if (p[3] === 'arrangement') return send(200, { recording: null, tempo_changes: [] });
+    if (p[3] === 'peaks') {
+      const values = Int8Array.from({ length: 2 * 50 * 320 }, (_, i) => (i % 2 ? 1 : -1) * (20 + ((i * 37) % 90)));
+      return send(200, { rate: 50, seconds: 320, peaks: Buffer.from(values.buffer).toString('base64') });
+    }
     if (p[3] === 'history') return send(200, { versions: history });
     if (p[3] === 'restore') return send(200, {});
     const piece = row.pieces.find((x) => x.key === p[4]);

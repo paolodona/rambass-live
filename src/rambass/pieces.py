@@ -165,14 +165,14 @@ def _judge(key: str, found: _Found, print_: str, approved: str | None) -> Piece:
             state, summary = "complete", "Played through with the whole band."
             action = "Something changed since you rehearsed it. Play it through again."
     elif approved and state != "complete":
-        warnings.append("This was approved before, but it is not complete any more.")
+        warnings.append("This was done before, but it is not complete any more.")
     if state == "complete":
         if approved == print_:
             state, action = "approved", ""
         else:
             state, again = "needs_listen", bool(approved)
             if again and key != "rehearsed":
-                action = f"Something changed since this was approved. {action}"
+                action = f"Something changed since this was marked as done. {action}"
     return Piece(key=key, title=TITLES[key], state=state, check_again=again,
                  fingerprint=print_, summary=summary,
                  blocked_by=found.blocked_by, warnings=warnings,
@@ -189,20 +189,26 @@ def _facts(song: Song) -> _Found:
         # `notes`, and the note on each section, are left out on purpose: fixing
         # a comment must not send four people back to listen to seven pieces.
         fields={**_tempo_fields(song), "key": song.key.strip(), "bars": song.bars,
-                "count_in_bars": song.count_in_bars, "sections": sections},
+                "count_in_bars": song.count_in_bars, "sections": sections,
+                # Only when set, so approvals given before the field existed still stand.
+                **({"tuning": song.tuning} if song.tuning else {})},
         outputs=_outputs(song, [(song.source_path(), "Original recording")]),
     )
     tempo = f"{song.bpm:g} BPM in {song.time_signature[0]}/{song.time_signature[1]}"
     named = f", {len(sections)} sections" if real_sections else ""
     in_key = f", key {song.key.strip()}" if song.key.strip() else ""
+    if song.tuning:
+        steps = abs(song.tuning) / 2
+        much = "half a step" if steps == 0.5 else f"{steps:g} step{'s' if steps > 1 else ''}"
+        in_key += f", tuned {much} {'down' if song.tuning < 0 else 'up'}"
     if song.bars > 0:
         found.state = "complete"
         found.summary = f"{tempo}{in_key}, {song.bars} bars{named}."
-        found.next_action = "Check the tempo, the length and the sections, then approve."
+        found.next_action = "Check the tempo, the length and the sections, then mark it as done."
         if not real_sections:
             found.warnings.append("The sections (intro, verse, chorus) are not marked yet.")
     elif (song.bpm != DEFAULT_BPM or song.tempo_changes or song.key.strip()
-          or real_sections or song.time_signature != (4, 4)):
+          or song.tuning or real_sections or song.time_signature != (4, 4)):
         found.state = "in_progress"
         found.summary = f"{tempo}{in_key}{named}. The length is not set."
         found.next_action = "Count how many bars the band plays and fill that in."
@@ -259,7 +265,7 @@ def _drums(song: Song) -> _Found:
         found.state = "complete"
         variant = next(v for v in DRUM_VARIANT_ORDER if song.drum_midi_path(v) == best)
         found.summary = f"{VARIANT_LABELS[variant]}."
-        found.next_action = "Listen to the drums, note what is wrong, then approve."
+        found.next_action = "Listen to the drums, note what is wrong, then mark it as done."
         if song.drums_origin == "extracted" and variant != "restored":
             found.warnings.append(
                 "This drum part has not been through the final corrections yet.")
@@ -352,7 +358,7 @@ def _backing(song: Song) -> _Found:
             return _unreadable(found, broken, "Upload the backing track again.")
         found.state = "complete"
         found.summary = f"{base.name}{_clock(seconds)}."
-        found.next_action = "Listen to the backing track from start to end, then approve."
+        found.next_action = "Listen to the backing track from start to end, then mark it as done."
         if seconds and song.bars:
             timeline = song.timeline()
             wanted = timeline.bar_beat_to_seconds(song.bars + 1, 1.0)
@@ -386,7 +392,7 @@ def _count_in(song: Song) -> _Found:
     if bars == 0:
         found.state = "complete"
         found.summary = "This song starts without a count-in."
-        found.next_action = "Check that everybody knows how it starts, then approve."
+        found.next_action = "Check that everybody knows how it starts, then mark it as done."
         if sticks.is_file():
             found.warnings.append("There is still a count-in file from before. It is not used.")
     elif sticks.is_file():
@@ -460,7 +466,7 @@ def _lyrics(song: Song) -> _Found:
     elif cues:
         found.state = "complete"
         found.summary = f"{len(cues)} timed line{'' if len(cues) == 1 else 's'}."
-        found.next_action = "Watch the words against the song, then approve."
+        found.next_action = "Watch the words against the song, then mark it as done."
         length = _audio(base)[1] if base else None
         if length is not None:
             length += song.timeline().count_in_seconds
@@ -484,7 +490,7 @@ def _lyrics(song: Song) -> _Found:
         found.state, found.files = "complete", {}
         found.fields = {"no_words": True}
         found.summary = "This song has no words."
-        found.next_action = "Check that nobody sings in this song, then approve."
+        found.next_action = "Check that nobody sings in this song, then mark it as done."
         return found
     if path is not None and path.suffix != ".md" and not cues and not broken:
         found.warnings.append(f"{path.name} is empty.")
@@ -521,8 +527,8 @@ def _video(song: Song) -> _Found:
         found.state = "complete"
         clip = screen != card  # a song that had words once may still have its video
         found.summary = "The video is ready." if clip else "The title card is ready."
-        found.next_action = ("Look at the title card, then approve." if not clip
-                             else "Watch the video with the song, then approve.")
+        found.next_action = ("Look at the title card, then mark it as done." if not clip
+                             else "Watch the video with the song, then mark it as done.")
         if not unsung:
             if not _cues(song, inside(song, song.lyrics_path()))[0]:
                 found.warnings.append(
@@ -553,7 +559,8 @@ def _pedal(song: Song) -> _Found:
     if song.gx100_not_needed and not count:
         found.state = "complete"
         found.summary = "This song needs no pedal changes."
-        found.next_action = "Check that one sound is right for the whole song, then approve."
+        found.next_action = ("Check that one sound is right for the whole song, "
+                             "then mark it as done.")
         if midi.is_file():
             found.warnings.append("There is still a pedal changes file from before.")
     elif midi.is_file():
@@ -563,7 +570,7 @@ def _pedal(song: Song) -> _Found:
             return _unreadable(found, broken, "Make the pedal changes file again.")
         found.state = "complete"
         found.summary = f"{changes}, ready to send." if count else "Pedal changes file."
-        found.next_action = "Try the changes on the pedal, then approve."
+        found.next_action = "Try the changes on the pedal, then mark it as done."
         if not count:
             found.warnings.append("The song itself lists no pedal changes.")
         found.warnings += _behind(song, midi, "The pedal changes file")

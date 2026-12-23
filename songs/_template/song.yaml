@@ -15,6 +15,7 @@ title: Nome Canzone
 album: tutti-in-fila
 track: 1
 key: ""                         # free text, e.g. "Am" — for the band, not the tools
+# tuning: -2                    # semitones from standard (-2 = one step down); key stays as played
 bars: 0                         # length of the song proper; 0 = guess from sections
 
 tempo:

@@ -269,7 +269,8 @@ def _drive_state(app: FastAPI, db: Session, ref: str, paths: list[str]) -> dict 
 
 def facts(song: Song) -> dict:
     beats, unit = song.time_signature
-    return {"bpm": song.bpm, "key": song.key, "bars": song.bars,
+    return {"bpm": song.bpm, "key": song.key, "tuning": song.tuning,
+            "bars": song.bars,
             "count_in_bars": song.count_in_bars, "time_signature": f"{beats}/{unit}",
             "notes": song.notes}
 

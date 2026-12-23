@@ -410,7 +410,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     for (const list of [st.page.sections, st.model.sections]) for (const x of list) x.done = is(x);
     const all = st.model.sections; const next = [...all.keys()].map((i) => (st.at + 1 + i) % all.length).find((i) => !all[i].done);
     if (!done) { draw(); return; }
-    if (next === undefined) { say(h('p', {}, 'Every section is checked. Close this, listen to the whole part once, and approve it.')); draw(); return; }
+    if (next === undefined) { say(h('p', {}, 'Every section is checked. Close this, listen to the whole part once, and mark it as done.')); draw(); return; }
     say(h('p', {}, `${now.name} is checked.`)); if (st.side === 'new' && can('ref') && !player.playing) st.side = 'original';
     go(next);
   }

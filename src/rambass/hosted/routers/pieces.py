@@ -28,7 +28,7 @@ def approve(request: Request, key: str, body: Approve, song: SongDep, db: Db,
                        "the new version.", current=piece.fingerprint, author=None)
     if key != "rehearsed" and piece.state not in ("needs_listen", "approved"):
         raise ApiError(409, "not_ready", "This piece is not finished yet, so it cannot be "
-                       "approved.")
+                       "marked as done.")
     if piece.state != "approved":  # a second yes does not take over the first one's name
         db.merge(Approval(ref=ref_of(song), piece=key, fingerprint=piece.fingerprint,
                           user_id=user.id, created_at=now_iso()))

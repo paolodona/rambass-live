@@ -1,5 +1,35 @@
 // The song facts form, without the form: what to show, what is wrong, what to send. Pure.
-export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'notes'];
+export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'notes'];
+
+/** Semitones from standard, as the dropdown offers them. */
+export const TUNINGS = [['0', 'Standard'], ['-1', 'Half a step down'], ['-2', '1 step down'],
+  ['-3', '1½ steps down'], ['-4', '2 steps down']];
+
+export function tuningName(tuning) {
+  const n = Number(tuning) || 0;
+  const known = TUNINGS.find(([v]) => Number(v) === n);
+  return known ? known[1] : `${Math.abs(n)} semitones ${n < 0 ? 'down' : 'up'}`;
+}
+
+const NOTES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const LETTERS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+/** The key the audience hears, or '' when it is the written one or the text is not a key. */
+export function sounds(key, tuning) {
+  const found = /^\s*([A-G])([#♯b♭]?)(\s*(?:m|min|maj|minor|major)?)\s*$/.exec(key || '');
+  const n = Number(tuning) || 0;
+  if (!found || !n) return '';
+  const [, letter, accidental, mode] = found;
+  const shift = { '#': 1, '♯': 1, b: -1, '♭': -1 }[accidental] || 0;
+  return NOTES[(((LETTERS[letter] + shift + n) % 12) + 12) % 12] + mode;
+}
+
+/** 'key Em, tuned 1 step down (sounds Dm)'. */
+export function keyLine({ key, tuning } = {}) {
+  const heard = sounds(key, tuning);
+  const tuned = Number(tuning) ? `tuned ${tuningName(tuning).toLowerCase()}${heard ? ` (sounds ${heard})` : ''}` : '';
+  return [key && `key ${key}`, tuned].filter(Boolean).join(', ');
+}
 
 export function toForm(facts = {}) {
   const text = (v) => (v === null || v === undefined ? '' : String(v));
@@ -9,6 +39,7 @@ export function toForm(facts = {}) {
     bars: Number(facts.bars) > 0 ? text(facts.bars) : '',       // 0 means nobody has counted yet
     count_in_bars: text(facts.count_in_bars),
     key: text(facts.key),
+    tuning: text(Number(facts.tuning) || 0),
     notes: text(facts.notes),
   };
 }
@@ -37,6 +68,7 @@ export function changes(form, facts) {
     if (now === was[name]) continue;
     if (name === 'bpm') out.bpm = NUM(now);
     else if (name === 'bars') out.bars = now === '' ? 0 : Number(now);
+    else if (name === 'tuning') out.tuning = Number(now);
     else if (name === 'count_in_bars') out.count_in_bars = Number(now);
     else if (name === 'time_signature') out.time_signature = now.replace(/\s/g, '');
     else out[name] = now;

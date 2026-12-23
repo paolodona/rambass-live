@@ -312,7 +312,7 @@ def test_an_approved_file_that_goes_away_is_missing_again(full):
     full.path("render", "prova.wav").unlink()
     piece = by_key(full, approvals)["backing"]
     assert (piece.state, piece.check_again) == ("missing", False)
-    assert "approved before" in piece.warnings[-1]
+    assert "done before" in piece.warnings[-1]
 
 
 def test_a_draft_cannot_be_approved_into_being_finished(make):

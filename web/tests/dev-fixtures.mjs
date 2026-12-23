@@ -10,10 +10,10 @@ const NEXT = {
   pedal: 'Write down which sound each section needs.', rehearsed: 'Play it through with everything running.',
 };
 const LISTEN = {
-  facts: 'Check the tempo, the length and the sections, then approve.', drums: 'Listen to the drums, note what is wrong, then approve.',
-  backing: 'Listen to the backing track from start to end, then approve.', count_in: 'Listen to the count-in, then approve.',
-  lyrics: 'Watch the words against the song, then approve.', video: 'Watch the video with the song, then approve.',
-  pedal: 'Check the pedal changes, then approve.', rehearsed: 'Something changed since you rehearsed it. Play it through again.',
+  facts: 'Check the tempo, the length and the sections, then mark it as done.', drums: 'Listen to the drums, note what is wrong, then mark it as done.',
+  backing: 'Listen to the backing track from start to end, then mark it as done.', count_in: 'Listen to the count-in, then mark it as done.',
+  lyrics: 'Watch the words against the song, then mark it as done.', video: 'Watch the video with the song, then mark it as done.',
+  pedal: 'Check the pedal changes, then mark it as done.', rehearsed: 'Something changed since you rehearsed it. Play it through again.',
 };
 const SKILL = { facts: 'facts', drums: 'drums', backing: 'mix', count_in: 'mix', lyrics: 'words', video: 'video', pedal: 'pedal', rehearsed: 'band' };
 

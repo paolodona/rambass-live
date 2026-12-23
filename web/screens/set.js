@@ -18,7 +18,7 @@ export async function setScreen(root, route, app) {
 
   function drawTop() {
     const s = setSummary(set);
-    const lines = [`${s.approved} of ${plural(s.total, 'piece')} approved.`, `${s.songsDone} of ${plural(s.songs, 'song')} finished.`,
+    const lines = [`${s.approved} of ${plural(s.total, 'piece')} done.`, `${s.songsDone} of ${plural(s.songs, 'song')} finished.`,
       s.unreadable > 0 && `${plural(s.unreadable, 'song')} cannot be read and ${s.unreadable === 1 ? 'is' : 'are'} not counted.`,
       s.toCheck > 0 && `${s.toCheck} only ${s.toCheck === 1 ? 'needs' : 'need'} somebody to check ${s.toCheck === 1 ? 'it' : 'them'}.`].filter(Boolean);
     fill(top,

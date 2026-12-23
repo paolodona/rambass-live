@@ -107,6 +107,7 @@ class Facts(BaseModel):
     base_version: str
     bpm: float | None = Field(default=None, gt=20, le=300)
     key: str | None = Field(default=None, max_length=40)
+    tuning: int | None = Field(default=None, ge=-12, le=12)
     bars: int | None = Field(default=None, ge=0, le=2000)
     count_in_bars: int | None = Field(default=None, ge=0, le=16)
     time_signature: str | None = Field(default=None, pattern=r"^\d{1,2}/(1|2|4|8|16)$")
@@ -119,7 +120,7 @@ def patch_facts(request: Request, album: str, folder: str, body: Facts, store: S
     def edit(song: Song) -> None:
         if body.time_signature is not None:
             song.time_signature = parse_time_signature(body.time_signature)
-        for name in ("bpm", "key", "bars", "count_in_bars", "notes"):
+        for name in ("bpm", "key", "tuning", "bars", "count_in_bars", "notes"):
             if (value := getattr(body, name)) is not None:
                 setattr(song, name, value.strip() if name == "key" else value)
 

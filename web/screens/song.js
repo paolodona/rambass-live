@@ -1,14 +1,17 @@
-// One song: how far it is, then a card per piece with its next step and what is there already.
+// One song: how far it is, then one piece at a time, picked in the rail: its next step and what
+// is there already.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { mark, stateTag, button, act, toast } from '../lib/ui.js';
 import { shown, STATES, SHORT, list, person, isMe, when, plural, rowLine } from '../lib/state.js';
 import { api, songPath, piecePath } from '../api.js';
 import { songHref } from '../lib/route.js';
 import { drafts } from '../lib/drafts.js';
+import { keyLine } from '../lib/facts.js';
 import { cardFor } from '../cards/index.js';
 import { comments } from '../lib/comments.js';
 import { historyPanel } from '../lib/history.js';
 import { uploader } from '../lib/upload.js';
+import { songPlayer } from '../lib/songplayer.js';
 
 /** A card's inside is drawn again only when this changes, so a comment never stops the music. */
 export function cardSignature(piece, song) {
@@ -21,7 +24,7 @@ export function primaryAction(piece, song, ctx, card) {
   if (piece.state === 'approved') return null;
   const own = card.action && card.action(piece, song, ctx);
   if (own) return own;
-  if (piece.state === 'needs_listen') return { label: 'Approve', run: () => ctx.approve(piece) };
+  if (piece.state === 'needs_listen') return { label: 'Mark as done', run: () => ctx.approve(piece) };
   if (!piece.claimed_by) return { label: "I'm on it", run: () => ctx.claim(piece, true) };
   return null;
 }
@@ -38,7 +41,7 @@ export async function songScreen(root, route, app) {
     },
     async approve(piece, done = true) {
       await api(piecePath(song.ref, piece.key, 'approval'), { method: done ? 'PUT' : 'DELETE', json: { fingerprint: piece.fingerprint } });
-      toast(done ? `${piece.title} approved` : 'Approval undone');
+      toast(done ? `${piece.title} is done` : 'No longer marked as done');
       await ctx.refresh();
     },
     async claim(piece, mine) {
@@ -60,40 +63,92 @@ export async function songScreen(root, route, app) {
   const stack = h('div', { class: 'cards' });
   const cards = new Map();
   const history = historyPanel(song, ctx);
+  const title = h('div', {});
+  const listen = songPlayer(song, ctx);
+  /** What the rail offers: the pieces, with Sections after Facts. */
+  const entries = () => song.pieces.flatMap((p) => (p.key === 'facts' ? [p.key, 'sections'] : [p.key]));
+  const known = (key) => entries().includes(key);
+  let selected = known(route.piece) ? route.piece : entries()[0];
+  fill(head, title, listen.el);
   fill(root, head, h('div', { class: 'song' }, rail, h('div', {}, stack, history)));
 
   function drawHead() {
     const left = song.total - song.approved;
     const f = song.facts || {};
-    const facts = [Number(f.bpm) > 0 && `${f.bpm} BPM`, f.time_signature, f.key && `key ${f.key}`,
+    const facts = [Number(f.bpm) > 0 && `${f.bpm} BPM`, f.time_signature, keyLine(f),
       Number(f.bars) > 0 && plural(Number(f.bars), 'bar'), Number(f.count_in_bars) > 0 && `${f.count_in_bars}-bar count-in`].filter((x) => x && song.pieces.some((p) => p.key === 'facts'));
     const step = (to, word) => {
       return to && h('a', { class: 'step', href: songHref(to) }, word);
     };
-    keepFocus(head, () => fill(head,
+    listen.update(song);
+    keepFocus(title, () => fill(title,
       h('nav', { class: 'steps', 'aria-label': 'Songs' }, h('a', { class: 'step', href: '#/' }, 'All songs'),
         step(song.prev, 'Previous song'), step(song.next, 'Next song')),
       h('h1', { tabindex: -1 }, song.title),
       h('p', { class: 'lead' }, !song.total ? 'This song is left out of the set, so it needs nothing.'
-        : left > 0 ? `${song.approved} of ${song.total} pieces approved, ${left} to go.` : 'Every piece is approved. This song is ready for the gig.'),
+        : left > 0 ? `${song.approved} of ${song.total} pieces done, ${left} to go.` : 'Every piece is done. This song is ready for the gig.'),
       facts.length > 0 && h('p', { class: 'quiet' }, facts.join(', '))));
   }
 
   function drawRail() {
-    keepFocus(rail, () => fill(rail, h('ul', {}, song.pieces.map((p) => h('li', {},
-      h('a', { href: songHref(song.ref, p.key), 'data-focus': `rail-${p.key}`, class: `s-${shown(p)}`,
-        onclick: (event) => { event.preventDefault(); jump(p.key); } },
-      mark(shown(p)), h('span', { class: 'rail-name' }, SHORT[p.key] || p.title),
-      h('span', { class: 'rail-state' }, STATES[shown(p)].word)))))));
+    const item = (key, state, name, word) => h('li', {},
+      h('a', { href: songHref(song.ref, key), 'data-focus': `rail-${key}`, class: `s-${state}`,
+        'aria-current': key === selected ? 'true' : undefined,
+        onclick: (event) => { event.preventDefault(); select(key); } },
+      mark(state), h('span', { class: 'rail-name' }, name), h('span', { class: 'rail-state' }, word)));
+    keepFocus(rail, () => fill(rail, h('ul', {}, entries().map((key) => {
+      if (key === 'sections') { const s = sectionsState(); return item(key, s.state, 'Sections', s.word); }
+      const p = song.pieces.find((x) => x.key === key);
+      return item(key, shown(p), SHORT[key] || p.title, STATES[shown(p)].word);
+    }))));
+  }
+
+  /** Sections are approved with the facts, so they only say how many there are. */
+  function sectionsState() {
+    const n = (song.sections || []).length;
+    const approved = song.pieces.find((p) => p.key === 'facts')?.state === 'approved';
+    return { state: !n ? 'missing' : approved ? 'approved' : 'needs_listen', word: n ? `${n} marked` : 'Not marked' };
+  }
+
+  function cardFrame(key, more = []) {
+    let c = cards.get(key);
+    if (!c) {
+      c = { side: h('div', { class: 'card-side' }), body: h('div', { class: 'card-body' }), talk: h('div', { class: 'card-talk' }), up: uploader() };
+      c.el = h('section', { class: 'card', id: `piece-${key}`, 'aria-labelledby': `title-${key}` }, c.side, c.body, c.talk, more);
+      cards.set(key, c);
+    }
+    c.el.hidden = key !== selected;
+    return c;
+  }
+
+  /** The card's inside, built when somebody looks: a hidden card loads nothing and has no width. */
+  function drawBody(c, card, piece) {
+    const signature = cardSignature(piece, song);
+    if (c.el.hidden || signature === c.signature) return;
+    c.signature = signature;
+    // What somebody opened stays open: "Done." in a box that just closed is not read.
+    const folds = () => [...c.body.querySelectorAll('details')].map((d) => [d, d.querySelector('summary')?.textContent]);
+    const opened = new Set(folds().filter(([d]) => d.open).map(([, name]) => name));
+    keepFocus(c.body, () => {
+      try { card.render(c.body, piece, song, ctx); } catch (err) {
+        console.error(err);
+        fill(c.body, h('p', { class: 'notice bad' }, 'This card could not be shown. Load the page again.'));
+      }
+      for (const [d, name] of folds()) if (opened.has(name)) d.open = true;
+    });
+  }
+
+  function drawSections() {
+    const c = cardFrame('sections');
+    const { state } = sectionsState();
+    c.el.className = `card wide s-${state}`;
+    fill(c.side, h('div', { class: 'card-top' }, h('h2', { id: 'title-sections', tabindex: -1 }, 'Sections')));
+    drawBody(c, cardFor('sections'), { key: 'sections', state, outputs: [] });
+    return c.el;
   }
 
   function drawCard(piece) {
-    let c = cards.get(piece.key);
-    if (!c) {
-      c = { side: h('div', { class: 'card-side' }), body: h('div', { class: 'card-body' }), talk: h('div', { class: 'card-talk' }), up: uploader() };
-      c.el = h('section', { class: 'card', id: `piece-${piece.key}`, 'aria-labelledby': `title-${piece.key}` }, c.side, c.body, c.talk);
-      cards.set(piece.key, c);
-    }
+    const c = cardFrame(piece.key);
     const card = cardFor(piece.key);
     const state = shown(piece);
     c.el.className = `card s-${state}`;
@@ -113,46 +168,59 @@ export async function songScreen(root, route, app) {
       list(piece.blocked_by).map((why) => h('p', { class: 'notice bad' }, why)),
       list(piece.warnings).map((w) => h('p', { class: 'notice' }, w)),
       piece.summary && h('p', { class: 'quiet' }, piece.summary),
-      undo && h('p', { class: 'quiet' }, piece.approved_by ? `Approved by ${person(piece.approved_by)}, ${when(piece.approved_at)}.` : 'Approved.'),
+      undo && h('p', { class: 'quiet' }, piece.approved_by ? `Marked as done by ${person(piece.approved_by)}, ${when(piece.approved_at)}.` : 'Done.'),
       piece.claimed_by && !undo && h('p', { class: 'claim' }, mine ? "You're on it." : `${person(piece.claimed_by)} is on it. You can still help.`),
       h('div', { class: 'buttons' }, lead && c.up.el,
         main && button(main.label, { class: quiet ? '' : 'primary', 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => main.run(c.body)) }),
-        undo && button('Undo approval', { 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => ctx.approve(piece, false)) }),
+        undo && button('Not done after all', { 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => ctx.approve(piece, false)) }),
         mine && !undo && button("I'm off it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, false)) }),
         !undo && !piece.claimed_by && main && main.label !== "I'm on it"
           && button("I'm on it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, true)) }), !lead && c.up.el),
       slot, driveLine(piece.drive)));
     keepFocus(c.talk, () => fill(c.talk, comments(piece, song, ctx)));
 
-    const signature = cardSignature(piece, song);
-    if (signature !== c.signature) {
-      c.signature = signature;
-      // What somebody opened stays open: "Done." in a box that just closed is not read.
-      const folds = () => [...c.body.querySelectorAll('details')].map((d) => [d, d.querySelector('summary')?.textContent]);
-      const opened = new Set(folds().filter(([d]) => d.open).map(([, name]) => name));
-      keepFocus(c.body, () => {
-        try { card.render(c.body, piece, song, ctx); } catch (err) {
-          console.error(err);
-          fill(c.body, h('p', { class: 'notice bad' }, 'This card could not be shown. Load the page again.'));
-        }
-        for (const [d, name] of folds()) if (opened.has(name)) d.open = true;
-      });
-    }
+    drawBody(c, card, piece);
     c.body.hidden = !c.body.childNodes.length;
     return c.el;
   }
 
   function draw() {
+    if (!known(selected)) selected = entries()[0];
     drawHead();
     drawRail();
-    const els = song.pieces.map(drawCard);
+    const els = entries().map((key) => (key === 'sections' ? drawSections() : drawCard(song.pieces.find((p) => p.key === key))));
     // Moving an element restarts nothing only if it does not move: attach once, in order.
     if (els.length !== stack.children.length || els.some((el, i) => stack.children[i] !== el)) stack.replaceChildren(...els);
   }
 
-  function jump(key) {
+  /** Nothing goes on sounding from a card that is out of sight. */
+  function hush(key) {
     const c = cards.get(key);
-    if (!c) return false;
+    if (!c) return;
+    for (const tag of ['audio', 'video']) for (const m of c.el.querySelectorAll(tag)) m.pause?.();
+    cardFor(key).leave?.(c.body);
+  }
+
+  function select(key) {
+    if (!known(key)) return false;
+    if (key !== selected) {
+      hush(selected);
+      selected = key;
+      if (cardFor(key).again && cards.get(key)) cards.get(key).signature = null;
+      draw();
+      // The address keeps up, so loading the page again comes back here. No hashchange from this.
+      globalThis.history?.replaceState?.(null, '', songHref(song.ref, key));
+      // Somebody far down a long piece starts the next one at its top.
+      const c = cards.get(key);
+      if (c.el.getBoundingClientRect?.().top < 0) c.el.scrollIntoView({ block: 'start' });
+    }
+    return true;
+  }
+
+  /** From a link: show the piece and take the reader to it. */
+  function jump(key) {
+    if (!select(key)) return false;
+    const c = cards.get(key);
     c.el.scrollIntoView({ block: 'start' });
     c.side.querySelector('h2').focus({ preventScroll: true });
     return true;

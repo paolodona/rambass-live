@@ -149,7 +149,7 @@ the `PUT` routes that take a file.
 | GET `/songs/{album}/{folder}` | `SongPage` |
 | GET `/songs/{album}/{folder}/file?path=&v=` | the bytes; Range; `v`=sha gives immutable caching |
 | GET `/songs/{album}/{folder}/preview?path=` | m4a for an audio file; Range; 202 `{status:"preparing"}` while encoding |
-| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, bars?, count_in_bars?, time_signature?, notes?}` |
+| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, tuning?, bars?, count_in_bars?, time_signature?, notes?}` |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/approval` | body `{fingerprint}`; 409 if it moved |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/claim` | who is on it; claims never block anybody |
 | POST `/songs/{album}/{folder}/pieces/{key}/comments` | `{text}`; DELETE `/comments/{id}` own only |
@@ -177,7 +177,7 @@ not in `setlists/gig.yaml` come last in `order` with `position: null`.
 
 `SongRow`: `{ref, title, album, origin, position, minutes, approved, total, pieces:[{key,state,check_again,claimed_by}], problem}`.
 `problem` is null, or a sentence for a song the site cannot read; its `pieces` are empty then.
-`SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,bars,count_in_bars,time_signature,notes},
+`SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,tuning,bars,count_in_bars,time_signature,notes},
 sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
 `drive.state` is `synced|waiting|failed|off`.
 `SongPage` also has `recording`, where the original recording goes, in the shape of `upload` (null for an a cappella song and one

@@ -110,14 +110,25 @@ summary { cursor: pointer; padding: .625rem 0; min-height: 44px; font-weight: 60
 .step { padding: .625rem 0; min-height: 44px; }
 .song-head .quiet { margin-top: .25rem; }
 .song { margin-top: 1.5rem; }
-.rail ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.rail ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
 .rail a { display: grid; justify-items: center; align-content: center; gap: .125rem; padding: .5rem .125rem; min-height: 4rem; background: var(--flat); color: var(--s); text-decoration: none; }
 .rail a:hover { background: var(--raised); }
+.rail a[aria-current] { background: var(--raised); box-shadow: inset 0 0 0 2px var(--amber); }
+.card[hidden] { display: none; }
+.card.wide .card-talk { display: none; }
+.song-head { display: grid; gap: 1rem; min-width: 0; } .song-head > * { min-width: 0; }
+.now { display: grid; gap: .25rem; align-content: start; } .now[hidden] { display: none; }
+.now-stage { display: grid; gap: .5rem; min-width: 0; } .now .wave-stage { height: 7rem; } .now-where { font-weight: 800; font-size: 1.25rem; font-variant-numeric: tabular-nums; min-height: 1.5em; }
+@media (min-width: 64rem) { .song-head { grid-template-columns: minmax(18rem, 1fr) minmax(0, 1.6fr); gap: 2rem; align-items: start; } }
 .rail-name { color: var(--ink); font-size: .875rem; } .rail-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .cards { display: grid; gap: 1.25rem; margin: 1.5rem 0; }
 .card { background: var(--flat); border-top: 5px solid var(--s); display: grid; min-width: 0; }
 .card-side, .card-body { padding: 1rem; min-width: 0; } .card-talk { padding: 0 1rem .25rem; min-width: 0; }
-.card-side { display: grid; gap: .75rem; align-content: start; }
+/* A title bar across the top: name and state, then what to do; the work gets the full width below. */
+.card-side { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; }
+.card-side > * { flex: 1 1 100%; min-width: 0; } .card-side > .card-top { justify-content: flex-start; } .card-side > .next { max-width: 80ch; } .card-side > .buttons { flex: 0 0 auto; }
+.card-side > .slot:empty { display: none; }
+@media (min-width: 48rem) { .card-side > .card-top { flex: 1 1 auto; order: -2; } .card-side > .buttons { order: -1; margin-left: auto; justify-content: flex-end; } }
 .card-body { background: #18133a; display: grid; gap: 1rem; align-content: start; }
 .card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 .card h2 { background: var(--tape); color: var(--marker); padding: .3125rem .75rem; margin-left: -1rem; }
@@ -176,12 +187,12 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
   main { padding: 2.5rem 2rem 6rem; } .top { padding-inline: 2rem; }
   .cell { height: 1rem; } .desk { gap: 4px; } .strip { gap: 3px; } .strip-no { font-size: .8125rem; }
   .row { grid-template-columns: 2rem minmax(0, 1fr) 27rem; align-items: center; } .pieces { grid-column: auto; margin: 0; } .piece-name { font-size: .75rem; }
-  .rail ul { grid-template-columns: repeat(8, 1fr); }
+  .rail ul { grid-template-columns: repeat(9, 1fr); }
   .facts { grid-template-columns: repeat(3, 1fr); } .f-bpm, .f-bars { grid-column: auto; } .facts .field p { font-size: .875rem; }
   .assign { grid-template-columns: 1fr 1fr auto; align-items: end; }
 }
 @media (min-width: 64rem) {
-  .card { grid-template-columns: minmax(19rem, 5fr) 7fr; } .card { grid-template-rows: auto 1fr; } .card-side, .card-body { padding: 1.25rem; } .card-body { grid-column: 2; grid-row: 1 / 3; } .card-talk { padding: 0 1.25rem .5rem; grid-column: 1; } .card h2 { margin-left: -1.25rem; }
+  .card-side, .card-body { padding: 1.25rem; } .card-talk { padding: 0 1.25rem .5rem; } .card h2 { margin-left: -1.25rem; }
 }
 @media (min-width: 80rem) {
   .set { grid-template-columns: 24rem minmax(0, 1fr); gap: 4rem; }
@@ -247,7 +258,6 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
 .ear-num { display: grid; font-size: .8125rem; color: var(--soft); } .ear-foot { display: grid; gap: .625rem; border-left: 5px solid var(--amber); background: var(--raised); padding: .75rem .875rem; } .ear-foot .line + .line { margin-top: 0; }
 @media (min-height: 40rem) { .ear-stage { position: sticky; top: 0; z-index: 3; padding-block: .5rem; } }
 @media (min-width: 48rem) { .ear-row { grid-template-columns: minmax(9rem, 20rem) 4.25rem 4.25rem 44px auto; justify-content: start; } .ear-row > .buttons { grid-column: auto; } .ear-steps { display: flex; flex-wrap: wrap; } .ear-steps .btn { padding-inline: .75rem; } .ear-tap { width: 20rem; } .ear-nudge { max-width: 26rem; } }
-@media (min-width: 64rem) { .card:has(.ear) { grid-template-columns: 1fr; grid-template-rows: none; } .card:has(.ear) > .card-body { grid-column: 1; grid-row: auto; } }
 
 /* The pedal (web/editors/pedal.js) */
 .pedal { display: grid; gap: .75rem; justify-items: start; } .pedal > * { width: 100%; } .pedal > .btn { width: auto; }

@@ -159,9 +159,9 @@ export function consequences(song, changed) {
     const by = countInSeconds({ ...song.facts, ...changed }) - countInSeconds(song.facts);
     if (Math.abs(by) > 0.001) out.push(`The words are timed from the first click, so every line will come ${Math.abs(by).toFixed(1)} seconds too ${by > 0 ? 'early' : 'late'} until they are moved.`);
   }
-  // Changing the key or the length moves the approvals as well: everything rests on the facts.
-  const approved = kinds.length || 'key' in changed ? (song.pieces || []).filter((p) => p.state === 'approved') : [];
-  if (approved.length) out.push(`Approved now, and will ask to be checked again: ${approved.map((p) => p.title).join(', ')}.`);
+  // Changing the key, the tuning or the length moves the approvals as well: everything rests on the facts.
+  const approved = kinds.length || 'key' in changed || 'tuning' in changed ? (song.pieces || []).filter((p) => p.state === 'approved') : [];
+  if (approved.length) out.push(`Done now, and will ask to be checked again: ${approved.map((p) => p.title).join(', ')}.`);
   return [...new Set(out)];
 }
 

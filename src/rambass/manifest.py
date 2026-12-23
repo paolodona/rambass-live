@@ -421,7 +421,10 @@ class Song:
     tempo_changes: list[TempoChange] = field(default_factory=list)
     count_in_bars: int = 2
     bars: int = 0                     # length of the song proper, 0 = unknown
-    key: str = ""
+    key: str = ""                     # as played: the shapes on the neck
+    #: Semitones the instruments are tuned from standard (-2 is one step down).
+    #: One per song: the band uses no drop tunings. For the band, not the tools.
+    tuning: int = 0
 
     # content
     sections: list[Section] = field(default_factory=list)
@@ -505,7 +508,7 @@ class Song:
         # that *is* modelled must be listed, or its stale copy in `extra` will be
         # written back over the modelled value on save.
         known = {
-            "slug", "title", "album", "track", "tempo", "count_in", "bars", "key",
+            "slug", "title", "album", "track", "tempo", "count_in", "bars", "key", "tuning",
             "sections", "drums", "source", "stems", "click", "gx100", "video",
             "status", "notes", "excluded", "reason", "character",
         }
@@ -535,6 +538,7 @@ class Song:
             count_in_bars=int(count_in.get("bars", 2)),
             bars=int(data.get("bars", 0) or 0),
             key=str(data.get("key", "")),
+            tuning=int(data.get("tuning", 0) or 0),
             sections=[Section.from_dict(s) for s in _as_list(data.get("sections"))],
             drums_origin=origin,
             drum_kit=str(drums.get("kit", "")),
@@ -581,6 +585,7 @@ class Song:
             "album": self.album,
             "track": self.track,
             "key": self.key,
+            **({"tuning": self.tuning} if self.tuning else {}),
             "bars": self.bars,
             "tempo": {
                 "bpm": self.bpm,
@@ -647,6 +652,8 @@ class Song:
         out: list[str] = []
         if self.bpm <= 20 or self.bpm > 300:
             out.append(f"implausible bpm {self.bpm}")
+        if not -12 <= self.tuning <= 12:
+            out.append(f"tuning is in semitones, -12 to 12 (got {self.tuning})")
         if self.count_in_bars < 0:
             out.append("count_in.bars cannot be negative")
         seen: dict[tuple[int, float], str] = {}

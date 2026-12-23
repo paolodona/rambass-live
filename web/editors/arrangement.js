@@ -1,5 +1,6 @@
 // Tempo, bar 1, the last bar and the sections, found by listening. One of these stays alive per
-// song while the card around it is drawn again, so the sound and the place in it are kept.
+// song (editors/ear-room.js) while the cards around it are drawn again, so the sound and the place
+// in it are kept. Song facts and Sections share it, each showing its own tabs.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { button, mark, act, toast, problem, confirmDialog } from '../lib/ui.js';
 import { solo } from '../lib/player.js';
@@ -27,7 +28,7 @@ export function byEar(first, firstCtx) {
   let song = first; let ctx = firstCtx;
   const { ref } = song;
   const kept = ctx.drafts.get(earKey(ref)) || {};
-  const st = { tab: null, trial: Number(kept.trial) || null, barOne: kept.barOne || {}, taps: [], tapped: null, kind: 0, picked: null, info: { recording: null, tempo_changes: [] }, output: null, sound: null, repeat: false, notice: '' };
+  const st = { tab: null, trial: Number(kept.trial) || null, barOne: kept.barOne || {}, taps: [], tapped: null, kind: 0, picked: null, info: { recording: null, tempo_changes: [] }, output: null, sound: null, repeat: false, notice: '', shown: TABS.map(([key]) => key) };
   let base = song.sections || []; let rows = R.toRows(base);
   const ear = new Ear();
   const status = h('p', { class: 'player-note', role: 'status' });
@@ -180,7 +181,7 @@ export function byEar(first, firstCtx) {
           button('Zoom out', { class: 'small', 'data-focus': 'ear-out', onclick: () => picture.zoom(0.4) }), button('Zoom in', { class: 'small', 'data-focus': 'ear-in', onclick: () => picture.zoom(2.5) })]));
   }
   function setTab(name) {
-    if (st.tab === name) return;
+    if (st.tab === name || !st.shown.includes(name)) return;
     st.tab = name; st.notice = st.notice && name === 'sections' ? st.notice : '';
     slot.replaceChildren();
     regrid(); if (st.repeat) ear.loop = loopHere();
@@ -188,7 +189,7 @@ export function byEar(first, firstCtx) {
   }
   function drawPanel() {
     paints = [];
-    keepFocus(tabs, () => fill(tabs, TABS.map(([key, label]) => button(label, { class: 'small', 'aria-pressed': String(st.tab === key), 'data-focus': `tab-${key}`, onclick: () => setTab(key) }))));
+    keepFocus(tabs, () => fill(tabs, TABS.filter(([key]) => st.shown.includes(key)).map(([key, label]) => button(label, { class: 'small', 'aria-pressed': String(st.tab === key), 'data-focus': `tab-${key}`, onclick: () => setTab(key) }))));
     if (g) keepFocus(panel, () => fill(panel, { tempo: tempoPanel, bar1: barOnePanel, last: lastPanel, sections: sectionsPanel }[st.tab]()));
     else keepFocus(panel, () => fill(panel));
   }
@@ -403,6 +404,11 @@ export function byEar(first, firstCtx) {
   }
 
   // from outside -----------------------------------------------------------------------------------
+  function firstTab() {
+    const best = unsavedRows() && st.shown.includes('sections') ? 'sections'
+      : !placed() ? 'bar1' : !measured(facts()) ? 'tempo' : !Number(facts().bars) ? 'last' : 'sections';
+    return st.shown.includes(best) ? best : st.shown[0];
+  }
   function take(next) {
     song = next; readRows(); regrid(); drawTop(); redraw();
   }
@@ -421,11 +427,17 @@ export function byEar(first, firstCtx) {
       if (next.version !== song.version || JSON.stringify(recordings(next)) !== JSON.stringify(recordings(song))) { slot.replaceChildren(); take(next); } else song = next;
     },
     attach() { solo(ear); picture.refresh(); paint(true); },
+    /** Which tabs the card around it offers. The first one is where it opens. */
+    mode(names) {
+      st.shown = names;
+      if (st.tab === null) return;               // not started: start() picks
+      if (!names.includes(st.tab)) setTab(firstTab()); else drawPanel();
+    },
     async start() {
       solo(ear);
       try { st.info = await ctx.api(`${songPath(ref)}/arrangement`); } catch (err) { fill(slot, problem(err)); }
       st.output = recordings(song)[0] || null;
-      st.tab = unsavedRows() ? 'sections' : !placed() ? 'bar1' : !measured(facts()) ? 'tempo' : !Number(facts().bars) ? 'last' : 'sections';
+      st.tab = firstTab();
       await open(st.output);
     },
     stop() { loading += 1; ear.pause(); },

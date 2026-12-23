@@ -7,6 +7,9 @@ class Node {
   addEventListener(k, fn) { (this.listeners[k] ||= []).push(fn); }
   append(...n) { this.childNodes.push(...n); } prepend(...n) { this.childNodes.unshift(...n); }
   replaceChildren(...n) { this.childNodes = n; }
+  insertBefore(n, at) { const i = this.childNodes.indexOf(at); this.childNodes.splice(i < 0 ? this.childNodes.length : i, 0, n); }
+  remove() {}
+  get firstChild() { return this.childNodes[0] ?? null; } get lastChild() { return this.childNodes[this.childNodes.length - 1] ?? null; }
   contains() { return false; } focus() { document.activeElement = this; } scrollIntoView() {}
   all() { return [this, ...this.childNodes.flatMap((n) => (n.all ? n.all() : [n]))]; }
   querySelectorAll(sel) { const m = /^\[data-focus\]$/.test(sel) ? (n) => n.attrs && 'data-focus' in n.attrs : sel.startsWith('#') ? (n) => n.attrs?.id === sel.slice(1) : (n) => n.tag === sel; return this.all().filter((n) => n.tag && n !== this && m(n)); }
@@ -16,6 +19,8 @@ class Node {
   getContext() { return { fillRect() {} }; } pause() {} load() {}
 }
 export function installDom() {
+  globalThis.requestAnimationFrame ||= () => 0; globalThis.cancelAnimationFrame ||= () => {};
+  globalThis.getComputedStyle ||= () => ({ getPropertyValue: () => "" });
   globalThis.document = { createElement: (t) => new Node(t), createElementNS: (_, t) => new Node(t), createTextNode: (t) => ({ textContent: t }), getElementById: () => null, activeElement: null, body: new Node('body') };
   return new Node('div');
 }

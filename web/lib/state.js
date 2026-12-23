@@ -9,7 +9,7 @@ export const SHORT = {
 
 // Each state has a word AND a mark of its own shape: colour only repeats what they say.
 export const STATES = {
-  approved: { word: 'Approved', mark: 'tick' },
+  approved: { word: 'Done', mark: 'tick' },
   needs_listen: { word: 'Ready to check', mark: 'play' },
   check_again: { word: 'Changed, check again', mark: 'again' },
   in_progress: { word: 'Started', mark: 'half' },

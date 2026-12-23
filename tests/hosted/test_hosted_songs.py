@@ -49,7 +49,7 @@ def test_the_set_without_a_setlist_still_shows_the_songs(client, data_dir):
 # one song ---------------------------------------------------------------------------------
 def test_a_song_page(client):
     page = client.get(SONG).json()
-    assert page["facts"] == {"bpm": 60.0, "key": "Em", "bars": 78, "count_in_bars": 2,
+    assert page["facts"] == {"bpm": 60.0, "key": "Em", "tuning": 0, "bars": 78, "count_in_bars": 2,
                              "time_signature": "4/4", "notes": ""}
     assert [s["name"] for s in page["sections"]] == ["intro", "verse-1"]
     assert (page["prev"], page["next"]) == (SUPERMAN, TONNO)

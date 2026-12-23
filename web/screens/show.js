@@ -56,7 +56,7 @@ export async function showScreen(root, route, app) {
       s.problem && h('p', { class: 'show-why' }, s.problem),
       s.stops.length > 0 && h('ul', { class: 'show-stops' }, s.stops.map((line) => h('li', {},
         h('a', { href: songHref(s.ref, line.piece), 'data-focus': `show-${s.ref}-${line.piece}` }, h('strong', {}, line.title), h('span', {}, line.next_action))))),
-      s.waits.length > 0 && h('p', { class: 'quiet show-why' }, `Still to approve: ${s.waits.map((w) => w.title.toLowerCase()).join(', ')}.`));
+      s.waits.length > 0 && h('p', { class: 'quiet show-why' }, `Still to finish: ${s.waits.map((w) => w.title.toLowerCase()).join(', ')}.`));
   }
 
   function download() {

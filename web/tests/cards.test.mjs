@@ -61,12 +61,12 @@ test('there is a card for every piece and each renders with and without outputs'
 test('each card leads with one action that fits its state', () => {
   const page = song();
   const label = (key, state, more = {}) => primaryAction({ key, title: TITLE[key], state, ...more }, page, ctx(), cardFor(key))?.label;
-  assert.equal(label('drums', 'needs_listen'), 'Approve');
+  assert.equal(label('drums', 'needs_listen'), 'Mark as done');
   assert.equal(label('drums', 'approved'), undefined);
   assert.equal(label('facts', 'in_progress'), 'Fill in the facts');
   assert.equal(label('rehearsed', 'missing'), 'We have rehearsed it');
   assert.equal(label('lyrics', 'missing'), 'Write the words');
-  assert.equal(label('lyrics', 'needs_listen'), 'Approve');
+  assert.equal(label('lyrics', 'needs_listen'), 'Mark as done');
   assert.equal(label('backing', 'missing'), "I'm on it");
   assert.equal(label('backing', 'missing', { claimed_by: 'Luca' }), undefined);
 });

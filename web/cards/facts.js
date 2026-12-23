@@ -1,11 +1,12 @@
 // Tempo, length, count-in, key: everything else is placed against these.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { button, act, toast } from '../lib/ui.js';
-import { toForm, check, changes, FIELDS } from '../lib/facts.js';
+import { toForm, check, changes, sounds, tuningName, FIELDS, TUNINGS } from '../lib/facts.js';
 import { plural } from '../lib/state.js';
 import { rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
-import { byEar, sectionsKey } from '../editors/arrangement.js';
+import { sectionsKey } from '../editors/arrangement.js';
+import { lend, hush, newestSong } from '../editors/ear-room.js';
 import { consequences } from '../editors/arrangement-rules.js';
 import { recordingUpload } from '../lib/recording.js';
 
@@ -14,12 +15,13 @@ const LABELS = {
   time_signature: ['Time signature', ''],
   bars: ['Bars the band plays', 'Count from the first bar to where the band stops, without the count-in.'],
   count_in_bars: ['Count-in bars', ''],
-  key: ['Key', ''],
+  key: ['Key', 'As you play it: the shapes on the guitar.'],
+  tuning: ['Tuning', ''],
   notes: ['Notes', ''],
 };
 const draftKey = (song) => `${song.ref}.facts`;
 const boxes = new WeakMap();   // card body -> its parts
-let tools = null;              // {ref, view}: the by-ear tools of the song they were opened for last
+let openFor = null;            // the song whose by-ear tools are open in this card
 
 /** The form is drawn again whenever something changed; the tools under it are only told, so the
  *  sound goes on. */
@@ -35,6 +37,11 @@ export function render(el, piece, song, ctx) {
   renderTools(box.ear, song, ctx);
 }
 
+/** The card went out of sight: the by-ear tools stop playing, and keep their place. */
+export const leave = hush;
+/** The tools are shared with Sections, so they are fetched back each time this is shown. */
+export const again = true;
+
 function renderRecording(el, song, ctx) {
   const to = song.recording;
   keepFocus(el, () => fill(el, to && [h('h3', {}, 'Original recording'),
@@ -44,22 +51,18 @@ function renderRecording(el, song, ctx) {
 }
 
 function renderTools(el, song, ctx) {
-  const open = tools && tools.ref === song.ref;
-  if (open) tools.song = song;      // what Close goes back to: this drawing's own may be an old one
-  if (open && el.contains(tools.view.el)) { tools.view.update(song, ctx); return; }
-  const show = async () => {
-    const start = !tools || tools.ref !== song.ref;
-    if (start) { tools?.view.stop(); tools = { ref: song.ref, song, view: byEar(song, ctx) }; } else tools.view.update(song, ctx);
+  const show = () => {
+    const stage = h('div', {});
     fill(el, h('div', { class: 'ear-head' }, h('h3', { tabindex: -1 }, 'Work it out by ear'),
       button('Close', { class: 'small', 'data-focus': 'ear-close', onclick: () => {
-        const now = tools.song; tools.view.stop(); tools = null; renderTools(el, now, ctx); el.querySelector('button')?.focus();
-      } })), tools.view.el);
-    if (start) await tools.view.start(); else tools.view.attach();
+        const now = newestSong() || song; hush(); openFor = null; renderTools(el, now, ctx); el.querySelector('button')?.focus();
+      } })), stage);
+    return lend(stage, song, ctx, ['tempo', 'bar1', 'last']);
   };
-  if (open) { show(); return; }
-  fill(el, ctx.drafts.get(sectionsKey(song.ref)) && h('p', { class: 'notice' }, 'You have changes to the sections that are not saved yet. They are in here.'),
-    button('Work it out by ear', { 'data-focus': 'ear-open', onclick: () => { show(); el.querySelector('h3')?.focus(); } }),
-    h('p', { class: 'quiet' }, 'Tap the tempo, check it with a click, mark where the band starts and stops, and place the sections.'));
+  if (openFor === song.ref) { show(); return; }
+  fill(el, ctx.drafts.get(sectionsKey(song.ref)) && h('p', { class: 'notice' }, 'You have changes to the sections that are not saved yet. They are under Sections.'),
+    button('Work it out by ear', { 'data-focus': 'ear-open', onclick: () => { openFor = song.ref; show(); el.querySelector('h3')?.focus(); } }),
+    h('p', { class: 'quiet' }, 'Tap the tempo, check it with a click, and mark where the band starts and stops.'));
 }
 
 function renderForm(el, song, ctx) {
@@ -77,12 +80,15 @@ function renderForm(el, song, ctx) {
   const buttons = h('div', { class: 'buttons' }, save, discard);
   const costs = h('div', { class: 'costs', role: 'status' });
   const changed = () => Object.keys(changes(form, song.facts)).length > 0;
+  const heardLine = h('p', { class: 'quiet', role: 'status' });
   let said = '';
   const paint = () => {
     buttons.hidden = !changed();
     // Said before anybody saves. A value that is still being typed says nothing.
     const now = changes(form, song.facts); const wrong = check(form);
     const list = consequences(song, Object.fromEntries(Object.entries(now).filter(([name]) => !wrong[name])));
+    const heard = sounds(form.key, form.tuning);
+    heardLine.textContent = heard ? `Sounds in ${heard}.` : '';
     if (said === list.join()) return;
     said = list.join();
     fill(costs, list.length > 0 && h('div', { class: 'notice' }, h('p', {}, 'If you save this:'), h('ul', {}, list.map((s) => h('li', {}, s)))));
@@ -92,8 +98,11 @@ function renderForm(el, song, ctx) {
     const [label, hint] = LABELS[name];
     const id = `fact-${name}`;
     const numeric = { bpm: 'decimal', bars: 'numeric', count_in_bars: 'numeric' }[name];
-    const input = h(name === 'notes' ? 'textarea' : 'input', {
-      id, value: form[name], inputmode: numeric, autocomplete: 'off', rows: name === 'notes' ? 4 : undefined,
+    // A value written by hand in the file is offered too, so opening the form does not change it.
+    const options = name === 'tuning' && (TUNINGS.some(([v]) => v === saved.tuning) ? TUNINGS
+      : [...TUNINGS, [saved.tuning, tuningName(saved.tuning)]]);
+    const input = h(options ? 'select' : name === 'notes' ? 'textarea' : 'input', {
+      id, value: options ? undefined : form[name], inputmode: numeric, autocomplete: 'off', rows: name === 'notes' ? 4 : undefined,
       'data-focus': id, 'aria-describedby': `${id}-hint ${id}-bad`,
       oninput: () => {
         form[name] = input.value;
@@ -101,12 +110,15 @@ function renderForm(el, song, ctx) {
         if (Object.keys(mine).length) ctx.drafts.set(draftKey(song), mine); else ctx.drafts.clear(draftKey(song));
         paint();
       },
-    });
+    }, options && options.map(([value, text]) => h('option', { value }, text)));
+    if (options) input.value = form[name];    // only holds once the options are there
     inputs[name] = input;
+    const was = options ? tuningName(saved[name]) : saved[name];
     const other = name in draft && draft[name] !== saved[name] && saved[name]
-      ? `Saved now: ${saved[name].length > 60 ? `${saved[name].slice(0, 60)}...` : saved[name]}` : '';
+      ? `Saved now: ${was.length > 60 ? `${was.slice(0, 60)}...` : was}` : '';
     return h('div', { class: `field f-${name}` }, h('label', { for: id }, label), input,
       h('p', { class: 'quiet', id: `${id}-hint` }, [hint, other].filter(Boolean).join(' ')),
+      name === 'tuning' && heardLine,
       h('p', { class: 'field-bad', id: `${id}-bad` }));
   };
 
