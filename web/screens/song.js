@@ -113,8 +113,8 @@ export async function songScreen(root, route, app) {
   function cardFrame(key, more = []) {
     let c = cards.get(key);
     if (!c) {
-      c = { side: h('div', { class: 'card-side' }), body: h('div', { class: 'card-body' }), talk: h('div', { class: 'card-talk' }), up: uploader() };
-      c.el = h('section', { class: 'card', id: `piece-${key}`, 'aria-labelledby': `title-${key}` }, c.side, c.body, c.talk, more);
+      c = { side: h('div', { class: 'card-side' }), body: h('div', { class: 'card-body' }), talk: h('div', { class: 'card-talk' }), out: h('div', { class: 'card-out' }), up: uploader() };
+      c.el = h('section', { class: 'card', id: `piece-${key}`, 'aria-labelledby': `title-${key}` }, c.side, c.body, c.talk, c.out, more);
       cards.set(key, c);
     }
     c.el.hidden = key !== selected;
@@ -178,6 +178,7 @@ export async function songScreen(root, route, app) {
           && button("I'm on it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, true)) }), !lead && c.up.el),
       slot, driveLine(piece.drive)));
     keepFocus(c.talk, () => fill(c.talk, comments(piece, song, ctx)));
+    keepFocus(c.out, () => fill(c.out, driveLinks(piece)));
 
     drawBody(c, card, piece);
     c.body.hidden = !c.body.childNodes.length;
@@ -229,6 +230,15 @@ export async function songScreen(root, route, app) {
   draw();
   return { title: `${song.title}, ${rowLine(song)}`, refresh: ctx.refresh,
     focus: () => (route.piece ? jump(route.piece) : false), jump };
+}
+
+/** At the foot of a card: what it has put in Google Drive, and the folder it works in. */
+function driveLinks(piece) {
+  const links = list(piece.drive_links).filter((l) => /^https:\/\/drive\.google\.com\//.test(l.url));
+  if (!links.length) return null;
+  return h('p', { class: 'quiet' }, 'In Google Drive: ', links.map((l, i) => [i > 0 && ', ',
+    h('a', { href: l.url, target: '_blank', rel: 'noopener', 'data-focus': `${piece.key}-drive-${i}` },
+      l.kind === 'folder' ? `${l.name} folder` : l.name)]));
 }
 
 function driveLine(drive) {

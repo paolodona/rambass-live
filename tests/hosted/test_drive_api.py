@@ -286,6 +286,26 @@ def test_a_song_page_knows_whether_its_files_arrived(connected, engine):
     assert "synced" in {(p["drive"] or {}).get("state") for p in page["pieces"]}
 
 
+def test_a_card_links_to_what_it_puts_in_drive(connected, engine):
+    """The files that are the card's own result, and the folder it works in; never its inputs."""
+    page = connected.get(f"/api/v1/songs/{SUPERMAN}").json()
+    links = {p["key"]: p["drive_links"] for p in page["pieces"]}
+    file, folder = links["backing"]
+    assert file["name"] == "superman.wav" and file["kind"] == "file"
+    assert file["url"].startswith("https://drive.google.com/file/d/")
+    assert (folder["name"], folder["kind"]) == ("Audio", "folder")
+    assert folder["url"].startswith("https://drive.google.com/drive/folders/")
+    # Nothing written yet: the folder where it will go is still worth opening.
+    assert [(x["name"], x["kind"]) for x in links["lyrics"]] == [("Lyrics", "folder")]
+    # song.yaml stays on the site, and the recording is what facts read, not what they make.
+    assert links["facts"] == [] and links["rehearsed"] == []
+
+
+def test_no_links_without_drive(client):
+    page = client.get(f"/api/v1/songs/{SUPERMAN}").json()
+    assert all(p["drive_links"] == [] for p in page["pieces"])
+
+
 def test_the_site_starts_and_stops_with_drive_in_it(make_client, fake):
     client = login(make_client(drive=drive_module))
     client.app.state.drive_http = fake.http()

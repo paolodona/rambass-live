@@ -193,6 +193,7 @@ def song_page(app: FastAPI, db: Session, song: Song, me: User) -> dict:
             "comments": comments[piece.key],
             "upload": upload_place(store, song, piece),
             "drive": _drive_state(app, db, ref, [o["path"] for o in outputs]),
+            "drive_links": _drive_links(app, db, ref, piece.key, [o["path"] for o in outputs]),
         })
     return {
         **_row(song, pieces, people, positions.get(ref)),
@@ -265,6 +266,17 @@ def _drive_state(app: FastAPI, db: Session, ref: str, paths: list[str]) -> dict 
     except Exception:  # noqa: BLE001 -- the song page works without Drive
         log.exception("no Drive state for %s", ref)
         return None
+
+
+def _drive_links(app: FastAPI, db: Session, ref: str, piece: str, paths: list[str]) -> list:
+    drive = getattr(app.state, "drive_module", None)
+    if drive is None:
+        return []
+    try:
+        return drive.piece_links(db, ref, piece, paths)
+    except Exception:  # noqa: BLE001 -- the song page works without Drive
+        log.exception("no Drive links for %s", ref)
+        return []
 
 
 def facts(song: Song) -> dict:

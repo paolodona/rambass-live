@@ -254,8 +254,10 @@ counts:{synced,waiting,failed,conflict,missing}, steps:[{key,title,done,help}], 
 attention:[{id,kind,ref,path,name,message,actions:[{action,label}]}], skipped:[{name,where,message}], inbox_count,
 account, reader_email, free_bytes}` (the last three are null for anybody but the admin).
 
-`hosted/drive/__init__.py` exports `router`, `start(app)`, `stop(app)` and
-`piece_state(session, ref, paths) -> {"state": ...} | None` for `SongPage`. It reads `app.state.settings`,
+`hosted/drive/__init__.py` exports `router`, `start(app)`, `stop(app)` and, for `SongPage`,
+`piece_state(session, ref, paths) -> {"state": ...} | None` and
+`piece_links(session, ref, piece, paths) -> [{kind: file|folder, name, url}]`, the card's own files in
+Drive and the folder it works in (`drive_links` of a piece; empty when Drive is not connected). It reads `app.state.settings`,
 `app.state.engine` and `app.state.store`. `drive/fake.py` is the in-memory Drive the tests use.
 Setting it up is in `docs/drive-setup.md`; `scripts/drive_probe.py` is the self test without the page.
 

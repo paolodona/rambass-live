@@ -53,3 +53,17 @@ test('Sections has its own place in the rail, after Facts, and is not one more p
   assert.deepEqual(s.showing(), ['piece-sections']);
   assert.equal(s.cards().length, page.pieces.length + 1);
 });
+
+test('a card ends with links to what it puts in Google Drive, and only to Google Drive', async () => {
+  page.pieces[0].drive_links = [
+    { kind: 'file', name: 'lyrics.srt', url: 'https://drive.google.com/file/d/abc/view' },
+    { kind: 'folder', name: 'Lyrics', url: 'https://drive.google.com/drive/folders/def' },
+    { kind: 'file', name: 'odd', url: 'https://example.com/x' },
+  ];
+  const s = await open();
+  const card = s.cards()[0];
+  const foot = card.childNodes.at(-1);
+  assert.deepEqual(foot.querySelectorAll('a').map((a) => a.attrs.href),
+    ['https://drive.google.com/file/d/abc/view', 'https://drive.google.com/drive/folders/def']);
+  assert.equal(s.cards()[2].childNodes.at(-1).querySelectorAll('a').length, 0);
+});

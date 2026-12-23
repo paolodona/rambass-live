@@ -30,7 +30,7 @@ function drawTop(name) {
   } });
   fill(top, h('a', { class: 'brand', href: '#/' }, 'Ramba S.S.'),
     h('nav', { 'aria-label': 'Main' }, link('#/', 'Set', name === 'set' || name === 'song'), link('#/show', 'Show', name === 'show'),
-      link('#/drive', 'Drive', name === 'drive')),
+      link('#/drive', 'Google Drive', name === 'drive')),
     h('span', { class: 'who' }, me.name || me.email), out);
 }
 

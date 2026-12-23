@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { installDom } from './dom-stub.mjs';
+import { createState } from './dev-fixtures.mjs';
+import { byEar } from '../editors/arrangement.js';
+import { drafts } from '../lib/drafts.js';
+
+// Only as much of Web Audio as the click needs.
+const node = () => ({ gain: { value: 0 }, connect: (to) => to, start() {}, stop() {}, disconnect() {} });
+globalThis.AudioContext = class {
+  currentTime = 0; sampleRate = 8000; destination = {};
+  resume() { return Promise.resolve(); }
+  createGain() { return node(); }
+  createBufferSource() { return node(); }
+  createBuffer(_, length) { const data = new Float32Array(length); return { getChannelData: () => data }; }
+};
+
+test('the button that plays a section also stops it', async () => {
+  installDom();
+  const s = createState().page('tutti-in-fila/09-manlio');
+  const view = byEar({ ...s, pieces: s.pieces.map((p) => ({ ...p, outputs: [] })) }, { drafts, api: async () => ({ recording: null, tempo_changes: [] }), refresh() {} });
+  view.mode(['sections', 'bar1']);
+  await view.start();
+  const all = (start) => view.el.querySelectorAll('button').filter((b) => String(b.attrs['data-focus']).startsWith(start));
+  const hear = all('hear-');
+  const press = async (b) => { b.listeners.click[0]({ currentTarget: b }); await new Promise((r) => setTimeout(r, 5)); };
+  const sounding = () => hear.map((b) => b.attrs['aria-pressed'] === 'true');
+  const playing = () => all('ear-play')[0].textContent === 'Pause';
+  try {
+    await press(hear[1]);
+    assert.ok(playing());
+    assert.deepEqual(sounding(), [false, true, false]);
+    assert.match(hear[1].attrs['aria-label'], /^Stop /);
+    await press(hear[2]);                       // another section: play that one instead
+    assert.deepEqual(sounding(), [false, false, true]);
+    await press(hear[2]);
+    assert.ok(!playing(), 'the second press stops the sound');
+    assert.deepEqual(sounding(), [false, false, false]);
+    assert.match(hear[2].attrs['aria-label'], /^Listen from /);
+  } finally { view.stop(); }
+});

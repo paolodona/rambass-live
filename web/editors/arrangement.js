@@ -2,7 +2,7 @@
 // song (editors/ear-room.js) while the cards around it are drawn again, so the sound and the place
 // in it are kept. Song facts and Sections share it, each showing its own tabs.
 import { h, fill, keepFocus } from '../lib/dom.js';
-import { button, mark, act, toast, problem, confirmDialog } from '../lib/ui.js';
+import { button, act, toast, problem, confirmDialog } from '../lib/ui.js';
 import { solo } from '../lib/player.js';
 import { songMedia } from '../lib/outputs.js';
 import { clock, countInSeconds, rulerBar } from '../lib/clock.js';
@@ -114,6 +114,12 @@ export function byEar(first, firstCtx) {
     try { await ear.play(); } catch (err) { status.textContent = 'The sound would not start. Press Play again.'; console.error(err); }
   }
   async function playFrom(seconds) { ear.pause(); await ear.seek(seconds); await toggle(); }
+  /** Is it this section that can be heard now? */
+  function sounding(row) {
+    if (!ear.playing || !g) return false;
+    const now = ear.now + 0.05;
+    return R.live(rows).findLast((r) => timeOf(r) <= now) === row;
+  }
 
   async function open(output) {
     const turn = loading += 1;
@@ -156,7 +162,7 @@ export function byEar(first, firstCtx) {
   let frame = 0;
   const run = () => { frame = 0; if (!el.isConnected) { ear.pause(); return; } picture.follow(); paint(); if (ear.playing) frame = requestAnimationFrame(run); };
   const playWord = h('span', {}, 'Play');
-  ear.addEventListener('play', () => { playWord.textContent = 'Pause'; if (!frame) frame = requestAnimationFrame(run); });
+  ear.addEventListener('play', () => { playWord.textContent = 'Pause'; paint(true); if (!frame) frame = requestAnimationFrame(run); });
   ear.addEventListener('pause', () => { playWord.textContent = 'Play'; picture.moved(); paint(true); });
   ear.addEventListener('seeked', () => { st.taps = []; if (st.repeat) { ear.loop = loopHere(); } picture.moved(); paint(true); });
 
@@ -336,9 +342,23 @@ export function byEar(first, firstCtx) {
         if (wrong) name.setAttribute('aria-invalid', 'true'); else name.removeAttribute('aria-invalid');
       });
       const who = () => name.value || 'this section';
+      // The section's own button: it starts the section, and while that sounds it stops it.
+      const icon = h('path', {});
+      const hear = button(h('svg', { viewBox: '0 0 24 24', class: 'mark play', 'aria-hidden': 'true', focusable: 'false' }, icon), { class: 'small', 'data-focus': `hear-${row.id}`, onclick: () => {
+        pick(row);
+        if (sounding(row)) ear.pause(); else playFrom(timeOf(row));
+      } });
+      const paintHear = () => {
+        const on = sounding(row);
+        icon.setAttribute('d', on ? 'M7 6h2.5v12H7zM14.5 6H17v12h-2.5z' : 'M8 5.5v13l10-6.5z');
+        hear.setAttribute('aria-pressed', String(on));
+        hear.setAttribute('title', on ? 'Stop' : 'Listen from here');
+        hear.setAttribute('aria-label', on ? `Stop ${who()}` : `Listen from ${who()}`);
+      };
+      paints.push(paintHear); paintHear();
       return h('li', { class: `ear-row${st.picked === row.id ? ' on' : ''}`, 'data-id': row.id },
         name, part('Bar', row.bar + count, (n) => { row.bar = n - count; }), part('Beat', Number(row.beat.toFixed(3)), (n) => { row.beat = n; }),
-        button(mark('needs_listen'), { class: 'small', title: 'Listen from here', 'aria-label': `Listen from ${who()}`, 'data-focus': `hear-${row.id}`, onclick: () => { pick(row); playFrom(timeOf(row)); } }),
+        hear,
         h('div', { class: 'buttons ear-more' },
           live(() => `Move to ${R.sayPosition(posNow(), facts())}`, { class: 'small', 'data-focus': `move-${row.id}`, onclick: () => { Object.assign(row, posNow()); st.picked = row.id; touched(); } }),
           button('Delete', { class: 'small', 'aria-label': `Delete ${who()}`, 'data-focus': `del-${row.id}`, onclick: () => {
