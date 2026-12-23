@@ -1,5 +1,12 @@
 # live.rambass.com in one container: the API under /api/v1 and the web UI at /. Built on the VPS
 # by scripts/deploy-production.ps1 (docs/deploy-live.md).
+# The drum grid's samples (MuldjordKit, CC BY 4.0): downloaded and shaped here, so no audio is in
+# the repository. Its own stage, so a code change does not fetch 130 MB again.
+FROM python:3.12-slim AS kit
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+COPY scripts/build_kit.py /tmp/build_kit.py
+RUN python /tmp/build_kit.py --out /kit
+
 FROM python:3.12-slim
 
 # ffmpeg makes the small copies people listen to and draws the title cards, in DejaVu Sans Bold
@@ -17,6 +24,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --extra server --no-install-project
 COPY src/ ./src/
 COPY web/ ./web/
+COPY --from=kit /kit/ ./web/kit/
 COPY config/ ./config/
 # The show somebody downloads carries the script that builds it in Reaper.
 COPY reaper/scripts/ ./reaper/scripts/

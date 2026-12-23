@@ -1,6 +1,6 @@
-// A drum kit made of sums: every drum of `rambass.drummap.CANONICAL` as a short piece of sound,
-// so a change on the grid is heard at once, before anything is rendered. No recordings, nobody
-// else's samples. It is for judging what is played and when, not for the gig.
+// The grid's drum kit: recordings where `load()` found them, and under them a kit made of sums: every drum of `rambass.drummap.CANONICAL` as a short piece of sound,
+// so a change on the grid is heard at once, before anything is rendered. The sums need no
+// download. It is for judging what is played and when, not for the gig.
 //
 //   const kit = new Kit(ctx, destination);  kit.play('snare', when, 100);  kit.silence();
 //
@@ -146,9 +146,26 @@ export const chokes = (name) => ({
 }[name] || []);
 
 export class Kit {
-  constructor(ctx, out) { this.ctx = ctx; this.out = out; this.buffers = new Map(); this.ringing = new Set(); }
+  constructor(ctx, out) { this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
 
-  buffer(name) {
+  /** Fetch the recorded kit (`scripts/build_kit.py`) and say who made it. A drum that is not in
+   *  it, or all of them when it cannot be had, stays one of the sums above. */
+  async load(base = new URL('../kit/', import.meta.url).href) {
+    try {
+      const get = async (file) => { const res = await fetch(base + file); if (!res.ok) throw new Error(file); return res; };
+      const { drums, credit } = await (await get('kit.json')).json();
+      const sounds = new Map();      // several drums may share a file
+      const sound = (file) => { if (!sounds.has(file)) sounds.set(file, get(file).then(async (res) => this.ctx.decodeAudioData(await res.arrayBuffer()))); return sounds.get(file); };
+      await Promise.all(Object.entries(drums).map(async ([name, layers]) => {
+        this.samples.set(name, await Promise.all(layers.map(async ({ file, upto }) => ({ upto, buffer: await sound(file) }))));
+      }));
+      return credit;
+    } catch { return ''; }
+  }
+
+  buffer(name, velocity = 100) {
+    const layers = this.samples.get(name);
+    if (layers) return (layers.find((l) => velocity <= l.upto) || layers[layers.length - 1]).buffer;
     if (!this.buffers.has(name)) {
       const samples = renderVoice(name, this.ctx.sampleRate);
       const buffer = this.ctx.createBuffer(1, samples.length, this.ctx.sampleRate);
@@ -163,7 +180,7 @@ export class Kit {
     const at = Math.max(when, this.ctx.currentTime);
     for (const v of this.ringing) if (chokes(name).includes(v.name) && v.at < at) this.#stop(v, at);
     const source = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
-    source.buffer = this.buffer(name);
+    source.buffer = this.buffer(name, velocity);
     gain.gain.value = gainOf(velocity);
     source.connect(gain); gain.connect(out);
     const voice = { name, at, source, gain };

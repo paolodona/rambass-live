@@ -41,6 +41,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     hits: (s) => st.model.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })),
     clicks: (s) => s.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => ({ at: b.start - s.start + i * b.beat_seconds, one: !i }))).filter((c) => c.at > -0.001 && c.at < s.duration - 0.001),
     onState: () => { paintPlay(); cancelAnimationFrame(frame); frame = requestAnimationFrame(follow); },
+    onKit: (credit) => { st.credit = credit; if (open && st.model) help(); },
     onError: (err) => say(problem(err)),
   });
   const s = () => st.model.sections[st.at];
@@ -88,6 +89,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     onPick: (hit) => { if (hit.loud) player.tap(hit.drum, hit.loud); st.picked = hit; draw(); clear(); },
     onKey: gridKey, onHear: (drum) => player.tap(drum, st.model.usual(drum)),
     onSeek: (part) => { side('original'); play(part); },
+    onMove: (hit, to) => change(() => { st.model.move(s(), hit, to, others()); player.tap(hit.drum, hit.loud); st.picked = st.model.hits(s()).find((x) => x.bar === to.bar && x.beat === to.beat && x.drum === hit.drum) || null; }),
   });
   /** Steps to a beat on screen: the song's own until a finer or a wider grid is asked for. */
   const steps = () => st.grid || st.page.subdivision;
@@ -260,15 +262,16 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const text = !can('ref') && !st.page.recording ? 'Tap the grid to add a hit. Tap a hit to change it or take it out.'
       : !can('ref') ? a.ref.why
         : st.side === 'original' ? 'Listen to what was played. The section goes round until you stop. Then switch to New part.'
-          : 'This is the part for the gig, on a simple kit. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid.';
+          : 'This is the part for the gig, on a stand-in kit. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid. Drag a hit to move it in time.';
     const rough = st.side === 'original' && s().original?.approximate ? 'The recording is lined up by bar 1 alone, as it was marked by ear. The band moves around the click, so later in the song it may be a little off the grid.' : '';
     const why = !can(bandSide) && can('ref') ? a[bandSide].why : '';
     const long = st.page.bars ? '' : st.page.start === 'recording' ? 'Nobody has said yet how long this song is, so the grid goes on to the last hit that was found. Fill in the bars under Song facts, and what comes after the end goes away.'
       : 'The site does not know yet how long this song is, so there are only a few bars here. Fill in the bars and the sections under Song facts first, or start here and go on later.';
-    const sign = `${text}|${why}|${long}|${rough}|${rec}`;
+    const sign = `${text}|${why}|${long}|${rough}|${rec}|${st.credit}`;
     if (box.help.sign === sign) return;
     box.help.sign = sign;
-    fill(box.help, h('p', {}, text), rough && h('p', { class: 'quiet' }, rough), why && h('p', { class: 'quiet' }, why), long && h('p', { class: 'quiet' }, long), rec && recording());
+    fill(box.help, h('p', {}, text), rough && h('p', { class: 'quiet' }, rough), why && h('p', { class: 'quiet' }, why), long && h('p', { class: 'quiet' }, long), rec && recording(),
+      st.credit && h('p', { class: 'quiet' }, st.credit, ' ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Licence')));
   }
   /** A recording nobody lined up with the grid still helps: on its own, with its own controls. */
   function recording() {

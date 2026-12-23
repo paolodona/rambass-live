@@ -114,6 +114,19 @@ export class DrumModel {
       if (loud || this.loud(key(b, t, drum))) this.#put(b, t, drum, loud);
     });
   }
+  /** Right drum, wrong time: the same hit, as loud, at `to` ({bar, beat}). */
+  move(s, { bar, beat, drum }, to, others = []) {
+    if (key(bar, beat, drum) === key(to.bar, to.beat, drum)) return;
+    this.#remember();
+    for (const one of [s, ...others]) {
+      const from = one === s ? { bar, beat } : this.across(s, one, bar, beat);
+      const due = one === s ? to : this.across(s, one, to.bar, to.beat);
+      const loud = from && due ? this.loud(key(from.bar, from.beat, drum)) : 0;
+      if (!loud) continue;
+      this.#put(from.bar, from.beat, drum, 0);
+      this.#put(due.bar, due.beat, drum, loud);
+    }
+  }
   /** Right place, wrong drum. */
   swap(s, { bar, beat, drum }, to, others = []) {
     if (to === drum) return;

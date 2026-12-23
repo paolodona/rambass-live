@@ -18,7 +18,7 @@ export const WAVE_HIGH = 112;
  *  ones are lifted: drawn to scale, a hi-hat beside a kick is a flat line. */
 export const barOf = (amp, top) => (Math.min(1, Math.max(0, amp) / (top || 1))) ** 0.55;
 
-export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {} }) {
+export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}, onMove = () => {} }) {
   const rows = h('div', { class: 'dg-rows' });
   const marks = h('div', { class: 'dg-marks', 'aria-hidden': 'true' });
   const ruler = h('div', { class: 'dg-ruler', 'aria-hidden': 'true' });
@@ -32,7 +32,7 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
   const live = h('p', { class: 'sr', role: 'status' });
   const more = h('div', { class: 'dg-all' });
   const el = h('div', { class: 'dg-box' }, scroller, more, live,
-    h('p', { class: 'sr', id: 'dg-help' }, 'Arrow keys move over the grid. Enter adds a hit or chooses the one that is there. Delete takes it out. Plus and minus make it louder or softer.'));
+    h('p', { class: 'sr', id: 'dg-help' }, 'Arrow keys move over the grid. Enter adds a hit or chooses the one that is there. Delete takes it out. Drag a hit, or hold Shift with left or right, to move it in time. Plus and minus make it louder or softer.'));
   let v = null; let all = []; let zoom = null; let wide = null; let at = { row: 0, cell: 0 }; let touched = 0;
   const names = new Map();
 
@@ -75,7 +75,7 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
         h('div', { class: 'dg-track', onclick: (event) => press(event, r) }, (hits[drum] || []).map((x, i, row) => {
           const from = xOf(dueAt(v.section, x.bar, x.beat)); const next = row[i + 1]; const wide = Math.min(zoom - 3, next ? xOf(dueAt(v.section, next.bar, next.beat)) - from - 2 : zoom);
           const on = v.picked && v.picked.key === x.key;
-          return h('span', { class: `dg-hit ${x.state}${on ? ' on' : ''}`, style: `left:${from}px;width:${Math.max(6, wide)}px;--v:${Math.round(20 + 80 * Math.min(1, x.loud / 127))}%` },
+          return h('span', { class: `dg-hit ${x.state}${on ? ' on' : ''}`, onpointerdown: (event) => grab(event, x, r), style: `left:${from}px;width:${Math.max(6, wide)}px;--v:${Math.round(20 + 80 * Math.min(1, x.loud / 127))}%` },
             h('b'), x.state === 'new' && h('em', {}, '+'), x.state === 'gone' && h('em', {}, '×'), x.state === 'louder' && h('em', {}, '~'));
         })));
     }));
@@ -122,7 +122,28 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
     if (hit) onPick(hit); else if (!v.fixed(drum)) onAdd({ bar: all[c].bar, beat: all[c].beat, drum });
     place();
   }
+  /** Drag a hit along its row. It lands on a step of the grid, so a finer grid moves it less. */
+  let dragged = false;
+  function grab(event, hit, r) {
+    if (event.button || hit.state === 'gone' || v.fixed(hit.drum)) return;
+    const el = event.currentTarget; const x0 = event.clientX; const sec = dueAt(v.section, hit.bar, hit.beat); let cell = null;
+    const move = (e) => {
+      if (cell === null && Math.abs(e.clientX - x0) < 5) return;       // a press that trembles is a press
+      cell = cellAt(sec + ((e.clientX - x0) / total()) * v.section.duration);
+      touched = Date.now(); el.style.left = `${xOf(all[cell].at)}px`; el.classList.add('moving');
+    };
+    const done = (e) => {
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', done); el.removeEventListener('pointercancel', done);
+      if (cell === null) return;
+      dragged = true; setTimeout(() => { dragged = false; }, 0);        // the click that follows is not a press
+      if (e.type === 'pointercancel') { draw(); return; }
+      at = { row: r, cell }; onMove(hit, { bar: all[cell].bar, beat: all[cell].beat }); place();
+    };
+    el.setPointerCapture?.(event.pointerId);
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', done); el.addEventListener('pointercancel', done);
+  }
   function press(event, r) {
+    if (dragged) return;
     const sec = ((event.clientX - event.currentTarget.getBoundingClientRect().left) / total()) * v.section.duration;
     // A tap means the step it is in, and a hit is drawn from its step to the right.
     use(r, cellAt(sec - step() / 2), sec - step() / 2);
@@ -132,6 +153,11 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
   cursor.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const perBeat = v.subdivision; const move = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], PageUp: [0, -4 * perBeat], PageDown: [0, 4 * perBeat], Home: [0, -1e6], End: [0, 1e6] }[event.key];
+    if (move && event.shiftKey && !move[0]) {          // Shift and an arrow takes the hit with it
+      event.preventDefault(); const hit = under(); const to = all[at.cell + Math.sign(move[1])];
+      if (hit && to && hit.state !== 'gone' && !v.fixed(hit.drum)) { at = { ...at, cell: at.cell + Math.sign(move[1]) }; onMove(hit, { bar: to.bar, beat: to.beat }); place(); show(); }
+      return;
+    }
     if (move) {
       event.preventDefault(); touched = Date.now();
       at = { row: Math.max(0, Math.min(v.drums.length - 1, at.row + move[0])), cell: Math.max(0, Math.min(all.length - 1, at.cell + move[1])) };

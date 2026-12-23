@@ -209,3 +209,33 @@ test('playing from a place in the section starts every recording there, and loop
   assert.ok(Math.abs(p.where() - 0.75) < 0.05, `the line stands where it was asked to, not ${p.where()}`);
   p.stop();
 });
+
+test('a hit is moved as one thing, keeping how loud it was, and moving it back leaves nothing', () => {
+  const m = new DrumModel(page()); const s = one(m, 0);
+  m.move(s, { bar: 1, beat: 2, drum: 'snare' }, { bar: 1, beat: 2.25 });
+  assert.deepEqual(m.edits(), [
+    { kind: 'extra-hit', bar: 1, beat: 2, instrument: 'snare' },
+    { kind: 'missing-hit', bar: 1, beat: 2.25, instrument: 'snare', velocity: 90 }]);
+  m.move(s, { bar: 1, beat: 2.25, drum: 'snare' }, { bar: 1, beat: 2 });
+  assert.equal(m.dirty, false);
+});
+
+test('the kit plays a recording of the drum once it has one, a harder one for a harder hit', async (t) => {
+  const files = { 'kit.json': { credit: 'x', drums: { kick: [{ file: 'soft', upto: 63 }, { file: 'hard', upto: 127 }] } } };
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const name = String(url).split('/').pop();
+    return new Response(files[name] ? JSON.stringify(files[name]) : name);
+  });
+  const ctx = new FakeContext(); ctx.decodeAudioData = async (data) => ({ clip: new TextDecoder().decode(data) });
+  const kit = new Kit(ctx, {});
+  assert.equal(await kit.load(), 'x');
+  kit.play('kick', 0, 30); kit.play('kick', 0, 120); kit.play('cowbell', 0, 100);
+  assert.deepEqual(ctx.started.map((s) => s.buffer.clip), ['soft', 'hard', undefined]);
+});
+
+test('without the recordings the kit goes on with its own sounds', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 404 }));
+  const kit = new Kit(new FakeContext(), {});
+  assert.equal(await kit.load(), '');
+  assert.ok(kit.play('kick', 0, 100).source.buffer.getChannelData);
+});

@@ -91,3 +91,5 @@ songs/*/*/midi/sections/
 # <name>.bak before --force overwrites it, which is the right bargain -- but the
 # copy is not a deliverable, and render/click.wav.bak is not caught by *.wav.
 songs/**/*.bak
+# The drum grid's samples, made by scripts/build_kit.py
+web/kit/

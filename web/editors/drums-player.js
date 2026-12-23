@@ -22,8 +22,8 @@ const AHEAD = 0.18; const EVERY = 40;
 export class DrumPlayer {
   /** `hits(section)` -> [{at, drum, loud}] and `clicks(section)` -> [{at, one}] are asked over and
    *  over while it plays, so a change is heard the next time it comes round. */
-  constructor(ref, { hits, clicks, barOne, onState = () => {}, onError = () => {}, Context } = {}) {
-    Object.assign(this, { ref, hits, clicks, barOne, onState, onError });
+  constructor(ref, { hits, clicks, barOne, onState = () => {}, onError = () => {}, onKit = () => {}, Context } = {}) {
+    Object.assign(this, { ref, hits, clicks, barOne, onState, onError, onKit });
     this.Context = Context || globalThis.AudioContext || globalThis.webkitAudioContext;
     this.how = { side: 'new', band: true, studio: false, click: false };
     this.clips = new Map(); this.playing = false; this.section = null; this.round = null; this.loading = 0;
@@ -41,6 +41,7 @@ export class DrumPlayer {
       const g = this.ctx.createGain(); g.gain.value = level; g.connect(all); this.gains[name] = g;
     }
     this.kit = new Kit(this.ctx, this.gains.kit);
+    this.kit.load().then((credit) => this.onKit(credit));
     this.direct = this.ctx.createGain(); this.direct.connect(all);
   }
   /** A switch: louder or silent, and nothing starts or stops. */

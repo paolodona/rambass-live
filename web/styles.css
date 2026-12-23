@@ -303,6 +303,7 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 .dg-hit b { position: absolute; inset: auto 0 0; height: var(--v); background: var(--soft); border-radius: 2px; } .dg-hit em { position: absolute; inset: 0; display: grid; place-items: center; font: 900 1rem/1 Archivo, sans-serif; color: var(--marker); }
 .dg-hit.new b { background: var(--amber); } .dg-hit.new { background: rgb(255 194 133 / .3); } .dg-hit.louder b { background: var(--approved); }
 .dg-hit.gone { background: none; border: 1.5px dashed var(--again); } .dg-hit.gone b { display: none; } .dg-hit.gone em { color: var(--again); }
+.dg-track .dg-hit:not(.gone) { pointer-events: auto; cursor: grab; touch-action: none; } .fixed .dg-track .dg-hit { pointer-events: none; } .dg-hit.moving { z-index: 3; cursor: grabbing; outline: 2px solid var(--amber); }
 .dg-hit.on { outline: 2.5px solid var(--ink); outline-offset: 1px; z-index: 1; }
 .dg-cursor { position: absolute; z-index: 2; width: var(--cell); height: var(--row); margin-left: 1px; background: none; border: 1.5px dotted var(--edge); border-radius: 3px; padding: 0; pointer-events: none; } .dg-cursor:focus-visible { outline-offset: 0; border-color: transparent; }
 .dg-head { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--amber); pointer-events: none; z-index: 2; }
