@@ -226,6 +226,9 @@ def _drums(song: Song) -> _Found:
     others = [p for p in midi if p.name != "gx100.mid"]
     known = {song.drum_midi_path(variant): label
              for variant, label in VARIANT_LABELS.items()}
+    # One MIDI file is the one to take away; the earlier steps go last and say what they are.
+    earlier = [(path, f"Working file: {label.removeprefix('Drum part, ')}")
+               for path, label in known.items() if path != best]
     found = _Found(
         "missing", "No drum part yet.", "",
         fields={
@@ -245,7 +248,7 @@ def _drums(song: Song) -> _Found:
         outputs=_outputs(song, [
             (song.path("qa", "candidate.wav"), "New drums, to listen to"),
             (song.path("qa", "in-context.wav"), "New drums in the mix"),
-            *((path, label) for path, label in known.items()),
+            (best, "Drum MIDI to use in Reaper"),
             *((path, f"MIDI file {path.name}") for path in others if path not in known),
             (song.stem_path("drums"), "Drums from the recording"),
             (song.stem_path("no_drums"), "The recording without drums"),
@@ -255,6 +258,7 @@ def _drums(song: Song) -> _Found:
              "The band without drums, moved onto the click"),
             (song.path("qa", "missing-hits.md"), "Hits that may be missing"),
             (song.path("qa", "review.md"), "Review notes"),
+            *earlier,
         ]),
     )
     if best.is_file():
@@ -272,14 +276,6 @@ def _drums(song: Song) -> _Found:
         found.warnings += _behind(song, best, "The drum part")
         if silent := _silent_sections(song):
             found.warnings.append(f"Nothing is played yet in {_and(silent)}.")
-        listen = song.path("qa", "candidate.wav")
-        if not listen.is_file():
-            found.warnings.append("The drums have not been played on the studio kit yet. "
-                                  "The grid plays them on a simple one.")
-        elif listen.stat().st_mtime < best.stat().st_mtime:
-            found.warnings.append(
-                "The drums recording looks older than the drum part, so it may not "
-                "have the last corrections.")
     elif raw.is_file():
         found.state, found.files = "in_progress", {"part": raw}
         found.summary = "There is a first take, not on the grid yet."
@@ -300,6 +296,20 @@ def _drums(song: Song) -> _Found:
     else:
         found.next_action = "Write the drum part, or upload one as a MIDI file."
     return found
+
+
+def studio_recording(song: Song) -> str:
+    """How the drum part played on the studio kit stands: "current", "old" (the part changed
+    since), "none", or "" for a song with no part to record."""
+    if song.drums_origin in ("backing-track", "a-cappella"):
+        return ""
+    part = song.best_drum_midi()
+    if not part.is_file():
+        return ""
+    recording = song.path("qa", "candidate.wav")
+    if not recording.is_file():
+        return "none"
+    return "old" if recording.stat().st_mtime < part.stat().st_mtime else "current"
 
 
 def _silent_sections(song: Song) -> list[str]:

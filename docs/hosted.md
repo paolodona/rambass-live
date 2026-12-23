@@ -269,6 +269,14 @@ Setting it up is in `docs/drive-setup.md`; `scripts/drive_probe.py` is the self 
 
 ### Jobs (`hosted/jobs.py`, `hosted/routers/jobs.py`, migration `0003`)
 
+The studio-kit recording (`drums_render`) is also queued by itself: a store listener
+(`Jobs.on_change`) sees a new best drum MIDI, from any source, and queues one even while the PC
+says it cannot do it. A change while one is being recorded queues one more after it. The drum
+card says whether the recording is current (`pieces.studio_recording`).
+
+The drum grid's "Drum volumes" are a listening setting, per song, kept in the browser
+(`web/editors/drums-levels.js`). They touch neither the MIDI nor the recording.
+
 ```python
 enqueue(app, ref, kind, params: dict, author) -> Job     # the same open job is returned, not doubled
 register(kind, fn, title=...)                            # a light kind, run on the server

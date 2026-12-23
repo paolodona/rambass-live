@@ -44,13 +44,13 @@ from sqlmodel import Session, col, select
 from .. import provenance
 from ..audio import AudioError
 from ..click import render_click, render_sticks
-from ..manifest import MANIFEST_NAME, Song, load_song
+from ..manifest import DRUM_VARIANT_ORDER, MANIFEST_NAME, Song, load_song
 from ..project import ProjectError
 from ..reaper import project_length_seconds
 from ..songfiles import TEXT, suffix
 from ..video import card_ass, render_card
 from ..worker import WORKER_KINDS, check_params, own_drums
-from .db.models import Job, User, Worker, now_iso
+from .db.models import FileVersion, Job, User, Worker, now_iso
 from .errors import ApiError
 from .store import Conflict, NotFound, Store, StoreError
 from .uploads import Uploads
@@ -59,6 +59,7 @@ log = logging.getLogger("live.jobs")
 
 OPEN = ("waiting", "running")
 STAMPS = provenance.PROVENANCE_NAME
+DRUM_PARTS = tuple(f"midi/drums-{variant}.mid" for variant in DRUM_VARIANT_ORDER)
 #: A worker that has said nothing for this long is gone, and what it was doing waits again.
 LEASE_S = 150
 #: One that asked for work this recently is there.
@@ -259,13 +260,15 @@ class Jobs:
 
     # asking -------------------------------------------------------------------------------
 
-    def enqueue(self, ref: str, kind: str, params: dict | None, author: str) -> Job:
-        """Start one, or return the one that is open. ApiError 400 says what is missing."""
+    def enqueue(self, ref: str, kind: str, params: dict | None, author: str, *,
+                wait: bool = False) -> Job:
+        """Start one, or return the one that is open. ApiError 400 says what is missing.
+        `wait`: queue it even while the PC says it cannot; it is taken once it can."""
         known = KINDS.get(kind)
         if known is None:
             raise ApiError(400, "unknown_kind", "The site does not know how to make that.")
         song = self.store.song(*ref.split("/"))
-        if why := _say_what(song, known) or self.cannot(kind):
+        if why := _say_what(song, known) or ("" if wait else self.cannot(kind)):
             raise ApiError(400, "cannot", why)
         try:
             checked = check_params(kind, params) if known.place == "worker" else dict(params or {})
@@ -284,6 +287,8 @@ class Jobs:
                 if row.again:
                     wanted = _both(row.params, checked)
                 row.params, row.author, row.again = wanted, author, True
+            elif row.place == "worker" and self._stale(row, song):
+                row.author, row.again = author, True  # once more, when this one is over
             db.add(row)
         if known.place == "server":
             self._start()
@@ -291,6 +296,23 @@ class Jobs:
 
     def _behind(self, row: Job) -> bool:
         return json.loads(row.basis).get("song") != self.store.version(row.ref, MANIFEST_NAME)
+
+    def _stale(self, row: Job, song: Song) -> bool:
+        """Is the PC working from files that are not the song's any more?"""
+        files = json.loads(row.basis).get("files", {})
+        inputs = WORKER_KINDS[row.kind].inputs(song)
+        return any(files.get(path) != self.store.version(row.ref, path) for path in inputs
+                   if path != MANIFEST_NAME)
+
+    def on_change(self, row: FileVersion) -> None:
+        """Store listener: a new drum part is played on the studio kit without being asked."""
+        if row.removed or row.path not in DRUM_PARTS or row.ref not in self.store.refs():
+            return
+        song = self.store.song(*row.ref.split("/"))
+        if song.best_drum_midi() != self.store.path(row.ref, row.path):
+            return
+        with contextlib.suppress(ApiError):  # a song that has no part of its own
+            self.enqueue(row.ref, "drums_render", {}, row.author, wait=True)
 
     def get(self, job_id: str) -> Job:
         with self._change() as db:
@@ -489,6 +511,7 @@ class Jobs:
                     db.add(row)
                     continue
                 row.state, row.worker, row.beat = "running", worker, time.time()
+                row.again = False
                 row.attempts += 1
                 row.progress = 0
                 row.started_at = now_iso()
@@ -587,7 +610,10 @@ class Jobs:
         with self._change() as db:
             row = db.get(Job, job_id)
             assert row is not None
-            if row.state in OPEN or state == "done":
+            if row.again:
+                _once_more(row)
+                db.add(row)
+            elif row.state in OPEN or state == "done":
                 _end(row, state, message)
                 db.add(row)
         return row
@@ -601,7 +627,9 @@ class Jobs:
             row = self._held(db, job_id, worker)
             if closing:
                 row.attempts -= 1
-            if again and row.attempts < MAX_ATTEMPTS:
+            if row.again and not closing:
+                _once_more(row)
+            elif again and row.attempts < MAX_ATTEMPTS:
                 row.state, row.worker, row.progress = "waiting", None, 0
                 row.message = message[:300]
             else:
@@ -636,6 +664,11 @@ def _end(row: Job, state: str, message: str) -> None:
     row.state, row.message, row.finished_at = state, message, now_iso()
     if state == "done":
         row.progress = 1
+
+
+def _once_more(row: Job) -> None:
+    row.state, row.worker, row.progress = "waiting", None, 0
+    row.attempts, row.again, row.message = 0, False, ""
 
 
 def shape(row: Job) -> dict:

@@ -15,7 +15,7 @@ import { songPlayer } from '../lib/songplayer.js';
 
 /** A card's inside is drawn again only when this changes, so a comment never stops the music. */
 export function cardSignature(piece, song) {
-  return JSON.stringify([piece.state, piece.fingerprint, piece.outputs, song.version, song.facts, song.sections, song.recording,
+  return JSON.stringify([piece.state, piece.studio, piece.fingerprint, piece.outputs, song.version, song.facts, song.sections, song.recording,
     song.pieces.map((p) => p.outputs)]);
 }
 
@@ -176,7 +176,7 @@ export async function songScreen(root, route, app) {
         mine && !undo && button("I'm off it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, false)) }),
         !undo && !piece.claimed_by && main && main.label !== "I'm on it"
           && button("I'm on it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, true)) }), !lead && c.up.el),
-      slot, driveLine(piece.drive)));
+      slot, driveLine(piece.drive, Boolean(driveLinks(piece)))));
     keepFocus(c.talk, () => fill(c.talk, comments(piece, song, ctx)));
     keepFocus(c.out, () => fill(c.out, driveLinks(piece)));
 
@@ -241,8 +241,9 @@ function driveLinks(piece) {
       l.kind === 'folder' ? `${l.name} folder` : l.name)]));
 }
 
-function driveLine(drive) {
+/** `linked`: the card ends with links to the files, which says "it is there" better. */
+export function driveLine(drive, linked) {
   const words = { waiting: 'Waiting to be copied to Google Drive.', failed: 'The copy to Google Drive did not work. The site keeps trying; the file here is safe.', synced: 'Also in Google Drive.' };
-  const text = drive && words[drive.state];
+  const text = drive && !(linked && drive.state === 'synced') && words[drive.state];
   return text ? h('p', { class: `quiet drive-${drive.state}` }, text) : null;
 }

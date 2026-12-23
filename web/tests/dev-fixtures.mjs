@@ -42,7 +42,7 @@ function row([ref, title, codes, minutes], position) {
 
 const OUTPUTS = {
   facts: [['source/song.wav', 'audio', 'Original recording']],
-  drums: [['qa/candidate.wav', 'audio', 'New drums, to listen to'], ['midi/drums-restored.mid', 'midi', 'Drum part, finished version'], ['midi/drums-raw.mid', 'midi', 'Drum part, first take'], ['stems/drums.wav', 'audio', 'Drums from the recording'], ['qa/review.md', 'text', 'Review notes']],
+  drums: [['qa/candidate.wav', 'audio', 'New drums, to listen to'], ['midi/drums-restored.mid', 'midi', 'Drum MIDI to use in Reaper'], ['midi/drums-raw.mid', 'midi', 'Working file: first take'], ['stems/drums.wav', 'audio', 'Drums from the recording'], ['qa/review.md', 'text', 'Review notes']],
   backing: [['render/song.wav', 'audio', 'Backing track'], ['source/song.wav', 'audio', 'Original recording']],
   count_in: [['render/sticks.wav', 'audio', 'Count-in']],
   lyrics: [['lyrics.srt', 'text', 'Lyrics'], ['lyrics.draft.srt', 'text', 'Lyrics draft, not checked'], ['stems/vocals.wav', 'audio', 'Vocals from the recording']],
@@ -73,7 +73,7 @@ export function createState() {
         prev: rows[at - 1] ? rows[at - 1].ref : null, next: rows[at + 1] ? rows[at + 1].ref : null,
         pieces: s.pieces.map((p) => ({ ...p, title: TITLE[p.key], fingerprint: `fp-${p.key}`,
           summary: p.state === 'missing' ? `Nothing here yet.` : p.key === 'facts' ? `60 BPM in 4/4, ${extra.facts.bars || 'no'} bars.` : 'The file is here.',
-          blocked_by: [], warnings: p.key === 'drums' && p.state !== 'missing' ? ['The drums recording looks older than the drum part, so it may not have the last corrections.'] : [],
+          blocked_by: [], warnings: [], ...(p.key === 'drums' && p.state !== 'missing' ? { studio: 'old' } : {}),
           next_action: p.state === 'approved' ? '' : p.state === 'needs_listen' ? LISTEN[p.key] : NEXT[p.key],
           outputs: p.state === 'missing' ? [] : OUTPUTS[p.key].filter(([path]) => p.key !== 'lyrics' || p.state !== 'in_progress' || path !== 'lyrics.srt').map(([path, kind, label]) => ({ path, kind, label })),
           approved_by: p.state === 'approved' ? 'Paolo' : null, approved_at: p.state === 'approved' ? '2026-12-20T18:00:00Z' : null,

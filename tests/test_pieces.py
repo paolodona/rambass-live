@@ -14,7 +14,7 @@ import yaml
 from rambass import pieces as rules
 from rambass import provenance
 from rambass.manifest import Addition, PatchChange, Section, Song, load_song, save_song
-from rambass.pieces import PIECES, RESTS_ON, pieces_for, progress
+from rambass.pieces import PIECES, RESTS_ON, pieces_for, progress, studio_recording
 
 REPO = Path(__file__).resolve().parents[1]
 SRT = "1\r\n00:00:04,000 --> 00:00:06,000\r\nLa prima riga vera\r\n"
@@ -183,10 +183,19 @@ def test_drum_outputs_are_what_you_would_listen_to(full):
         o["path"] for o in outputs}
 
 
-def test_an_old_recording_of_the_drums_is_flagged(full):
+def test_an_old_recording_of_the_drums_is_told_apart(full):
     old = full.path("qa", "candidate.wav")
     os.utime(old, (1_000_000, 1_000_000))
-    assert "older than the drum part" in by_key(full)["drums"].warnings[0]
+    assert studio_recording(full) == "old"
+
+
+def test_the_midi_to_use_is_named_and_the_earlier_steps_come_last(full):
+    put(full, "midi/drums-raw.mid", midi())
+    outputs = by_key(full)["drums"].outputs
+    labels = {o["path"]: o["label"] for o in outputs}
+    assert labels["midi/drums-restored.mid"] == "Drum MIDI to use in Reaper"
+    assert labels["midi/drums-raw.mid"].startswith("Working file")
+    assert outputs[-1]["label"].startswith("Working file")
 
 
 def test_a_named_base_that_is_not_here_is_missing_and_says_which(make):

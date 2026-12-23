@@ -12,8 +12,9 @@ import { person, plural } from '../lib/state.js';
 import { songPath } from '../api.js';
 import { markedBar1 } from '../lib/clock.js';
 import { DRUMS, drumName, inOrder } from '../lib/kit.js';
-import { BATCH, DrumModel, HATS, dueAt, sayBeat } from './drums-model.js';
-import { DrumPlayer } from './drums-player.js';
+import { BATCH, DrumModel, HATS, dueAt, sayBeat, loopSpan } from './drums-model.js';
+import { DrumPlayer, SPEEDS } from './drums-player.js';
+import { drumLevels } from './drums-levels.js';
 import { drumGrid, loudness, outlineOf, GRIDS } from './drums-grid.js';
 
 export const draftKey = (ref) => `${ref}.drums`;
@@ -45,6 +46,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     onError: (err) => say(problem(err)),
   });
   const s = () => st.model.sections[st.at];
+  const volumes = drumLevels(ref, player.levels, (drum) => player.tap(drum, st.model.usual(drum)));
   const countIn = () => st.page.count_in_bars;
   const ruler = (bar) => bar + countIn();
   const can = (side) => Boolean(st.page.audio[side]?.available);
@@ -84,12 +86,13 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   let frame = 0;
   const grid = drumGrid({
     look: () => ({ section: s(), subdivision: steps(), countIn: countIn(), drums: drumsHere(), fixed: (d) => !st.page.instruments.includes(d),
-      hits: st.model.hits(s(), { gone: true }), picked: st.picked, wave: st.waves.get(s().clips.ref), waveNote: can('ref') ? '' : null }),
+      hits: st.model.hits(s(), { gone: true }), picked: st.picked, wave: st.waves.get(s().clips.ref), waveNote: can('ref') ? '' : null, loop: player.loop }),
     onAdd: (at) => change(() => { const loud = st.model.usual(at.drum); st.model.set(s(), at, loud, others()); player.tap(at.drum, loud); st.picked = st.model.hits(s()).find((x) => x.bar === at.bar && x.beat === at.beat && x.drum === at.drum) || null; clear(); }),
     onPick: (hit) => { if (hit.loud) player.tap(hit.drum, hit.loud); st.picked = hit; draw(); clear(); },
     onKey: gridKey, onHear: (drum) => player.tap(drum, st.model.usual(drum)),
-    onSeek: (part) => { side('original'); play(part); },
-    onMove: (hit, to) => change(() => { st.model.move(s(), hit, to, others()); player.tap(hit.drum, hit.loud); st.picked = st.model.hits(s()).find((x) => x.bar === to.bar && x.beat === to.beat && x.drum === hit.drum) || null; }),
+    onSeek: (part) => { if (player.loop && (part < player.loop.from || part >= player.loop.to)) loopOn(null); side('original'); play(part); },
+    onLoop: (loop) => { loopOn(loop); if (!player.playing) play(); },
+    onMove: (hit, to) => change(() => { st.model.move(s(), hit, to, others()); const drum = to.drum || hit.drum; player.tap(drum, hit.loud); st.picked = st.model.hits(s()).find((x) => x.bar === to.bar && x.beat === to.beat && x.drum === drum) || null; }),
   });
   /** Steps to a beat on screen: the song's own until a finer or a wider grid is asked for. */
   const steps = () => st.grid || st.page.subdivision;
@@ -121,7 +124,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
         else ctx.drafts.clear(draftKey(ref));
         st.at = Math.max(0, page.sections.findIndex((x) => !x.done));
         if (!can('ref')) st.side = 'new';
-        fill(body, box.nav, status, box.behind, box.play, box.help, box.same, grid.el, box.tools, box.notes, box.whole, box.bottom = h('div', { class: 'dr-bottom' }, box.hit, slot, box.foot));
+        fill(body, box.nav, status, box.behind, box.play, box.help, box.same, grid.el, volumes.el, box.tools, box.notes, box.whole, box.bottom = h('div', { class: 'dr-bottom' }, box.hit, slot, box.foot));
         whole();
         go(st.at);
       } else st.model.setPage(page);
@@ -148,6 +151,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   function go(index) {
     const playing = player.playing;
     st.at = Math.min(st.model.sections.length - 1, Math.max(0, index)); st.picked = null;
+    player.stop(); player.loop = null;   // a selection belongs to the section it was made in
     if (playing) player.play(s()).then(waves); else player.stop();
     draw(); grid.start(); dialog.scrollTo(0, 0);
     if (!playing) prepare();
@@ -201,11 +205,16 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const name = event.key.toLowerCase();
     if ((event.ctrlKey || event.metaKey) && name === 'z') { event.preventDefault(); step(() => (event.shiftKey ? st.model.redo() : st.model.undo())); return; }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const fn = { p: play, o: () => side(st.side === 'original' ? 'new' : 'original'), b: () => toggle('band'), k: () => toggle('click'), '[': () => go(st.at - 1), ']': () => go(st.at + 1) }[name];
+    const fn = { p: play, l: () => loopOn(player.loop ? null : loopBar()), s: () => speed(SPEEDS[(SPEEDS.indexOf(player.speed) + 1) % SPEEDS.length]), o: () => side(st.side === 'original' ? 'new' : 'original'), b: () => toggle('band'), k: () => toggle('click'), '[': () => go(st.at - 1), ']': () => go(st.at + 1) }[name];
     if (fn) { event.preventDefault(); fn(); }
   }
 
   // playing --------------------------------------------------------------------------------
+  /** The bar the cursor is in, to go round. */
+  function loopBar() {
+    const bar = s().bars.find((b) => b.bar === grid.bar()) || s().bars[0]; const from = Math.max(0, bar.start - s().start);
+    return loopSpan(s(), from, bar.start - s().start + bar.beats * bar.beat_seconds);
+  }
   /** From `part` of the way through the section; without one, start or stop. */
   function play(part) {
     if (part === undefined && player.playing) { player.stop(); return; }
@@ -213,11 +222,23 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   }
   function side(which) { if (which === 'original' && !can('ref')) return; st.side = which; tune(); }
   function toggle(name) { st[name] = !st[name]; tune(); }
+  function loopOn(loop) { player.setLoop(loop); paintPlay(); grid.draw(); }
+  const speed = (value) => { player.setSpeed(value); paintPlay(); };
+  /** "Looping bar 5 to bar 6, beat 3", in Reaper's numbers. */
+  function looping() {
+    const sec = (part) => part * s().duration;
+    const name = (at, end) => {
+      const bar = [...s().bars].reverse().find((b) => b.start - s().start <= at - (end ? 0.001 : -0.001)) || s().bars[0];
+      const beat = Math.round((at - (bar.start - s().start)) / bar.beat_seconds) + (end ? 0 : 1);
+      return `${ruler(bar.bar)}.${beat}`;
+    };
+    return `Looping ${name(sec(player.loop.from))} to the end of ${name(sec(player.loop.to), true)}`;
+  }
   function tune() { player.set({ side: st.side, band: st.band, click: st.click, studio: st.studio && studioReady() }); paintPlay(); help(); }
   const studioReady = () => st.page.studio_kit && !st.model.dirty;
 
   // drawing --------------------------------------------------------------------------------
-  function draw() { if (!st.model || !open) return; if (st.studio && !studioReady()) { st.studio = false; } tune(); nav(); same(); grid.draw(); hitBox(); tools(); notes(); behind(); foot(); }
+  function draw() { if (!st.model || !open) return; if (st.studio && !studioReady()) { st.studio = false; } tune(); nav(); same(); grid.draw(); volumes.draw(drumsHere()); hitBox(); tools(); notes(); behind(); foot(); }
   const redraw = (el, ...what) => keepFocus(el, () => fill(el, ...what));
 
   function nav() {
@@ -238,6 +259,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     if (!st.model) return;
     const pressed = (on) => ({ 'aria-pressed': on ? 'true' : 'false' });
     const bandSide = st.side === 'original' ? 'ref-band' : 'cand-band';
+    const was = st.shownLoop; st.shownLoop = player.loop;
     redraw(box.play,
       button(player.playing ? 'Stop' : 'Play', { class: 'primary dr-go', 'data-focus': 'play', onclick: () => play() }),
       h('div', { class: 'dr-seg', role: 'group', 'aria-label': 'What to listen to' },
@@ -246,8 +268,10 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
       button('Band', { ...pressed(st.band && can(bandSide)), disabled: !can(bandSide), 'data-focus': 'band', onclick: () => toggle('band') }),
       button('Click', { ...pressed(st.click && st.side === 'new'), disabled: st.side !== 'new', 'data-focus': 'click', onclick: () => toggle('click') }),
       studioReady() && button('Studio kit', { ...pressed(st.studio), 'data-focus': 'studio', onclick: async () => { st.studio = !st.studio; tune(); if (st.studio && player.playing) player.play(s()); else prepare(); } }),
+      h('div', { class: 'dr-seg', role: 'group', 'aria-label': 'Speed' }, SPEEDS.map((v) => button(`${v}%`, { ...pressed(player.speed === v), 'data-focus': `speed-${v}`, onclick: () => speed(v) }))),
       h('label', { class: 'dr-grid' }, 'Grid', gridPick()),
-      h('div', { class: 'dr-zoom' }, button('−', { 'aria-label': 'Show more bars', 'data-focus': 'out', onclick: () => grid.zoom(-1) }), button('+', { 'aria-label': 'Bigger steps', 'data-focus': 'in', onclick: () => grid.zoom(1) })));
+      h('div', { class: 'dr-zoom' }, button('−', { 'aria-label': 'Show more bars', 'data-focus': 'out', onclick: () => grid.zoom(-1) }), button('+', { 'aria-label': 'Bigger steps', 'data-focus': 'in', onclick: () => grid.zoom(1) })),
+      player.loop && h('div', { class: 'dr-looping' }, h('span', { role: 'status' }, looping()), button('Play the whole section', { class: 'small', 'data-focus': 'unloop', onclick: () => loopOn(null) })));
   }
   function gridPick() {
     const own = st.page.subdivision;
@@ -262,7 +286,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const text = !can('ref') && !st.page.recording ? 'Tap the grid to add a hit. Tap a hit to change it or take it out.'
       : !can('ref') ? a.ref.why
         : st.side === 'original' ? 'Listen to what was played. The section goes round until you stop. Then switch to New part.'
-          : 'This is the part for the gig, on a stand-in kit. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid. Drag a hit to move it in time.';
+          : 'This is the part for the gig, on a stand-in kit. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid. Drag a hit sideways to move it in time, or up and down to another drum.';
     const rough = st.side === 'original' && s().original?.approximate ? 'The recording is lined up by bar 1 alone, as it was marked by ear. The band moves around the click, so later in the song it may be a little off the grid.' : '';
     const why = !can(bandSide) && can('ref') ? a[bandSide].why : '';
     const long = st.page.bars ? '' : st.page.start === 'recording' ? 'Nobody has said yet how long this song is, so the grid goes on to the last hit that was found. Fill in the bars under Song facts, and what comes after the end goes away.'
@@ -451,7 +475,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     fill(box.whole, h('details', { class: 'dr-more', open: st.page.rebuild || undefined }, h('summary', {}, 'The whole part'), h('div', { class: 'dr-inside' },
       h('div', { class: 'dr-tool' }, h('h3', {}, 'MIDI file for Reaper'), h('p', { class: 'quiet' }, 'It is made again each time you save.'), st.make.el),
       even && h('div', { class: 'dr-tool' }, h('h3', {}, 'Repeated bars'), h('p', { class: 'quiet' }, 'Best done once, when all sections are marked and before you fix single hits.'), even.el),
-      h('div', { class: 'dr-tool' }, h('h3', {}, 'Studio kit'), h('p', { class: 'quiet' }, "The kit here is a simple one, for finding mistakes. Paolo's computer can play the part on the real one; then there is a Studio kit switch next to Play."), kit.el))),
+      h('div', { class: 'dr-tool' }, h('h3', {}, 'Studio kit'), h('p', { class: 'quiet' }, "The kit here is a simple one, for finding mistakes. Paolo's computer records the part on the real one after each change; then there is a Studio kit switch next to Play."), kit.el))),
     h('p', { class: 'quiet dr-keys' }, 'On a keyboard: P plays, O changes between original and new part, B is the band, K the click, [ and ] change section, Ctrl+Z undoes.'));
   }
   /** What the part rests on moved, in a way making the file again does not put right. */

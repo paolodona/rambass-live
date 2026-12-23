@@ -15,7 +15,16 @@ from sqlalchemy import text
 from sqlmodel import Session, col, select
 
 from ..manifest import MANIFEST_NAME, Song
-from ..pieces import RESTS_ON, TITLES, Piece, inside, pieces_for, progress, title_only
+from ..pieces import (
+    RESTS_ON,
+    TITLES,
+    Piece,
+    inside,
+    pieces_for,
+    progress,
+    studio_recording,
+    title_only,
+)
 from ..project import ProjectError
 from ..reaper import existing_card, project_length_seconds
 from ..setlist import Setlist
@@ -188,6 +197,7 @@ def song_page(app: FastAPI, db: Session, song: Song, me: User) -> dict:
                    for o in piece.outputs if path_problem(ref, o["path"]) is None]
         full.append({
             **asdict(piece), "outputs": outputs,
+            **({"studio": studio_recording(song)} if piece.key == "drums" else {}),
             "approved_by": people.name(yes), "approved_at": yes.created_at if yes else None,
             "claimed_by": people.name(people.claims[ref].get(piece.key)),
             "comments": comments[piece.key],

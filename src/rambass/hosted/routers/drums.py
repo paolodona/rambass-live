@@ -499,15 +499,21 @@ CLIPS_KEEP = 1024**3
 _one_at_a_time = threading.Lock()
 
 
-def cut_flac(source: Path, target: Path, start: float, duration: float) -> None:
+def cut_flac(source: Path, target: Path, start: float, duration: float,
+             speed: int = 100) -> None:
     """A section, to the sample. FLAC because m4a adds a few hundredths of silence in front, a
-    different few in every browser, and two takes have to start together."""
+    different few in every browser, and two takes have to start together.
+
+    `speed` under 100 stretches it at the same pitch, which changing the browser's playback rate
+    would not."""
     wait = max(0.0, -start)
+    slow = f",atempo={speed / 100}" if speed != 100 else ""
     done = subprocess.run(
         [ffmpeg_path(), "-v", "error", "-nostdin", "-y", "-threads", "1",
          "-protocol_whitelist", "file", "-format_whitelist", FORMATS,
          "-ss", f"{max(start, 0.0):.4f}", "-i", str(source), "-map", "0:a:0", "-vn",
-         "-af", f"adelay={wait * 1000:.1f}:all=1,apad", "-t", f"{duration:.4f}",
+         "-af", f"adelay={wait * 1000:.1f}:all=1,apad{slow}", "-t",
+         f"{duration * 100 / speed:.4f}",
          "-ac", "1", "-ar", "44100", "-sample_fmt", "s16", "-f", "flac", str(target)],
         capture_output=True, check=False, timeout=120)
     if done.returncode != 0:
@@ -516,8 +522,11 @@ def cut_flac(source: Path, target: Path, start: float, duration: float) -> None:
 
 @router.api_route("/clip", methods=["GET", "HEAD"])
 def get_clip(request: Request, side: Side, bar: int, store: StoreDep, song: Song = OwnPart,
-             beat: float = 1.0, v: str = "", bar1: Bar1 = None) -> Response:
+             beat: float = 1.0, v: str = "", bar1: Bar1 = None,
+             speed: int = 100) -> Response:
     """One section of one side, on that side's own clock (`review.clip_offsets`)."""
+    if speed not in (100, 75, 50):
+        raise ApiError(422, "bad_speed", "It plays at 100, 75 or 50 percent.")
     lined_up = _map(song, bar1)
     found = _sources(store, song, lined_up).get(side)
     span = next((s for s in _spans(song, lined_up, _built_if_open(store, song))
@@ -528,17 +537,20 @@ def get_clip(request: Request, side: Side, bar: int, store: StoreDep, song: Song
     key = _clip_key(found["sha"], start, duration)
     if v and v != key[:16]:
         raise ApiError(404, "gone", "This was replaced by a newer one. Load the page again.")
+    how = {}
+    if speed != 100:
+        key, how = _clip_key(f"{found['sha']} {speed}", start, duration), {"speed": speed}
     folder = Path(request.app.state.previews.folder) / "clips"
     path = folder / f"{key}.flac"
     with _one_at_a_time:
         if not path.is_file():
             folder.mkdir(parents=True, exist_ok=True)
             room = request.app.state.previews.room
-            if room and not room.fits(int(duration * 88_200) + 4096, CLIPS_KEEP):
+            if room and not room.fits(int(duration * 8_820_000 / speed) + 4096, CLIPS_KEEP):
                 raise ApiError(507, "full", "The disk is almost full. Tell Paolo.")
             tmp = folder / f".{uuid4().hex}.tmp"
             try:
-                cut_flac(store.path(ref_of(song), found["path"]), tmp, start, duration)
+                cut_flac(store.path(ref_of(song), found["path"]), tmp, start, duration, **how)
                 os.replace(tmp, path)
             except (AudioError, OSError, subprocess.SubprocessError) as exc:
                 log.warning("no clip of %s: %s", found["path"], exc)

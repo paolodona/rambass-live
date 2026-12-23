@@ -104,6 +104,7 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
     uploads = Uploads(data / "uploads", engine, store, settings.max_chunk_mb * 1024 * 1024,
                       room=room)
     jobs = Jobs(engine, store, uploads)
+    store.subscribe(jobs.on_change)
     peaks = Peaks(data / "previews", store)
     if drive is True:
         drive = _drive()

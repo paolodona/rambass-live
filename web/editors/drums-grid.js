@@ -3,7 +3,7 @@
 // keyboard and a screen reader have one thing to follow, not two thousand.
 import { h, fill } from '../lib/dom.js';
 import { drumName } from '../lib/kit.js';
-import { cells, dueAt, sayBeat } from './drums-model.js';
+import { cells, dueAt, loopSpan, sayBeat } from './drums-model.js';
 
 export const ZOOMS = [12, 17, 24, 32, 44, 60];
 /** Steps to a beat that can be chosen, and what they are called. */
@@ -18,7 +18,13 @@ export const WAVE_HIGH = 112;
  *  ones are lifted: drawn to scale, a hi-hat beside a kick is a flat line. */
 export const barOf = (amp, top) => (Math.min(1, Math.max(0, amp) / (top || 1))) ** 0.55;
 
-export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}, onMove = () => {} }) {
+/** `[top, height]` of one column of the picture, around the middle line of a row `high` tall. */
+export function waveBar(lo, hi, top, high) {
+  const half = (high / 2) * 0.96; const up = barOf(hi, top) * half; const down = barOf(-lo, top) * half;
+  return [high / 2 - up, Math.max(1, up + down)];
+}
+
+export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}, onMove = () => {}, onLoop = () => {} }) {
   const rows = h('div', { class: 'dg-rows' });
   const marks = h('div', { class: 'dg-marks', 'aria-hidden': 'true' });
   const ruler = h('div', { class: 'dg-ruler', 'aria-hidden': 'true' });
@@ -26,13 +32,14 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
   const waveName = h('span', { class: 'dg-name' }, 'Original');
   const waveRow = h('div', { class: 'dg-wave', 'aria-hidden': 'true' }, waveName, h('div', { class: 'dg-view' }, canvas));
   const head = h('div', { class: 'dg-head', 'aria-hidden': 'true' });
+  const band = h('div', { class: 'dg-loop', 'aria-hidden': 'true' });
   const cursor = h('button', { type: 'button', class: 'dg-cursor', 'data-focus': 'grid', 'aria-describedby': 'dg-help' });
-  const inner = h('div', { class: 'dg-inner' }, marks, h('div', { class: 'dg-top' }, h('span', { class: 'dg-name' }), ruler), waveRow, rows, cursor, head);
+  const inner = h('div', { class: 'dg-inner' }, marks, h('div', { class: 'dg-top' }, h('span', { class: 'dg-name' }), ruler), waveRow, rows, band, cursor, head);
   const scroller = h('div', { class: 'dg', role: 'group', 'aria-label': 'Drum grid' }, inner);
   const live = h('p', { class: 'sr', role: 'status' });
   const more = h('div', { class: 'dg-all' });
   const el = h('div', { class: 'dg-box' }, scroller, more, live,
-    h('p', { class: 'sr', id: 'dg-help' }, 'Arrow keys move over the grid. Enter adds a hit or chooses the one that is there. Delete takes it out. Drag a hit, or hold Shift with left or right, to move it in time. Plus and minus make it louder or softer.'));
+    h('p', { class: 'sr', id: 'dg-help' }, 'Arrow keys move over the grid. Enter adds a hit or chooses the one that is there. Delete takes it out. Drag a hit, or hold Shift with an arrow, to move it in time or to another drum. Plus and minus make it louder or softer.'));
   let v = null; let all = []; let zoom = null; let wide = null; let at = { row: 0, cell: 0 }; let touched = 0;
   const names = new Map();
 
@@ -85,7 +92,11 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
     const regrid = before && before.steps !== v.subdivision;
     if (regrid && before.sec !== undefined) at.cell = cellAt(before.sec);
     scroller.scrollLeft = regrid ? was * (total() / before.total) : was;
-    place(false); drawWave();
+    place(false); drawWave(); mark(v.loop);
+  }
+  function mark(loop) {
+    band.hidden = !loop;
+    if (loop) { band.style.left = `${nameWidth() + loop.from * total()}px`; band.style.width = `${(loop.to - loop.from) * total()}px`; }
   }
 
   // the cursor ---------------------------------------------------------------------------
@@ -122,22 +133,27 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
     if (hit) onPick(hit); else if (!v.fixed(drum)) onAdd({ bar: all[c].bar, beat: all[c].beat, drum });
     place();
   }
-  /** Drag a hit along its row. It lands on a step of the grid, so a finer grid moves it less. */
+  /** Drag a hit along its row, or onto another drum's. It lands on a step of the grid, so a finer
+   *  grid moves it less. */
   let dragged = false;
   function grab(event, hit, r) {
     if (event.button || hit.state === 'gone' || v.fixed(hit.drum)) return;
-    const el = event.currentTarget; const x0 = event.clientX; const sec = dueAt(v.section, hit.bar, hit.beat); let cell = null;
+    const el = event.currentTarget; const x0 = event.clientX; const y0 = event.clientY; const sec = dueAt(v.section, hit.bar, hit.beat); let cell = null; let row = r;
+    // The row under the pointer, when a hit can go there.
+    const rowAt = (y) => [...rows.children].findIndex((one, i) => { const box = one.getBoundingClientRect(); return y >= box.top && y < box.bottom && !v.fixed(v.drums[i]); });
     const move = (e) => {
-      if (cell === null && Math.abs(e.clientX - x0) < 5) return;       // a press that trembles is a press
+      if (cell === null && Math.abs(e.clientX - x0) < 5 && Math.abs(e.clientY - y0) < 8) return;       // a press that trembles is a press
       cell = cellAt(sec + ((e.clientX - x0) / total()) * v.section.duration);
+      const under = rowAt(e.clientY); if (under >= 0) row = under;
       touched = Date.now(); el.style.left = `${xOf(all[cell].at)}px`; el.classList.add('moving');
+      el.style.transform = row === r ? '' : `translateY(${rows.children[row].offsetTop - rows.children[r].offsetTop}px)`;
     };
     const done = (e) => {
       el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', done); el.removeEventListener('pointercancel', done);
       if (cell === null) return;
       dragged = true; setTimeout(() => { dragged = false; }, 0);        // the click that follows is not a press
       if (e.type === 'pointercancel') { draw(); return; }
-      at = { row: r, cell }; onMove(hit, { bar: all[cell].bar, beat: all[cell].beat }); place();
+      at = { row, cell }; onMove(hit, { bar: all[cell].bar, beat: all[cell].beat, drum: v.drums[row] }); place();
     };
     el.setPointerCapture?.(event.pointerId);
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', done); el.addEventListener('pointercancel', done);
@@ -153,9 +169,9 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
   cursor.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const perBeat = v.subdivision; const move = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0], PageUp: [0, -4 * perBeat], PageDown: [0, 4 * perBeat], Home: [0, -1e6], End: [0, 1e6] }[event.key];
-    if (move && event.shiftKey && !move[0]) {          // Shift and an arrow takes the hit with it
-      event.preventDefault(); const hit = under(); const to = all[at.cell + Math.sign(move[1])];
-      if (hit && to && hit.state !== 'gone' && !v.fixed(hit.drum)) { at = { ...at, cell: at.cell + Math.sign(move[1]) }; onMove(hit, { bar: to.bar, beat: to.beat }); place(); show(); }
+    if (move && event.shiftKey && Math.abs(move[0] || move[1]) === 1) {   // Shift and an arrow takes the hit with it
+      event.preventDefault(); const hit = under(); const row = at.row + move[0]; const cell = at.cell + move[1];
+      if (hit && all[cell] && v.drums[row] && hit.state !== 'gone' && !v.fixed(hit.drum) && !v.fixed(v.drums[row])) { at = { row, cell }; onMove(hit, { bar: all[cell].bar, beat: all[cell].beat, drum: v.drums[row] }); place(); show(); }
       return;
     }
     if (move) {
@@ -170,8 +186,37 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
   // the picture of the original --------------------------------------------------------------
   /** A press on the picture plays from there. */
   canvas.addEventListener('click', (event) => {
+    if (dragged) return;
     onSeek(Math.min(1, Math.max(0, (scroller.scrollLeft + event.clientX - canvas.getBoundingClientRect().left) / total())));
   });
+  // Dragging along the bar numbers or the picture selects what goes round; a press on a bar
+  // number takes that bar.
+  const secAt = (from, event) => ((event.clientX - from) / total()) * v.section.duration;
+  function select(event, origin) {
+    if (event.button) return;
+    const el = event.currentTarget; const x0 = event.clientX; const left = origin(); let loop = null;
+    const move = (e) => {
+      if (!loop && Math.abs(e.clientX - x0) < 5) return;
+      loop = loopSpan(v.section, secAt(left, event), secAt(left, e)); touched = Date.now(); mark(loop);
+    };
+    const done = (e) => {
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', done); el.removeEventListener('pointercancel', done);
+      if (e.type === 'pointercancel') { mark(v.loop); return; }
+      if (!loop && el === ruler) {
+        const sec = secAt(left, event);
+        const bar = [...v.section.bars].reverse().find((b) => b.start - v.section.start <= sec) || v.section.bars[0];
+        const from = Math.max(0, bar.start - v.section.start);
+        loop = loopSpan(v.section, from, bar.start - v.section.start + bar.beats * bar.beat_seconds);
+      }
+      if (!loop) return;
+      dragged = true; setTimeout(() => { dragged = false; }, 0);
+      onLoop(loop);
+    };
+    el.setPointerCapture?.(event.pointerId);
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', done); el.addEventListener('pointercancel', done);
+  }
+  ruler.addEventListener('pointerdown', (event) => { const left = ruler.getBoundingClientRect().left; select(event, () => left); });
+  canvas.addEventListener('pointerdown', (event) => { const left = canvas.getBoundingClientRect().left - scroller.scrollLeft; select(event, () => left); });
   function drawWave() {
     if (waveRow.hidden || !v) return;
     waveName.textContent = v.waveNote || 'Original';
@@ -187,9 +232,8 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
       if (a >= n) break;
       let lo = 0; let hi = 0;
       for (let i = a; i < b && i < n; i += 1) { lo = Math.min(lo, low[i]); hi = Math.max(hi, up[i]); }
-      // One side only, standing on the floor of the row: twice the height for the same picture.
-      const tall = Math.max(1, barOf(Math.max(hi, -lo), top) * canvas.height * 0.96);
-      g.fillRect(px, canvas.height - tall, 1, tall);
+      const [y, tall] = waveBar(lo, hi, top, canvas.height);
+      g.fillRect(px, y, 1, tall);
     }
   }
   let asked = false;

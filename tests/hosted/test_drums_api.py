@@ -533,3 +533,46 @@ def test_bar_1_marked_by_ear_lets_the_recording_play_along(client, scratch):
     line_up(made, at=1.0)
     assert show(client, FREE, bar1=2.5)["sections"][1]["original"]["start"] == pytest.approx(
         section["start"] + 1.0, abs=1e-3)
+
+
+def test_a_slower_clip_is_its_own_file(client, song, monkeypatch):
+    tone(song.path("stems", "drums.wav"))
+    line_up(song)
+    cuts = []
+
+    def cut(source, target, start, duration, speed=100):
+        cuts.append(speed)
+        target.write_bytes(b"fLaC")
+
+    monkeypatch.setattr(routes, "cut_flac", cut)
+    verse = show(client)["sections"][1]
+    for speed in (100, 50, 75, 50):
+        answer = client.get(f"{URL}/clip", params={"side": "ref", "bar": 5, "beat": 3,
+                                                   "v": verse["clips"]["ref"], "speed": speed})
+        assert answer.status_code == 200
+    assert cuts == [100, 50, 75]
+    assert client.get(f"{URL}/clip", params={"side": "ref", "bar": 5, "beat": 3,
+                                             "speed": 60}).status_code == 422
+
+
+def test_a_slower_cut_is_longer_at_the_same_pitch(tmp_path):
+    try:
+        ffmpeg = ffmpeg_path()
+    except Exception:  # noqa: BLE001
+        pytest.skip("no ffmpeg")
+    if not shutil.which(str(ffmpeg)):
+        pytest.skip("no ffmpeg")
+    source, target = tmp_path / "in.wav", tmp_path / "out.flac"
+    rate = 44100
+    wave_in = np.sin(2 * np.pi * 440 * np.arange(rate * 4) / rate) * 8000
+    with wave.open(str(source), "wb") as out:
+        out.setparams((1, 2, rate, 0, "NONE", ""))
+        out.writeframes(wave_in.astype("<i2").tobytes())
+    routes.cut_flac(source, target, 0.0, 2.0, speed=50)
+    raw = subprocess.run([ffmpeg, "-v", "error", "-i", str(target), "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    samples = np.frombuffer(raw, "<i2").astype(float)
+    assert abs(len(samples) - 4 * rate) <= rate // 100
+    middle = samples[rate:rate * 3]
+    loudest = np.argmax(np.abs(np.fft.rfft(middle))) * rate / len(middle)
+    assert abs(loudest - 440) < 3

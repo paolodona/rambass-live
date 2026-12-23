@@ -146,7 +146,8 @@ export const chokes = (name) => ({
 }[name] || []);
 
 export class Kit {
-  constructor(ctx, out) { this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
+  constructor(ctx, out) {
+    this.levels = {}; this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
 
   /** Fetch the recorded kit (`docker/build_kit.py`) and say who made it. A drum that is not in
    *  it, or all of them when it cannot be had, stays one of the sums above. */
@@ -181,7 +182,7 @@ export class Kit {
     for (const v of this.ringing) if (chokes(name).includes(v.name) && v.at < at) this.#stop(v, at);
     const source = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
     source.buffer = this.buffer(name, velocity);
-    gain.gain.value = gainOf(velocity);
+    gain.gain.value = gainOf(velocity) * (this.levels[name] ?? 1);
     source.connect(gain); gain.connect(out);
     const voice = { name, at, source, gain };
     this.ringing.add(voice);

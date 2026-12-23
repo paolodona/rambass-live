@@ -114,9 +114,12 @@ export class DrumModel {
       if (loud || this.loud(key(b, t, drum))) this.#put(b, t, drum, loud);
     });
   }
-  /** Right drum, wrong time: the same hit, as loud, at `to` ({bar, beat}). */
+  /** The hit dragged to `to` ({bar, beat, drum}). On its own row it stays as loud; on another
+   *  drum it is as loud as that drum is played, as "Change to" does. */
   move(s, { bar, beat, drum }, to, others = []) {
-    if (key(bar, beat, drum) === key(to.bar, to.beat, drum)) return;
+    const onto = to.drum || drum;
+    if (key(bar, beat, drum) === key(to.bar, to.beat, onto)) return;
+    if (onto !== drum && bar === to.bar && beat === to.beat) { this.swap(s, { bar, beat, drum }, onto, others); return; }
     this.#remember();
     for (const one of [s, ...others]) {
       const from = one === s ? { bar, beat } : this.across(s, one, bar, beat);
@@ -124,7 +127,7 @@ export class DrumModel {
       const loud = from && due ? this.loud(key(from.bar, from.beat, drum)) : 0;
       if (!loud) continue;
       this.#put(from.bar, from.beat, drum, 0);
-      this.#put(due.bar, due.beat, drum, loud);
+      this.#put(due.bar, due.beat, onto, onto === drum ? loud : this.base.get(key(due.bar, due.beat, onto)) || this.usual(onto));
     }
   }
   /** Right place, wrong drum. */
@@ -248,4 +251,16 @@ export function sayBeat(beat, subdivision) {
   if (!n) return `beat ${whole}`;
   if (subdivision === 3) return `beat ${whole}, ${word} triplet`;
   return word ? `beat ${whole} ${word}` : `beat ${whole}, step ${n + 1}`;
+}
+
+/** What is selected by a drag from `a` to `b` seconds into the section: whole beats, as parts
+ *  of the section. */
+export function loopSpan(section, a, b) {
+  const beats = section.bars.flatMap((bar) => Array.from({ length: bar.beats }, (_, i) => bar.start - section.start + i * bar.beat_seconds))
+    .filter((x) => x > 0.001 && x < section.duration - 0.001);
+  const edges = [0, ...beats, section.duration];
+  const lo = Math.min(a, b); const hi = Math.max(a, b);
+  const from = Math.max(0, edges.findLastIndex((x) => x <= lo + 0.001));
+  const to = edges.findIndex((x, i) => i > from && x >= hi - 0.001);
+  return { from: edges[Math.min(from, edges.length - 2)] / section.duration, to: edges[to < 0 ? edges.length - 1 : to] / section.duration };
 }
