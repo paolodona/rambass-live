@@ -62,12 +62,14 @@ export function pitchLine(ref, output = {}) {
 export function pitchSwitch(song) {
   const pitch = song.pitch || {};
   const say = pitchSay(pitch);
-  if (!say) return null;
-  if (!pitch.shift) return h('p', { class: 'pitch quiet' }, say);
+  // A key of the recording that does not fit (written by hand): the tunings answer, and it is said.
+  const problem = pitch.problem ? h('span', { class: 'pitch-problem' }, ` ${pitch.problem}`) : null;
+  if (!say) return problem && h('p', { class: 'pitch quiet' }, problem);
+  if (!pitch.shift) return h('p', { class: 'pitch quiet' }, say, problem);
   const pick = (value, label) => h('button', { type: 'button', class: 'btn small', 'data-focus': `pitch-${value}`,
     'aria-pressed': String(pitchOf(song.ref) === value), onclick: () => setPitch(song.ref, value) }, label);
   const buttons = [pick(GIG, 'Gig pitch'), pick(ORIGINAL, 'Original pitch')];
-  const el = h('div', { class: 'pitch', role: 'group', 'aria-label': 'Pitch of the recording' }, buttons, h('span', { class: 'quiet' }, ` ${say}`));
+  const el = h('div', { class: 'pitch', role: 'group', 'aria-label': 'Pitch of the recording' }, buttons, h('span', { class: 'quiet' }, ` ${say}`), problem);
   const paint = () => { buttons[0].setAttribute('aria-pressed', String(pitchOf(song.ref) === GIG)); buttons[1].setAttribute('aria-pressed', String(pitchOf(song.ref) === ORIGINAL)); };
   onPitch(song.ref, paint, () => el.isConnected);
   return el;

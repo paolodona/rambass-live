@@ -341,3 +341,4 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 /* The pitch switch at the top of a song: obeyed by every player of it. */
 .pitch { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .4rem 0; }
 .pitch .btn[aria-pressed='true'] { background: var(--tape); border-color: var(--tape); color: var(--marker); }
+.pitch-problem { color: var(--again); }

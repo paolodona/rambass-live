@@ -184,7 +184,7 @@ def cmd_check(args: argparse.Namespace) -> int:
             continue
         if song.excluded:
             continue
-        found = song.problems()
+        found = song.problems() + song.advisories()
         if (not args.no_audio_check
                 and song.drums_origin not in ("programmed", "a-cappella")
                 and song.source_path() is None):

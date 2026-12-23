@@ -701,8 +701,8 @@ def test_a_shifted_slow_cut_keeps_its_length_and_moves_its_pitch(tmp_path):
 
 def test_a_shifted_cut_starts_where_the_plain_one_does(tmp_path):
     """The band at the gig pitch still has to sit under the grid. Measured on the real bands of
-    Manlio and Tutti In Fila: rubberband's own delay is taken back, the shifted clip's onsets land
-    1.5-2.9 ms from the plain one's (one 1.45 ms envelope step), at the same length."""
+    Manlio and Tutti In Fila: rubberband's own delay is taken back; the shifted clip is the same
+    length and its onsets land 0.5-6 ms late, never measurably early (about 2 ms typical)."""
     try:
         ffmpeg = ffmpeg_path()
     except Exception:  # noqa: BLE001

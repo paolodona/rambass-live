@@ -4,7 +4,7 @@ counted from standard, and only their difference is applied."""
 from __future__ import annotations
 
 import pytest
-from hosted_helpers import MANLIO, login
+from hosted_helpers import MANLIO, add_song, login
 
 from rambass.hosted.previews import pitch_filter
 from rambass.manifest import Song
@@ -124,6 +124,19 @@ def test_a_recording_key_that_does_not_fit_is_refused_in_a_sentence(made):
     assert client.get(SONG).json()["facts"]["recording_key"] == ""
 
 
+def test_a_key_that_does_not_fit_written_by_hand_is_said_and_the_song_still_opens(made, data_dir):
+    client, _ = made
+    tune(client, key="Em", tuning=-2, recording_tuning=-1)
+    manifest = data_dir / "project" / "songs" / MANLIO / "song.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8") + "recording_key: D#\n",
+                        encoding="utf-8")
+    page = client.get(SONG).json()
+    assert page["pitch"]["shift"] == -1  # the tunings stand in
+    assert "is major and the key of the song (Em) is minor" in page["pitch"]["problem"]
+    # Other facts can still be saved; the refusal is for saying the key that does not fit.
+    assert tune(client, bpm=120)["facts"]["bpm"] == 120
+
+
 def test_what_can_be_shifted_is_decided_in_one_place():
     from rambass.hosted.pitch import recorded
 
@@ -176,6 +189,61 @@ def test_warming_never_pushes_out_what_is_there(warmed):
     previews.keep_bytes = 0
     tune(client, tuning=-2, recording_tuning=-1)
     assert previews.wait_idle() and not any(shift for _, shift in made)
+
+
+def test_a_guess_never_pushes_out_a_copy_somebody_listens_to(make_client, data_dir):
+    """Three songs with a shift, three recorded files each, a cache with room for two guesses
+    beside the copy that is there. The copy stays; the guesses that do not fit are not made, and
+    the one that was made in vain is dropped rather than making room for itself."""
+    made: list[str] = []
+
+    def encode(src, dst, shift=0):
+        made.append(f"{src.name}{shift}")
+        dst.write_bytes(b"x" * 60)
+
+    for number in (1, 2, 3):
+        folder = add_song(data_dir, f"guess/0{number}-song", tuning=-2, recording_tuning=-1)
+        for name in ("source/song.wav", "stems/bass.wav", "stems/vocals.wav"):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(f"{number} {name}".encode())
+    previews = login(make_client(encode=encode)).app.state.previews
+    previews.folder.mkdir(parents=True, exist_ok=True)
+    listened = previews.folder / "someone-listens.m4a"
+    listened.write_bytes(b"y" * 100)
+    previews.keep_bytes = 250
+    previews.warm()
+    assert previews.wait_idle()
+    assert listened.is_file()
+    kept = sorted(previews.folder.glob("*.shift-1.m4a"))
+    assert len(kept) == 2
+    assert sum(p.stat().st_size for p in previews.folder.glob("*.m4a")) <= 250
+    assert len(made) <= 3  # the two that fit, and at most one that found out it did not
+
+
+def test_a_guess_somebody_then_asks_for_is_made_like_any_request(make_client, data_dir):
+    """Once a person is waiting for it, it is theirs: made, and the oldest copies make room --
+    also when they ask while the guess is being made."""
+    folder = add_song(data_dir, "guess/01-song", tuning=-2, recording_tuning=-1)
+    (folder / "source").mkdir(parents=True, exist_ok=True)
+    (folder / "source/song.wav").write_bytes(b"song")
+    asked: list[str] = []
+
+    def encode(_src, dst, shift=0):
+        if not asked:  # somebody presses play on it while ffmpeg is at work
+            asked.append(sha)
+            previews.request("guess/01-song", "source/song.wav", sha, shift=-1)
+        dst.write_bytes(b"x" * 60)
+
+    client = login(make_client(encode=encode))
+    previews = client.app.state.previews
+    previews.folder.mkdir(parents=True, exist_ok=True)
+    old = previews.folder / "old.m4a"
+    old.write_bytes(b"y" * 50)
+    previews.keep_bytes = 100
+    sha = client.app.state.store.version("guess/01-song", "source/song.wav")
+    previews.request("guess/01-song", "source/song.wav", sha, waiting=False, shift=-1, guess=True)
+    assert previews.wait_idle()
+    assert asked and previews.ready(sha, -1) and not old.exists()
 
 
 def test_at_start_up_every_song_with_a_shift_is_warmed(warmed):

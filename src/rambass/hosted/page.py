@@ -210,7 +210,8 @@ def song_page(app: FastAPI, db: Session, song: Song, me: User) -> dict:
         **_row(song, pieces, people, positions.get(ref)),
         "version": store.version(ref, MANIFEST_NAME),
         "facts": facts(song),
-        "pitch": song_pitch(song),
+        "pitch": {**song_pitch(song), **({"problem": p} if (p := song.recording_pitch().problem)
+                                         else {})},
         "sections": [{**s.to_dict(), "beat": s.beat}
                      for s in sorted(song.sections, key=lambda s: s.position)],
         "prev": order[at - 1] if at else None,

@@ -661,6 +661,14 @@ class Song:
         return self.recording_pitch().shift
 
     # ── validation ───────────────────────────────────────────────────────
+    def advisories(self) -> list[str]:
+        """Said by ``rambass check`` and the song page, but never a reason not to load the song.
+        A key of the recording that does not fit is one: it is only for listening, and the tunings
+        stand in, so it must not stop the drum pipeline from opening a hand-edited song.yaml. The
+        site refuses it at the door instead (the facts PATCH)."""
+        problem = self.recording_pitch().problem
+        return [problem] if problem else []
+
     def validate(self) -> None:
         problems = self.problems()
         if problems:
@@ -681,8 +689,6 @@ class Song:
         if self.recording_tuning is not None and not -12 <= self.recording_tuning <= 12:
             out.append("recording_tuning is in semitones, -12 to 12 "
                        f"(got {self.recording_tuning})")
-        if problem := self.recording_pitch().problem:
-            out.append(problem)
         if self.count_in_bars < 0:
             out.append("count_in.bars cannot be negative")
         seen: dict[tuple[int, float], str] = {}

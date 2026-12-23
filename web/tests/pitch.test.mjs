@@ -63,6 +63,16 @@ test('the switch says what it does, or nothing when there is nothing to switch',
   assert.equal(gig.getAttribute('aria-pressed'), 'false');
 });
 
+test('a key of the recording that does not fit is said beside the switch', () => {
+  installDom();
+  const problem = 'The key of the recording (D#) is major and the key of the song (Em) is minor.';
+  const el = pitchSwitch({ ref: 's/odd', pitch: { shift: -1, problem } });
+  assert.equal(el.querySelectorAll('button').length, 2);           // the tunings still answer
+  assert.match(el.textContent, /is major and the key of the song/);
+  const alone = pitchSwitch({ ref: 's/odd2', pitch: { problem } });  // and with nothing to switch
+  assert.match(alone.textContent, /is major and the key of the song/);
+});
+
 test('a player has no switch of its own and says what the song switch did', () => {
   installDom();
   const output = { path: 'source/x.wav', label: 'Original recording', shift: -1 };

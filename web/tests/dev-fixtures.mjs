@@ -68,14 +68,17 @@ export function createState() {
       const s = rows[at];
       const extra = overlay.get(ref) || { version: 'v1', comments: {}, facts: { bpm: 60, key: '', bars: ref.endsWith('manlio') ? 78 : 0, count_in_bars: 2, time_signature: '4/4', notes: 'The verses are side-stick.' } };
       overlay.set(ref, extra);
-      return { ...s, version: extra.version, facts: extra.facts,
+      // Manlio: the album is half a step above the gig, so its recorded files carry the shift.
+      const shift = ref.endsWith('manlio') ? -1 : 0;
+      const moved = (path) => shift && /^(source|practice)\/|^qa\/in-context\.wav$|^stems\/(?!drums\.|parts\/)/.test(path);
+      return { ...s, version: extra.version, facts: extra.facts, pitch: shift ? { shift } : {},
         sections: [{ name: 'theme-intro', bar: 1, beat: 1 }, { name: 'verse-1', bar: 6, beat: 1 }, { name: 'verse-2', bar: 20, beat: 3 }],
         prev: rows[at - 1] ? rows[at - 1].ref : null, next: rows[at + 1] ? rows[at + 1].ref : null,
         pieces: s.pieces.map((p) => ({ ...p, title: TITLE[p.key], fingerprint: `fp-${p.key}`,
           summary: p.state === 'missing' ? `Nothing here yet.` : p.key === 'facts' ? `60 BPM in 4/4, ${extra.facts.bars || 'no'} bars.` : 'The file is here.',
           blocked_by: [], warnings: [], ...(p.key === 'drums' && p.state !== 'missing' ? { studio: 'old' } : {}),
           next_action: p.state === 'approved' ? '' : p.state === 'needs_listen' ? LISTEN[p.key] : NEXT[p.key],
-          outputs: p.state === 'missing' ? [] : OUTPUTS[p.key].filter(([path]) => p.key !== 'lyrics' || p.state !== 'in_progress' || path !== 'lyrics.srt').map(([path, kind, label]) => ({ path, kind, label })),
+          outputs: p.state === 'missing' ? [] : OUTPUTS[p.key].filter(([path]) => p.key !== 'lyrics' || p.state !== 'in_progress' || path !== 'lyrics.srt').map(([path, kind, label]) => ({ path, kind, label, ...(moved(path) ? { shift } : {}) })),
           approved_by: p.state === 'approved' ? 'Paolo' : null, approved_at: p.state === 'approved' ? '2026-12-20T18:00:00Z' : null,
           comments: extra.comments[p.key] || (p.key === 'drums' && ref.endsWith('manlio') ? [{ id: 1, piece: 'drums', text: 'The crash at bar 34 is late. <b>Really</b> <img src=x onerror=alert(1)>', author: 'Paolo', mine: false, created_at: '2026-12-21T10:00:00Z' }] : []),
           drive: p.state === 'missing' ? null : { state: p.key === 'video' ? 'waiting' : 'synced' } })) };

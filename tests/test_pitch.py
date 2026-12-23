@@ -12,7 +12,6 @@ import pytest
 
 from rambass.manifest import Song
 from rambass.pitch import parse_key, recording_shift
-from rambass.project import ProjectError
 
 
 def song(**more) -> Song:
@@ -78,12 +77,34 @@ def test_nothing_said_is_unknown():
     assert recording_shift(key="Dm", tuning=-2).shift is None
 
 
-def test_the_manifest_keeps_it_and_refuses_a_mismatch():
+def test_the_manifest_keeps_it():
     tutti = song(key="Dm", tuning=-2, recording_key="C#m")
     assert tutti.recording_key == "C#m" and tutti.pitch_shift() == -1
     assert Song.from_dict(tutti.to_dict()).recording_key == "C#m"
     assert "recording_key" not in song(key="Dm").to_dict()
     assert song(key="Dm", tuning=-2, recording_tuning=-1).pitch_shift() == -1
     assert song(key="Dm").pitch_shift() is None
-    with pytest.raises(ProjectError, match="is major and the key of the song"):
-        song(key="Dm", tuning=-2, recording_key="C#")
+
+
+@pytest.mark.parametrize("recording_key", ["C#", "sort of C#"])
+def test_a_key_that_does_not_fit_written_by_hand_still_loads(recording_key):
+    """A pitch fact is for listening; it must not stop the drum pipeline from opening the song.
+    It is said (`rambass check`, the song page) and the tunings stand in."""
+    found = song(key="Dm", tuning=-2, recording_key=recording_key, recording_tuning=-1)
+    found.validate()
+    assert found.pitch_shift() == -1
+    assert not any("key of the recording" in p for p in found.problems())
+    assert [p for p in found.advisories() if "key of the recording" in p]
+
+
+def test_check_says_a_key_that_does_not_fit(project, monkeypatch, capsys):
+    from rambass.cli import main
+    from rambass.manifest import save_song
+
+    folder = project.songs_dir / "a" / "01-x"
+    save_song(Song.from_dict({"slug": "x", "title": "X", "album": "a", "key": "Dm",
+                              "tuning": -2, "recording_tuning": -1, "recording_key": "C#"},
+                             directory=folder), folder)
+    monkeypatch.chdir(project.root)
+    assert main(["check", "--no-audio-check"]) == 1
+    assert "is major and the key of the song (Dm) is minor" in capsys.readouterr().out

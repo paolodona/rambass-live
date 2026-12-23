@@ -418,7 +418,9 @@ How far the recording moves to sound like the gig is one pure function, `rambass
 (`Song.pitch_shift()`). When `key` (the shapes on the neck) and `recording_key` (what the album *sounds*,
 `C#m`; sharps and flats both) are both said, the gig sounds `key` moved by `tuning`, and the shift is the shortest
 way from `recording_key` to that, -6..+5 (a tritone goes down). A major key against a minor one is refused in a
-sentence (`Song.problems()`, so the facts PATCH answers 422) and the tunings stand in. Otherwise it is
+sentence: the facts PATCH answers 422. Written into song.yaml by hand it still loads (`Song.advisories()`,
+not a manifest problem: it is only for listening and must not stop the drum pipeline); `rambass check` says it,
+the song page carries it as `pitch.problem` beside the switch, and the tunings stand in. Otherwise it is
 `tuning - recording_tuning`, both counted from standard. Tutti In Fila: Dm a step down sounds Cm, the album sounds
 C#m, so -1 either way.
 
@@ -430,7 +432,12 @@ pitch of the gig. A song page says `pitch` once for the song and marks each such
 length; `/drums/clip?shift=` cuts with the same filter (`previews.pitch_filter`), before `atempo`, and only for a
 side whose file `recorded` says moves (a whole recording standing in for `ref` does, the drum stem does not), by the
 song's own shift whatever number the browser sent. The shift is part of the clip's name. Measured on the bands of
-Manlio and Tutti In Fila: a shifted clip's onsets land 1.5-2.9 ms from the plain one's, at the same length.
+Manlio and Tutti In Fila (8 s clips at 30/95/150 s of `stems/no_drums.wav` and Manlio's
+`practice/no_drums-aligned.wav`): same length, and the shifted onsets land late, never measurably early, by
+0.5-6 ms (about 2 ms typical) -- the size of the warp's own WSOLA displacement, not a flam. The drum page now plays
+its band clips at the gig pitch by default, and a shifted clip costs about 4x a plain one to cut (0.72-0.77 s
+against 0.16-0.18 s for 8 s, one at a time), so the first play of each section is that much slower on the small
+server; after that it is cached.
 
 The page has **one switch per song**, "Gig pitch" / "Original pitch", at the top of the song and of the drum and
 lyrics editors over it (`web/lib/pitch.js`, kept per song in the browser as the draft `${ref}.pitch`, gig by
@@ -439,6 +446,9 @@ the by-ear tools and the drum clips fetch the other copy and carry on from the s
 gig or original; the server says what moves and how far.
 
 The copies at the gig pitch are made before anybody asks, behind anything somebody waits for: at start-up and
-whenever `song.yaml` or a recorded file changes, for a song with a shift (`Previews.warm`). Only into room the cache
-has, so a guess never pushes out a copy somebody is listening to. Manlio's whole recording takes about 27 s to shift
+whenever `song.yaml` or a recorded file changes, for a song with a shift (`Previews.warm`). They are guesses:
+each is fitted into the room the cache has when its turn comes (the plain copy's size, or the file's length at
+160 kbit/s, then measured once made), and one that does not fit is dropped with every guess behind it rather than
+trimming for itself, so a guess never pushes out a copy somebody is listening to. A guess somebody asks for, even
+while it is being made, becomes an ordinary request. Manlio's whole recording takes about 27 s to shift
 on a desktop, against 8 s for the plain copy.

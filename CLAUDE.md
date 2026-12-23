@@ -338,7 +338,17 @@ gig pitch already. The browser only ever says gig or original — `/drums/clip` 
 shift whatever number arrives — so a new player cannot get the rule wrong by re-deriving it. How
 far is `rambass.pitch.recording_shift`: the keys when both are said (`key` is shapes on the neck,
 `recording_key` what the record sounds), else the tunings; major against minor is refused rather
-than guessed.
+than guessed — by the facts PATCH, at the door. It is deliberately **not** a manifest problem
+(`Song.advisories()`, said by `rambass check` and on the song page): a pitch fact is only for
+listening, and a hand-edited song.yaml with one must not stop the drum pipeline from loading it.
+The tunings stand in.
+
+**Warming the other pitch is a guess, and a guess never makes room.** `Previews` queues the shifted
+copies of a song with a shift as guesses, and `_make` fits each into what the cache has *when its
+turn comes* (measuring when queued does not work: every song's warm job runs before any copy is
+made, so it is one number for the whole site). A guess that does not fit is dropped, with every
+guess behind it, and never `_trim`s — trimming by age would evict the older copies, which are the
+ones people listen to. Somebody asking for it, even mid-encode, makes it an ordinary request.
 
 **The stack's zoom is a view and only a view.** The wheel zooms about the
 pointer (`viewX` out, `sectionAt` back, converted in those two places and

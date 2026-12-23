@@ -122,9 +122,10 @@ export function byEar(first, firstCtx) {
     return R.live(rows).findLast((r) => timeOf(r) <= now) === row;
   }
 
-  async function open(output) {
+  async function open(output, { keepTaps = false } = {}) {
     const turn = loading += 1;
-    ear.pause(); st.output = output || null; st.sound = null; st.taps = [];
+    ear.pause(); st.output = output || null; st.sound = null;
+    if (!keepTaps) st.taps = [];
     if (!output) { regrid(); ear.use(null, g ? alone() : 60); drawTop(); redraw(); return; }
     drawTop();
     try {
@@ -140,10 +141,11 @@ export function byEar(first, firstCtx) {
   }
 
   /** The same recording as another copy (the other pitch): from the same moment, playing on if it
-   *  was. `open` keeps the place; the loop is laid again from it. */
+   *  was. `open` keeps the place; the loop is laid again from it. The taps stay too: the same
+   *  band on the same clock, so somebody tapping the tempo does not start over for a flick. */
   async function again(output) {
     const playing = ear.playing;
-    await open(output);
+    await open(output, { keepTaps: true });
     if (playing && st.output === output && st.sound && !ear.playing) await toggle();
   }
   // One set of tools per song is ever made (ear-room.js), so this is never many. Put away, they

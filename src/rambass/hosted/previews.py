@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from uuid import uuid4
 
-from ..audio import AudioError, ffmpeg_path
+from ..audio import AudioError, duration_seconds, ffmpeg_path
 from ..manifest import MANIFEST_NAME
 from ..songfiles import AUDIO, PROJECT_REF, suffix
 from .db.models import FileVersion
@@ -42,6 +42,8 @@ KEEP_FREE = 1024**3
 #: The kinds of `songfiles.AUDIO`, as ffmpeg calls them. It goes by what is in a file, not by its
 #: name, and would play a list of other files that is called .wav.
 FORMATS = "wav,w64,aiff,flac,mp3,mov,ogg"
+#: What a second of a copy costs on disk: 160 kbit/s, with room for the container.
+COPY_BYTES_PER_S = 21_000
 
 #: Also takes ``shift=`` semitones, when a copy at another pitch is wanted.
 Encoder = Callable[..., None]
@@ -80,9 +82,11 @@ class Previews:
         self.keep_bytes = keep_bytes
         self.room = room
         self._wake = threading.Condition()
-        # name of the copy -> (ref, path, sha, shift)
-        self._queue: OrderedDict[str, tuple[str, str, str, int]] = OrderedDict()
+        # name of the copy -> (ref, path, sha, shift, guess)
+        self._queue: OrderedDict[str, tuple[str, str, str, int, bool]] = OrderedDict()
         self._running: str | None = None
+        #: The running job was a guess and somebody has since asked for it.
+        self._claimed = False
         self._failed: dict[str, float] = {}
         self._thread: threading.Thread | None = None
         self._stopping = False
@@ -98,13 +102,19 @@ class Previews:
             return at is not None and time.monotonic() - at < RETRY_AFTER_S
 
     def request(self, ref: str, path: str, sha: str, *, waiting: bool = True,
-                shift: int = 0) -> None:
-        """An empty `path` asks for the shifted copies of the whole song `ref`."""
+                shift: int = 0, guess: bool = False) -> None:
+        """An empty `path` asks for the shifted copies of the whole song `ref`. A `guess` is a copy
+        nobody has asked for yet: it is made only into room the cache has, and never makes room."""
         name = copy_name(sha, shift) if path else f"warm:{ref}"
         with self._wake:
-            if self._stopping or name == self._running:
+            if self._stopping:
                 return
-            self._queue.setdefault(name, (ref, path, sha, shift))
+            if name == self._running:
+                self._claimed = self._claimed or not guess
+                return
+            queued = self._queue.get(name)
+            if queued is None or (queued[4] and not guess):  # asked for: no longer a guess
+                self._queue[name] = (ref, path, sha, shift, guess)
             if waiting:
                 self._queue.move_to_end(name, last=False)
             if self._thread is None:
@@ -134,25 +144,51 @@ class Previews:
         self.request(ref, "", "", waiting=False)
 
     def _warm_song(self, ref: str) -> None:
-        """Ask for the shifted copy of everything the switch moves. Only into room the cache has:
-        a guess must never push out a copy somebody is listening to."""
+        """Ask for the shifted copy of everything the switch moves, as guesses: `_make` fits each
+        into the room the cache has when its turn comes, because a guess must never push out a
+        copy somebody is listening to. Measuring the room here would not do: every song's
+        `warm:` job runs before any copy is made, so it is the same number for all of them."""
         try:
             shift = song_pitch(self.store.song(*ref.split("/"))).get("shift", 0)
         except (*UNREADABLE, StoreError, OSError):
             return  # a song.yaml that does not load says so on its own page
         if not shift:
             return
-        used = sum(p.stat().st_size for p in self.folder.glob("*.m4a")) if self.folder.is_dir() \
-            else 0
         for path in self.store.files(ref):
             if not recorded(path):
                 continue
             sha = self.store.version(ref, path)
             if sha is None or self.ready(sha, shift):
                 continue
-            if used >= self.keep_bytes:
-                return
-            self.request(ref, path, sha, waiting=False, shift=shift)
+            self.request(ref, path, sha, waiting=False, shift=shift, guess=True)
+
+    def _used(self) -> int:
+        if not self.folder.is_dir():
+            return 0
+        total = 0
+        for path in self.folder.glob("*.m4a"):
+            try:
+                total += path.stat().st_size
+            except OSError:  # trimmed between the listing and the look
+                pass
+        return total
+
+    def _estimate(self, ref: str, path: str, sha: str) -> int:
+        """What the copy will take: the same length at the same rate as the plain copy, if there
+        is one, or as long as the file lasts. Nothing known is 0 -- the copy is measured after."""
+        plain = self.ready(sha)
+        if plain is not None:
+            return plain.stat().st_size
+        try:
+            return int(duration_seconds(self.store.path(ref, path)) * COPY_BYTES_PER_S)
+        except (AudioError, OSError, subprocess.SubprocessError):
+            return 0
+
+    def _drop_guesses(self) -> None:
+        """The cache is full: no guess still waiting will fit either."""
+        with self._wake:
+            for name in [n for n, entry in self._queue.items() if entry[4]]:
+                del self._queue[name]
 
     def wait_idle(self, timeout: float = 10) -> bool:
         with self._wake:
@@ -170,12 +206,13 @@ class Previews:
                 self._wake.wait_for(lambda: self._queue or self._stopping)
                 if self._stopping:
                     return
-                name, (ref, path, sha, shift) = self._queue.popitem(last=False)
+                name, (ref, path, sha, shift, guess) = self._queue.popitem(last=False)
                 self._running = name
+                self._claimed = False
             failed = False
             try:
                 if path:
-                    self._make(ref, path, sha, shift)
+                    self._make(ref, path, sha, shift, guess=guess)
                 else:
                     self._warm_song(ref)
             except (AudioError, StoreError, OSError, subprocess.SubprocessError) as exc:
@@ -192,20 +229,32 @@ class Previews:
                     self._failed.pop(name, None)
                 self._wake.notify_all()
 
-    def _make(self, ref: str, path: str, sha: str, shift: int = 0) -> None:
+    def _make(self, ref: str, path: str, sha: str, shift: int = 0, *, guess: bool = False) -> None:
         if self.ready(sha, shift) or self.store.version(ref, path) != sha:
             return  # made already, or replaced while it waited: the new one is asked for by name
+        with self._wake:
+            guess = guess and not self._claimed
+        if guess and self._used() + max(1, self._estimate(ref, path, sha)) > self.keep_bytes:
+            self._drop_guesses()
+            return
         self.folder.mkdir(parents=True, exist_ok=True)
         if self.room and not self.room.fits(MAX_BYTES, KEEP_FREE):
             raise AudioError("the disk is almost full")
         tmp = self.folder / f".{uuid4().hex}.tmp"
         try:
             self.encode(self.store.path(ref, path), tmp, **({"shift": shift} if shift else {}))
+            with self._wake:
+                guess = guess and not self._claimed
+            if guess and self._used() + tmp.stat().st_size > self.keep_bytes:
+                log.info("no room for a guess at %s %s: the cache is full", ref, path)
+                self._drop_guesses()
+                return  # dropped, not trimmed for: the copies there are being listened to
             if self.store.version(ref, path) == sha:  # not swapped under ffmpeg's feet
                 os.replace(tmp, self.folder / f"{copy_name(sha, shift)}.m4a")
         finally:
             tmp.unlink(missing_ok=True)
-        self._trim()
+        if not guess:
+            self._trim()
 
     def _trim(self) -> None:
         """Oldest first, down to the cap. A preview is always safe to delete: it is remade."""

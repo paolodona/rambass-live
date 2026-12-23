@@ -131,6 +131,11 @@ def patch_facts(request: Request, album: str, folder: str, body: Facts, store: S
         if body.recording_tuning is not None:
             song.recording_tuning = (None if body.recording_tuning == "unknown"
                                      else body.recording_tuning)
+        # Not a manifest problem (a hand-edited one must still load), but not saved from here:
+        # only when the keys are what is being said, so a song with one can still change its bpm.
+        if (body.key is not None or body.recording_key is not None) \
+                and (problem := song.recording_pitch().problem):
+            raise ProjectError(problem)
 
     store.edit_song(f"{album}/{folder}", edit, author=user.name, base_version=body.base_version,
                     note="Song facts")
