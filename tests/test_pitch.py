@@ -106,5 +106,17 @@ def test_check_says_a_key_that_does_not_fit(project, monkeypatch, capsys):
                               "tuning": -2, "recording_tuning": -1, "recording_key": "C#"},
                              directory=folder), folder)
     monkeypatch.chdir(project.root)
-    assert main(["check", "--no-audio-check"]) == 1
-    assert "is major and the key of the song (Dm) is minor" in capsys.readouterr().out
+    # Said, as a warning: never a reason not to load, so not a failed check either.
+    assert main(["check", "--no-audio-check"]) == 0
+    out = capsys.readouterr().out
+    assert "is major and the key of the song (Dm) is minor" in out and "warning" in out
+
+
+def test_a_key_of_the_song_that_is_not_a_key_says_the_recording_key_does_nothing():
+    """Somebody filled in what the record sounds; if the song's own key cannot be read, that does
+    nothing, and they are told rather than left to wonder."""
+    found = recording_shift(key="Dm (capo 2)", tuning=-2, recording_key="C#m",
+                            recording_tuning=-1)
+    assert found.shift == -1
+    assert "Dm (capo 2)" in found.problem and "C#m" in found.problem
+    assert recording_shift(key="", tuning=-2, recording_key="C#m").problem == ""

@@ -178,7 +178,7 @@ not in `setlists/gig.yaml` come last in `order` with `position: null`.
 `SongRow`: `{ref, title, album, origin, position, minutes, approved, total, pieces:[{key,state,check_again,claimed_by}], problem}`.
 `problem` is null, or a sentence for a song the site cannot read; its `pieces` are empty then.
 `SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,tuning,recording_key,recording_tuning,bars,count_in_bars,time_signature,notes},
-pitch:{shift}|{pitch_unknown}|{}, sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
+pitch:({shift}|{pitch_unknown}|{}) + {problem?}, sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
 `drive.state` is `synced|waiting|failed|off`.
 `SongPage` also has `recording`, where the original recording goes, in the shape of `upload` (null for an a cappella song and one
 left out of the set), so it can be sent whatever state the cards are in (`web/lib/recording.js`); and `no_words`, `title_only`.
@@ -428,7 +428,8 @@ What moves is decided in one place, `hosted/pitch.py:recorded`: the recording an
 (`source/*`, `practice/*`, `qa/in-context.wav`, `stems/*` but `stems/drums.*` and `stems/parts/*`). The drums never
 move: not the stem, not its parts, not `qa/candidate.wav`, not the kit's samples. The backing track is made at the
 pitch of the gig. A song page says `pitch` once for the song and marks each such output with `shift`, or
-`pitch_unknown: true`. `GET .../preview?path=&shift=` makes that copy with ffmpeg's `rubberband`, at the same
+`pitch_unknown: true`. `GET .../preview?path=&shift=` (the server takes the song's own shift, and none for a
+file that does not move, whatever number arrives -- `pitch.clip_shift`, as for a drum clip) makes that copy with ffmpeg's `rubberband`, at the same
 length; `/drums/clip?shift=` cuts with the same filter (`previews.pitch_filter`), before `atempo`, and only for a
 side whose file `recorded` says moves (a whole recording standing in for `ref` does, the drum stem does not), by the
 song's own shift whatever number the browser sent. The shift is part of the clip's name. Measured on the bands of
@@ -449,6 +450,9 @@ The copies at the gig pitch are made before anybody asks, behind anything somebo
 whenever `song.yaml` or a recorded file changes, for a song with a shift (`Previews.warm`). They are guesses:
 each is fitted into the room the cache has when its turn comes (the plain copy's size, or the file's length at
 160 kbit/s, then measured once made), and one that does not fit is dropped with every guess behind it rather than
-trimming for itself, so a guess never pushes out a copy somebody is listening to. A guess somebody asks for, even
-while it is being made, becomes an ordinary request. Manlio's whole recording takes about 27 s to shift
+trimming for itself, so a guess never pushes out a copy somebody is listening to. Nor later: the cache is trimmed
+least recently heard first (sending a copy touches it, `Previews.heard`) and a guess is stored as the oldest copy
+there is, so the next real request trims guesses before anything somebody played. A guess somebody asks for, even
+while it is being made or measured, becomes an ordinary request. A guess that fails (a full disk, ffmpeg) is not
+remembered as a failure: somebody pressing play a moment later is tried for, not told the file may be damaged. Manlio's whole recording takes about 27 s to shift
 on a desktop, against 8 s for the plain copy.

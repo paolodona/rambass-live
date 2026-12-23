@@ -3,10 +3,15 @@ counted from standard, and only their difference is applied."""
 
 from __future__ import annotations
 
+import os
+import time
+from pathlib import Path
+
 import pytest
 from hosted_helpers import MANLIO, add_song, login
 
-from rambass.hosted.previews import pitch_filter
+from rambass.audio import AudioError
+from rambass.hosted.previews import Previews, pitch_filter
 from rambass.manifest import Song
 
 SONG = f"/api/v1/songs/{MANLIO}"
@@ -64,17 +69,40 @@ def test_nothing_is_shifted_until_somebody_says_what_the_recording_is(made):
 
 def test_a_shifted_copy_is_made_even_of_an_mp3_and_kept_apart(made):
     client, shifts = made
+    tune(client, tuning=-2, recording_tuning=-1)
+    previews = client.app.state.previews
+    assert previews.wait_idle()
+    for found in previews.folder.glob("*.shift*.m4a"):  # warmed: made again on request
+        found.unlink()
+    shifts.clear()
     where = f"{SONG}/preview?path=source/manlio.mp3"
     assert client.get(where).content == b"source/manlio.mp3"      # as it is
     assert client.get(f"{where}&shift=-1").status_code == 202
-    assert client.app.state.previews.wait_idle()
+    assert previews.wait_idle()
     assert client.get(f"{where}&shift=-1").content == b"copy -1"
-    assert client.get(f"{where}&shift=1").status_code == 202
-    assert client.app.state.previews.wait_idle()
-    assert client.get(f"{where}&shift=1").content == b"copy 1"
-    assert client.get(f"{where}&shift=-1").content == b"copy -1"
-    assert shifts.count(-1) == 1
+    assert client.get(where).content == b"source/manlio.mp3"
+    assert shifts == [-1]
     assert client.get(f"{where}&shift=13").status_code == 422
+
+
+def test_the_server_says_how_far_a_preview_moves_not_the_browser(made):
+    """The browser only says gig or original; what moves, and how far, is `pitch.clip_shift`,
+    for a preview as for a drum clip."""
+    client, shifts = made
+    where = f"{SONG}/preview?path="
+    # Nothing said about the recording: asking for a shift plays it as it is.
+    assert client.get(f"{where}source/manlio.mp3&shift=-1").content == b"source/manlio.mp3"
+    tune(client, tuning=-2, recording_tuning=-1)
+    previews = client.app.state.previews
+    assert previews.wait_idle()
+    shifts.clear()
+    # An old page asking for another number gets the pitch of the gig.
+    assert client.get(f"{where}source/manlio.mp3&shift=3").content == b"copy -1"
+    # The drum stem is never moved, whatever is asked.
+    assert client.get(f"{where}stems/drums.wav&shift=-1").status_code == 202
+    assert previews.wait_idle()
+    assert client.get(f"{where}stems/drums.wav&shift=-1").content == b"copy 0"
+    assert shifts == [0]
 
 
 def test_the_pitch_moves_and_the_length_does_not():
@@ -244,6 +272,105 @@ def test_a_guess_somebody_then_asks_for_is_made_like_any_request(make_client, da
     previews.request("guess/01-song", "source/song.wav", sha, waiting=False, shift=-1, guess=True)
     assert previews.wait_idle()
     assert asked and previews.ready(sha, -1) and not old.exists()
+
+
+class StubStore:
+    """Just enough of a store for the queue: every file is at the version named after it."""
+
+    def version(self, _ref, path):
+        return sha_of(path)
+
+    def path(self, _ref, path):
+        return Path("nowhere") / path
+
+
+def sha_of(path: str) -> str:
+    return "sha-" + path.replace("/", "-")
+
+
+def copies_of(size: int):
+    def encode(_src, dst, shift=0):
+        dst.write_bytes(b"x" * size)
+    return encode
+
+
+def test_a_guess_is_the_first_copy_trimmed_when_somebody_asks(tmp_path):
+    """The guesses are the newest files, so trimming by age would keep them and evict the copy
+    somebody listened to -- one request after warming, not during it. A guess is stored as the
+    oldest copy there is, so it goes first."""
+    previews = Previews(tmp_path, StubStore(), encode=copies_of(100), keep_bytes=300)
+    previews.request("a/b", "source/heard.wav", sha_of("source/heard.wav"))
+    assert previews.wait_idle()
+    for path in ("stems/bass.wav", "stems/vocals.wav"):
+        previews.request("a/b", path, sha_of(path), waiting=False, shift=-1, guess=True)
+    assert previews.wait_idle()
+    assert len(list(tmp_path.glob("*.m4a"))) == 3
+    previews.request("a/b", "render/base.wav", sha_of("render/base.wav"))
+    assert previews.wait_idle()
+    assert previews.ready(sha_of("source/heard.wav")) and previews.ready(sha_of("render/base.wav"))
+    assert len(list(tmp_path.glob("*.shift-1.m4a"))) == 1
+    previews.stop()
+
+
+def test_a_copy_that_is_played_is_kept_longer(made):
+    """Trimming is least recently heard first: sending a copy makes it the newest. That is also
+    how a guess that somebody then plays stops being the first to go."""
+    client, _ = made
+    tune(client, tuning=-2, recording_tuning=-1)
+    previews = client.app.state.previews
+    assert previews.wait_idle()
+    sha = client.app.state.store.version(MANLIO, "source/manlio.mp3")
+    copy = previews.ready(sha, -1)
+    os.utime(copy, (1_000_000, 1_000_000))
+    assert client.get(f"{SONG}/preview?path=source/manlio.mp3&shift=-1").status_code == 200
+    assert copy.stat().st_mtime > time.time() - 600
+
+
+def test_somebody_asking_while_a_guess_measures_itself_is_not_lost(tmp_path, monkeypatch):
+    """The room is measured outside the lock (ffprobe can take a while); a person asking then
+    must still get the copy, not a guess that quietly gave up."""
+    (tmp_path / "old.m4a").write_bytes(b"y" * 250)
+    previews = Previews(tmp_path, StubStore(), encode=copies_of(100), keep_bytes=300)
+    sha = sha_of("source/song.wav")
+
+    def estimate(*_):
+        previews.request("a/b", "source/song.wav", sha, shift=-1)  # presses play meanwhile
+        return 100
+
+    monkeypatch.setattr(previews, "_estimate", estimate)
+    previews.request("a/b", "source/song.wav", sha, waiting=False, shift=-1, guess=True)
+    assert previews.wait_idle()
+    assert previews.ready(sha, -1)
+    previews.stop()
+
+
+class FullDisk:
+    def fits(self, _size, _keep_free):
+        return False
+
+
+def test_a_guess_that_cannot_be_made_is_not_called_damaged(tmp_path):
+    """A guess on a nearly full disk, or one ffmpeg fails on, is dropped: somebody pressing play a
+    moment later must be tried for, not told for a minute that the file may be damaged."""
+    previews = Previews(tmp_path, StubStore(), encode=copies_of(100), room=FullDisk())
+    sha = sha_of("source/song.wav")
+    previews.request("a/b", "source/song.wav", sha, waiting=False, shift=-1, guess=True)
+    assert previews.wait_idle()
+    assert not previews.ready(sha, -1) and not previews.failed(sha, -1)
+
+    def broken(*_args, **_kwargs):
+        raise AudioError("ffmpeg could not make the preview")
+
+    previews.room = None
+    previews.encode = broken
+    previews.request("a/b", "source/song.wav", sha, waiting=False, shift=-1, guess=True)
+    assert previews.wait_idle()
+    assert not previews.failed(sha, -1)
+    # Somebody asking is told.
+    previews.request("a/b", "source/song.wav", sha, shift=-1)
+    assert previews.wait_idle()
+    assert previews.failed(sha, -1)
+    previews.stop()
 
 
 def test_at_start_up_every_song_with_a_shift_is_warmed(warmed):

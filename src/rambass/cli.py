@@ -174,7 +174,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 def cmd_check(args: argparse.Namespace) -> int:
     project = _project()
-    problems = 0
+    problems = warnings = 0
     for song_dir in project.song_dirs(args.album):
         try:
             song = load_song(song_dir)
@@ -184,17 +184,24 @@ def cmd_check(args: argparse.Namespace) -> int:
             continue
         if song.excluded:
             continue
-        found = song.problems() + song.advisories()
+        found = song.problems()
         if (not args.no_audio_check
                 and song.drums_origin not in ("programmed", "a-cappella")
                 and song.source_path() is None):
             hint = f" — download it from {song.source_url}" if song.source_url else ""
             found.append(f"no audio in source/{hint}")
-        if found:
+        # Advisories are said but never fail the check: they are never a reason not to load.
+        advised = song.advisories()
+        if found or advised:
             _say(f"{song.album}/{song.slug}")
             for problem in found:
                 _say(f"  - {problem}")
+            for advice in advised:
+                _say(f"  ! warning: {advice}")
             problems += len(found)
+            warnings += len(advised)
+    if warnings:
+        _say(f"\n{warnings} warning(s)")
     if problems:
         _say(f"\n{problems} problem(s) found")
         return 1

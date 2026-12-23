@@ -335,11 +335,11 @@ one place on the server** (`hosted/pitch.py:recorded`): the recording and what w
 The drum stem, its parts, `qa/candidate.wav` and the kit's samples have no pitch to match and a
 pitch shifter smears exactly the transients they exist to judge; the backing track is made at the
 gig pitch already. The browser only ever says gig or original — `/drums/clip` takes the song's own
-shift whatever number arrives — so a new player cannot get the rule wrong by re-deriving it. How
+shift whatever number arrives, and so does `/preview` — so a new player cannot get the rule wrong by re-deriving it. How
 far is `rambass.pitch.recording_shift`: the keys when both are said (`key` is shapes on the neck,
 `recording_key` what the record sounds), else the tunings; major against minor is refused rather
 than guessed — by the facts PATCH, at the door. It is deliberately **not** a manifest problem
-(`Song.advisories()`, said by `rambass check` and on the song page): a pitch fact is only for
+(`Song.advisories()`, said by `rambass check` as a warning that does not fail it, and on the song page): a pitch fact is only for
 listening, and a hand-edited song.yaml with one must not stop the drum pipeline from loading it.
 The tunings stand in.
 
@@ -347,8 +347,13 @@ The tunings stand in.
 copies of a song with a shift as guesses, and `_make` fits each into what the cache has *when its
 turn comes* (measuring when queued does not work: every song's warm job runs before any copy is
 made, so it is one number for the whole site). A guess that does not fit is dropped, with every
-guess behind it, and never `_trim`s — trimming by age would evict the older copies, which are the
-ones people listen to. Somebody asking for it, even mid-encode, makes it an ordinary request.
+guess behind it, and never `_trim`s. Nor may the *next* request trim for it: the guesses are the
+newest files, so trimming by age evicted the copy somebody listened to one request later. So the
+cache is least recently **heard** first (`Previews.heard` touches a copy as it is sent) and a guess
+is stored with an mtime older than anything (`GUESS_MTIME`), so it is trimmed first until somebody
+plays it. Somebody asking for it, even mid-encode or mid-measure, makes it an ordinary request, and
+a guess that fails is not remembered as `failed` — that would tell a person pressing play a minute
+later that their file "may be damaged".
 
 **The stack's zoom is a view and only a view.** The wheel zooms about the
 pointer (`viewX` out, `sectionAt` back, converted in those two places and

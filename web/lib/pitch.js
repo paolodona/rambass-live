@@ -39,7 +39,7 @@ export function shiftFor(ref, output) { return pitchOf(ref) === GIG ? Number(out
 
 /** What the switch says, or '' when there is nothing to switch. `pitch` is the song page's. */
 export function pitchSay(pitch = {}) {
-  if (pitch.pitch_unknown) return 'Nobody has said in Song facts what the album recording is tuned to, so it plays at its own pitch.';
+  if (pitch.pitch_unknown) return 'Nobody has said in Song facts what key or tuning the album recording is in, so it plays at its own pitch.';
   const shift = Number(pitch.shift) || 0;
   if (!shift) return '';
   const steps = Math.abs(shift) / 2;
@@ -49,7 +49,7 @@ export function pitchSay(pitch = {}) {
 
 /** What has been done to what is playing now, for the line under a player, or ''. */
 export function pitchLine(ref, output = {}) {
-  if (output.pitch_unknown) return 'Original pitch: nobody has said in Song facts what this recording is tuned to.';
+  if (output.pitch_unknown) return 'Original pitch: nobody has said in Song facts what key or tuning this recording is in.';
   if (!output.shift) return '';
   if (pitchOf(ref) === ORIGINAL) return 'Original pitch, not the one of the gig.';
   const steps = Math.abs(output.shift) / 2;

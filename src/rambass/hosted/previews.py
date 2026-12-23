@@ -44,6 +44,8 @@ KEEP_FREE = 1024**3
 FORMATS = "wav,w64,aiff,flac,mp3,mov,ogg"
 #: What a second of a copy costs on disk: 160 kbit/s, with room for the container.
 COPY_BYTES_PER_S = 21_000
+#: When a guess is said to have been made: before anything else, so it is trimmed first.
+GUESS_MTIME = 86_400.0
 
 #: Also takes ``shift=`` semitones, when a copy at another pitch is wanted.
 Encoder = Callable[..., None]
@@ -94,6 +96,14 @@ class Previews:
     def ready(self, sha: str, shift: int = 0) -> Path | None:
         path = self.folder / f"{copy_name(sha, shift)}.m4a"
         return path if path.is_file() else None
+
+    def heard(self, path: Path) -> None:
+        """A copy is being sent: it is now the last one `_trim` takes. Trimming is least recently
+        heard first, so a guess somebody plays is kept like any copy they asked for."""
+        try:
+            os.utime(path)
+        except OSError:  # trimmed this moment, or locked (Windows): it is still sent
+            pass
 
     def failed(self, sha: str, shift: int = 0) -> bool:
         """It could not be made, moments ago. After a minute asking again tries again."""
@@ -176,19 +186,32 @@ class Previews:
     def _estimate(self, ref: str, path: str, sha: str) -> int:
         """What the copy will take: the same length at the same rate as the plain copy, if there
         is one, or as long as the file lasts. Nothing known is 0 -- the copy is measured after."""
-        plain = self.ready(sha)
-        if plain is not None:
-            return plain.stat().st_size
         try:
+            plain = self.ready(sha)
+            if plain is not None:
+                return plain.stat().st_size
             return int(duration_seconds(self.store.path(ref, path)) * COPY_BYTES_PER_S)
-        except (AudioError, OSError, subprocess.SubprocessError):
+        except (AudioError, OSError, subprocess.SubprocessError):  # incl. trimmed since ready()
             return 0
 
-    def _drop_guesses(self) -> None:
-        """The cache is full: no guess still waiting will fit either."""
+    def _still_a_guess(self) -> bool:
+        """Has nobody asked for the running copy yet?"""
         with self._wake:
+            return not self._claimed
+
+    def _give_up(self, why: str) -> bool:
+        """The running guess will not be made, nor any guess still waiting: the cache or the disk
+        is full. Unless somebody has asked for it meanwhile -- then False, and it is made like any
+        request. Decided under the lock, and the job stops being the running one there, so a
+        request a moment later is queued instead of being folded into a job that has ended."""
+        with self._wake:
+            if self._claimed:
+                return False
+            self._running = None
             for name in [n for n, entry in self._queue.items() if entry[4]]:
                 del self._queue[name]
+        log.info("guesses dropped: %s", why)
+        return True
 
     def wait_idle(self, timeout: float = 10) -> bool:
         with self._wake:
@@ -222,42 +245,49 @@ class Previews:
                 log.exception("no preview of %s %s", ref, path)
                 failed = True
             with self._wake:
-                self._running = None
-                if failed:
-                    self._failed[name] = time.monotonic()
-                else:
-                    self._failed.pop(name, None)
+                if self._running == name:
+                    self._running = None
+                    # A guess that failed is not remembered: somebody pressing play is tried for,
+                    # not told for a minute that the file may be damaged.
+                    if failed and (self._claimed or not guess):
+                        self._failed[name] = time.monotonic()
+                    elif not failed:
+                        self._failed.pop(name, None)
                 self._wake.notify_all()
 
     def _make(self, ref: str, path: str, sha: str, shift: int = 0, *, guess: bool = False) -> None:
         if self.ready(sha, shift) or self.store.version(ref, path) != sha:
             return  # made already, or replaced while it waited: the new one is asked for by name
-        with self._wake:
-            guess = guess and not self._claimed
-        if guess and self._used() + max(1, self._estimate(ref, path, sha)) > self.keep_bytes:
-            self._drop_guesses()
+        if (guess and self._still_a_guess()
+                and self._used() + max(1, self._estimate(ref, path, sha)) > self.keep_bytes
+                and self._give_up("the cache is full")):
             return
         self.folder.mkdir(parents=True, exist_ok=True)
         if self.room and not self.room.fits(MAX_BYTES, KEEP_FREE):
+            if guess and self._give_up("the disk is almost full"):
+                return
             raise AudioError("the disk is almost full")
         tmp = self.folder / f".{uuid4().hex}.tmp"
+        target = self.folder / f"{copy_name(sha, shift)}.m4a"
         try:
             self.encode(self.store.path(ref, path), tmp, **({"shift": shift} if shift else {}))
-            with self._wake:
-                guess = guess and not self._claimed
-            if guess and self._used() + tmp.stat().st_size > self.keep_bytes:
-                log.info("no room for a guess at %s %s: the cache is full", ref, path)
-                self._drop_guesses()
+            guess = guess and self._still_a_guess()
+            if (guess and self._used() + tmp.stat().st_size > self.keep_bytes
+                    and self._give_up("the cache is full")):
                 return  # dropped, not trimmed for: the copies there are being listened to
+            guess = guess and self._still_a_guess()
             if self.store.version(ref, path) == sha:  # not swapped under ffmpeg's feet
-                os.replace(tmp, self.folder / f"{copy_name(sha, shift)}.m4a")
+                if guess:  # the oldest copy there is, so the first one trimmed
+                    os.utime(tmp, (GUESS_MTIME, GUESS_MTIME))
+                os.replace(tmp, target)
         finally:
             tmp.unlink(missing_ok=True)
         if not guess:
             self._trim()
 
     def _trim(self) -> None:
-        """Oldest first, down to the cap. A preview is always safe to delete: it is remade."""
+        """Least recently heard first (`heard`), guesses before anything, down to the cap. A
+        preview is always safe to delete: it is remade."""
         found = sorted(((p.stat().st_mtime, p.stat().st_size, p)
                         for p in self.folder.glob("*.m4a")), reverse=True)
         total = 0

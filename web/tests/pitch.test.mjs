@@ -48,6 +48,7 @@ test('the switch says what it does, or nothing when there is nothing to switch',
   assert.equal(pitchSay({ shift: -1 }), 'The recording is half a step higher than the gig.');
   assert.equal(pitchSay({ shift: 2 }), 'The recording is 1 step lower than the gig.');
   assert.match(pitchSay({ pitch_unknown: true }), /Nobody has said in Song facts/);
+  assert.match(pitchSay({ pitch_unknown: true }), /key or tuning/);   // either answers it
   assert.equal(pitchSay({}), '');
   assert.equal(pitchSwitch({ ref: 's/none', pitch: {} }), null);
   const unknown = pitchSwitch({ ref: 's/unknown', pitch: { pitch_unknown: true } });

@@ -62,7 +62,12 @@ def recording_shift(*, key: str = "", tuning: int = 0, recording_key: str = "",
                           "Write it like C#m or Eb.")
     played = parse_key(key)
     if played is None:
-        return fallback
+        if not (key or "").strip():
+            return fallback  # half said: nothing is wrong yet, the key of the song is to come
+        return PitchShift(by_tunings, fallback.why,
+                          f"The key of the song ({key.strip()}) is not a key, so the key of the "
+                          f"recording ({recording_key.strip()}) does nothing. Write it like Dm "
+                          "or F#.")
     if heard[1] != played[1]:
         modes = ("minor" if heard[1] else "major", "minor" if played[1] else "major")
         return PitchShift(by_tunings, fallback.why,

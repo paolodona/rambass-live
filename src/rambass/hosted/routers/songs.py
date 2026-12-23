@@ -20,8 +20,9 @@ from ..drum_edits import after_restore
 from ..drum_jobs import RESTORED, build
 from ..errors import ApiError
 from ..page import song_page
+from ..pitch import clip_shift
 from ..previews import DIRECT, copy_name
-from ..store import Store, StoreError
+from ..store import UNREADABLE, Store, StoreError
 
 log = logging.getLogger(__name__)
 
@@ -78,9 +79,16 @@ def get_file(request: Request, album: str, folder: str, path: str, store: StoreD
 def get_preview(request: Request, album: str, folder: str, path: str, store: StoreDep,
                 _user: CurrentUser, v: str | None = None,
                 shift: Annotated[int, Query(ge=-12, le=12)] = 0) -> Response:
+    """`shift` not 0 asks for the pitch of the gig; how far, and whether this file moves at all,
+    is the server's (`pitch.clip_shift`), as for a drum clip."""
     ref = f"{album}/{folder}"
     if suffix(path) not in AUDIO:
         raise ApiError(422, "not_audio", "There is nothing to listen to in this file.")
+    if shift:
+        try:
+            shift = clip_shift(store.song(album, folder), path, shift)
+        except (*UNREADABLE, StoreError, OSError):
+            shift = 0  # a song.yaml that does not load: nobody can say how far
     if suffix(path) in DIRECT and not shift:
         return send_file(request, store, ref, path, None)
     sha = store.version(ref, path)
@@ -99,6 +107,7 @@ def get_preview(request: Request, album: str, folder: str, path: str, store: Sto
         handle = ready.open("rb")
     except FileNotFoundError:  # trimmed this very moment
         raise ApiError(503, "try_again", "Try that again.") from None
+    previews.heard(ready)
     return media.send(handle, ready.stat().st_size, name=f"{path.rpartition('.')[0]}.m4a",
                       etag=f"{copy_name(sha, shift)}-m4a",
                       cache=media.IMMUTABLE if v == sha else media.REVALIDATE,
