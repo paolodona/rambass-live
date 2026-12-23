@@ -8,7 +8,7 @@ from pathlib import Path
 from rambass.drummap import CANONICAL
 
 spec = importlib.util.spec_from_file_location(
-    "build_kit", Path(__file__).resolve().parent.parent / "scripts" / "build_kit.py")
+    "build_kit", Path(__file__).resolve().parent.parent / "docker" / "build_kit.py")
 kit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kit)
 

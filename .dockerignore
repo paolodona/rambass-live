@@ -7,7 +7,7 @@
 !web/
 !config/
 !reaper/scripts/
-!scripts/build_kit.py
+!docker/build_kit.py
 web/kit/
 **/__pycache__
 **/*.pyc

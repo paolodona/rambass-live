@@ -148,7 +148,7 @@ export const chokes = (name) => ({
 export class Kit {
   constructor(ctx, out) { this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
 
-  /** Fetch the recorded kit (`scripts/build_kit.py`) and say who made it. A drum that is not in
+  /** Fetch the recorded kit (`docker/build_kit.py`) and say who made it. A drum that is not in
    *  it, or all of them when it cannot be had, stays one of the sums above. */
   async load(base = new URL('../kit/', import.meta.url).href) {
     try {

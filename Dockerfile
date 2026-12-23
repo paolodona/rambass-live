@@ -4,7 +4,7 @@
 # the repository. Its own stage, so a code change does not fetch 130 MB again.
 FROM python:3.12-slim AS kit
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
-COPY scripts/build_kit.py /tmp/build_kit.py
+COPY docker/build_kit.py /tmp/build_kit.py
 RUN python /tmp/build_kit.py --out /kit
 
 FROM python:3.12-slim

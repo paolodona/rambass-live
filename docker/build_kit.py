@@ -1,7 +1,7 @@
 """Make the drum grid's samples from MuldjordKit: a few loudness layers of each drum, mono FLAC.
 
 The samples are not in this repository. The Docker build runs this (see the Dockerfile); on a PC,
-``python scripts/build_kit.py`` puts them in ``web/kit/`` (git-ignored). Without them the grid
+``python docker/build_kit.py`` puts them in ``web/kit/`` (git-ignored). Without them the grid
 plays its own synthetic kit.
 
 MuldjordKit by Lars Muldjord, stereo version by the FreePats project, licensed CC BY 4.0
