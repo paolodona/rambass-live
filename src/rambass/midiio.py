@@ -7,6 +7,7 @@ order to place the hits on the grid you quantised them to.
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -125,6 +126,40 @@ def write_drum_midi(
     path.parent.mkdir(parents=True, exist_ok=True)
     midi.save(str(path))
     return path
+
+
+def split_by_drum(path: str | Path, drum_map: DrumMap = GENERAL_MIDI) -> bytes:
+    """The same file with one named track for each drum, so each can be given its own sound.
+
+    A MIDI drum part tells drums apart by note number alone; this changes no note, time or
+    velocity, only which track holds it. Track 0 keeps the tempo and everything else."""
+    midi = mido.MidiFile(str(path))
+    out = mido.MidiFile(type=1, ticks_per_beat=midi.ticks_per_beat)
+    meta: list[tuple[int, mido.Message]] = []
+    drums: dict[int, list[tuple[int, mido.Message]]] = {}
+    for track in midi.tracks:
+        tick = 0
+        for message in track:
+            tick += message.time
+            if message.type in ("note_on", "note_off"):
+                drums.setdefault(message.note, []).append((tick, message))
+            elif message.type not in ("track_name", "end_of_track"):
+                meta.append((tick, message))
+    names = {note: name for name, note in reversed(list(drum_map.notes.items()))}
+    parts = [("Tempo", meta)] + [
+        (names.get(note, f"note {note}").replace("_", " ").capitalize(), drums[note])
+        for note in sorted(drums)]
+    for name, events in parts:
+        track = mido.MidiTrack()
+        track.name = name
+        cursor = 0
+        for tick, message in sorted(events, key=lambda event: event[0]):
+            track.append(message.copy(time=tick - cursor))
+            cursor = tick
+        out.tracks.append(track)
+    buffer = io.BytesIO()
+    out.save(file=buffer)
+    return buffer.getvalue()
 
 
 def read_drum_midi(

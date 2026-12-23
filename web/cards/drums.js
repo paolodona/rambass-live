@@ -3,6 +3,7 @@ import { h, fill } from '../lib/dom.js';
 import { button } from '../lib/ui.js';
 import { showOutputs } from '../lib/outputs.js';
 import { jobWidget } from '../lib/jobs.js';
+import { API, songPath } from '../api.js';
 import { draftKey, openDrums } from '../editors/drums.js';
 
 const WORDS = { missing: 'Start the drum part', in_progress: 'Check the drum part', check_again: 'Check the drum part' };
@@ -37,7 +38,8 @@ export function render(el, piece, song, ctx) {
   const said = h('p', { class: 'quiet' });
   const grid = button(WORDS[piece.state] ? 'Open the drum grid' : 'Listen and correct on the grid', { 'data-focus': 'drums-open', onclick: () => openDrums(song, ctx) });
   fill(el, ctx.drafts?.get(draftKey(song.ref)) && h('p', { class: 'notice' }, 'You have changes to the drums that are not saved yet. They are on the grid.'),
-    h('div', { class: 'dr-door' }, grid, said), studio(piece, song, ctx), outputs);
+    h('div', { class: 'dr-door' }, grid, said), studio(piece, song, ctx),
+    piece.studio && h('p', {}, h('a', { class: 'btn small', href: `${API}${songPath(song.ref)}/drums/by-drum.mid`, download: '' }, 'Download MIDI with one track per drum')), outputs);
   showOutputs(outputs, piece, song);
   // How far the listening is. The card is complete without it.
   Promise.resolve(ctx.api(`/songs/${song.ref}/drums`)).then((page) => {

@@ -39,3 +39,9 @@ test('the picture of the recording stands on a middle line, above and below', ()
   assert.ok(up < 5 && Math.abs(up + only - 50) < 1e-9);
   assert.equal(waveBar(0, 0, 0.5, 100)[1], 1);
 });
+
+test('a card with a drum part offers it with one track for each drum', () => {
+  const links = (studio) => card(studio).querySelectorAll('a').map((a) => a.attrs.href);
+  assert.deepEqual(links('old'), ['/api/v1/songs/tutti-in-fila/09-manlio/drums/by-drum.mid']);
+  assert.deepEqual(links(''), []);
+});

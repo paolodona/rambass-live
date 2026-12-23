@@ -576,3 +576,14 @@ def test_a_slower_cut_is_longer_at_the_same_pitch(tmp_path):
     middle = samples[rate:rate * 3]
     loudest = np.argmax(np.abs(np.fft.rfft(middle))) * rate / len(middle)
     assert abs(loudest - 440) < 3
+
+
+def test_the_part_can_be_had_with_one_track_for_each_drum(client, song):
+    assert client.get(f"{URL}/by-drum.mid").status_code == 404
+    client.app.state.jobs.enqueue(MANLIO, "drums_rebuild", {}, "Ada")
+    assert client.app.state.jobs.wait_idle()
+    answer = client.get(f"{URL}/by-drum.mid")
+    assert answer.status_code == 200 and answer.content.startswith(b"MThd")
+    assert "attachment" in answer.headers["content-disposition"]
+    assert "by-drum.mid" in answer.headers["content-disposition"]
+    client.app.state.jobs.stop()

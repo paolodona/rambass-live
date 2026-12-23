@@ -25,8 +25,9 @@ from pydantic import BaseModel, Field
 
 from ...align import AlignMap, Anchor, load_align
 from ...audio import AudioError, ffmpeg_path
-from ...drummap import CANONICAL
+from ...drummap import CANONICAL, load_drum_map
 from ...manifest import MANIFEST_NAME, Section, Song
+from ...midiio import split_by_drum
 from ...pieces import applicable
 from ...project import ProjectError
 from ...review import (
@@ -518,6 +519,23 @@ def cut_flac(source: Path, target: Path, start: float, duration: float,
         capture_output=True, check=False, timeout=120)
     if done.returncode != 0:
         raise AudioError("ffmpeg could not cut the section")
+
+
+@router.get("/by-drum.mid")
+def get_by_drum(store: StoreDep, song: Song = OwnPart) -> Response:
+    """The drum part with one track for each drum, to mix the final version from."""
+    part = song.best_drum_midi()
+    if not part.is_file():
+        raise ApiError(404, "not_found", "There is no drum part to download yet.")
+    try:
+        data = split_by_drum(part, load_drum_map(song.drum_map, store.project))
+    except Exception as exc:  # noqa: BLE001 -- mido raises whatever it trips over
+        raise ApiError(422, "bad_part", "The drum part is not a MIDI file the site can read."
+                       ) from exc
+    name = f"{song.slug}-drums-by-drum.mid"
+    return Response(data, media_type="audio/midi", headers={
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "X-Content-Type-Options": "nosniff"})
 
 
 @router.api_route("/clip", methods=["GET", "HEAD"])
