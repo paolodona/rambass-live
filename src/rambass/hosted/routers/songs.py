@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -20,7 +20,7 @@ from ..drum_edits import after_restore
 from ..drum_jobs import RESTORED, build
 from ..errors import ApiError
 from ..page import song_page
-from ..previews import DIRECT
+from ..previews import DIRECT, copy_name
 from ..store import Store, StoreError
 
 log = logging.getLogger(__name__)
@@ -76,22 +76,23 @@ def get_file(request: Request, album: str, folder: str, path: str, store: StoreD
 
 @router.api_route("/preview", methods=["GET", "HEAD"])
 def get_preview(request: Request, album: str, folder: str, path: str, store: StoreDep,
-                _user: CurrentUser, v: str | None = None) -> Response:
+                _user: CurrentUser, v: str | None = None,
+                shift: Annotated[int, Query(ge=-12, le=12)] = 0) -> Response:
     ref = f"{album}/{folder}"
     if suffix(path) not in AUDIO:
         raise ApiError(422, "not_audio", "There is nothing to listen to in this file.")
-    if suffix(path) in DIRECT:
+    if suffix(path) in DIRECT and not shift:
         return send_file(request, store, ref, path, None)
     sha = store.version(ref, path)
     if sha is None:
         raise ApiError(404, "not_found", "This file is not there.")
     previews = request.app.state.previews
-    ready = previews.ready(sha)
+    ready = previews.ready(sha, shift)
     if ready is None:
-        if previews.failed(sha):
+        if previews.failed(sha, shift):
             raise ApiError(422, "preview_failed",
                            "This file could not be prepared for listening. It may be damaged.")
-        previews.request(ref, path, sha)
+        previews.request(ref, path, sha, shift=shift)
         return JSONResponse({"status": "preparing"}, status_code=202,
                             headers={"Retry-After": "2", "Cache-Control": "no-store"})
     try:
@@ -99,7 +100,8 @@ def get_preview(request: Request, album: str, folder: str, path: str, store: Sto
     except FileNotFoundError:  # trimmed this very moment
         raise ApiError(503, "try_again", "Try that again.") from None
     return media.send(handle, ready.stat().st_size, name=f"{path.rpartition('.')[0]}.m4a",
-                      etag=f"{sha}-m4a", cache=media.IMMUTABLE if v == sha else media.REVALIDATE,
+                      etag=f"{copy_name(sha, shift)}-m4a",
+                      cache=media.IMMUTABLE if v == sha else media.REVALIDATE,
                       **_conditions(request))
 
 
@@ -108,6 +110,7 @@ class Facts(BaseModel):
     bpm: float | None = Field(default=None, gt=20, le=300)
     key: str | None = Field(default=None, max_length=40)
     tuning: int | None = Field(default=None, ge=-12, le=12)
+    recording_tuning: Annotated[int, Field(ge=-12, le=12)] | Literal["unknown"] | None = None
     bars: int | None = Field(default=None, ge=0, le=2000)
     count_in_bars: int | None = Field(default=None, ge=0, le=16)
     time_signature: str | None = Field(default=None, pattern=r"^\d{1,2}/(1|2|4|8|16)$")
@@ -123,6 +126,9 @@ def patch_facts(request: Request, album: str, folder: str, body: Facts, store: S
         for name in ("bpm", "key", "tuning", "bars", "count_in_bars", "notes"):
             if (value := getattr(body, name)) is not None:
                 setattr(song, name, value.strip() if name == "key" else value)
+        if body.recording_tuning is not None:
+            song.recording_tuning = (None if body.recording_tuning == "unknown"
+                                     else body.recording_tuning)
 
     store.edit_song(f"{album}/{folder}", edit, author=user.name, base_version=body.base_version,
                     note="Song facts")

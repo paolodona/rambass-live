@@ -3,7 +3,7 @@
 // in it are kept. Song facts and Sections share it, each showing its own tabs.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { button, act, toast, problem, confirmDialog } from '../lib/ui.js';
-import { solo } from '../lib/player.js';
+import { solo, pitchLine } from '../lib/player.js';
 import { songMedia } from '../lib/outputs.js';
 import { clock, countInSeconds, rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
@@ -176,6 +176,7 @@ export function byEar(first, firstCtx) {
     keepFocus(top, () => fill(top,
       all.length ? h('label', { class: 'pick' }, 'Listen to', select)
         : h('p', { class: 'quiet' }, 'There is no recording of this song here yet: one can be uploaded above. Without it you still have the click, and you can tap along to the song playing somewhere else.'),
+      st.output && pitchLine(st.output) && h('p', { class: 'quiet' }, pitchLine(st.output)),
       st.info.tempo_changes.length > 0 && h('p', { class: 'notice' }, 'The tempo changes inside this song. The click and the bars here only work with one tempo, so they are off.'),
       status));
     keepFocus(transport, () => fill(transport, g && [button(playWord, { class: 'primary ear-play', 'data-focus': 'ear-play', onclick: toggle }), where]));
@@ -444,7 +445,12 @@ export function byEar(first, firstCtx) {
     /** The card was drawn again: the newest song, and the page that shows it. */
     update(next, nextCtx) {
       ctx = nextCtx;
-      if (next.version !== song.version || JSON.stringify(recordings(next)) !== JSON.stringify(recordings(song))) { slot.replaceChildren(); take(next); } else song = next;
+      if (next.version !== song.version || JSON.stringify(recordings(next)) !== JSON.stringify(recordings(song))) {
+        slot.replaceChildren(); take(next);
+        // The same file at another pitch is another copy: fetch it.
+        const now = st.output && recordings(next).find((o) => o.path === st.output.path);
+        if (now && now.shift !== st.output.shift) open(now);
+      } else song = next;
     },
     attach() { solo(ear); picture.refresh(); paint(true); },
     /** Which tabs the card around it offers. The first one is where it opens. */

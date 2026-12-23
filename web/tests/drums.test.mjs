@@ -140,7 +140,7 @@ class FakeContext {
   #node(more = {}) { const p = () => ({ value: 1, setTargetAtTime(v) { this.value = v; } }); return { gain: p(), threshold: p(), ratio: p(), attack: p(), release: p(), connect() {}, disconnect() {}, ...more }; }
   createGain() { return this.#node(); } createDynamicsCompressor() { return this.#node(); }
   createBuffer(_, n) { const data = new Float32Array(n); return { getChannelData: () => data }; }
-  createBufferSource() { const s = this.#node({ stops: 0, start: (at) => { s.at = at; this.started.push(s); }, stop: () => { s.stops += 1; } }); return s; }
+  createBufferSource() { const s = this.#node({ stops: 0, start: (at, offset = 0) => { s.at = at; s.offset = offset; this.started.push(s); }, stop: () => { s.stops += 1; } }); return s; }
   async decodeAudioData() { return { clip: true }; }
   async resume() {} async close() {}
 }
@@ -196,4 +196,16 @@ test('a kick is low, a hat is high, an open hat rings, and a foot closes it', ()
   kit.play('hihat_open', 0); kit.play('kick', 0.1); assert.ok(ctx.started.every((s) => s.stops === 0));
   kit.play('hihat_closed', 0.2);
   assert.deepEqual(ctx.started.map((s) => s.stops), [1, 0, 0]);
+});
+
+test('playing from a place in the section starts every recording there, and loops the whole of it', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array(4)));
+  const s = { bar: 1, beat: 1, duration: 4, clips: { ref: 'r9', 'ref-band': 'rb9', 'cand-band': 'cb9' }, original: { duration: 4 } };
+  const hits = [{ at: 0, drum: 'kick', loud: 100 }, { at: 3, drum: 'snare', loud: 100 }];
+  const p = new DrumPlayer('a/b', { hits: () => hits, clicks: () => [], Context: FakeContext });
+  await p.play(s, 0.75);
+  const ctx = FakeContext.last; const clips = ctx.started.filter((x) => x.buffer.clip);
+  assert.ok(clips.length === 3 && clips.every((x) => x.offset === 3));
+  assert.ok(Math.abs(p.where() - 0.75) < 0.05, `the line stands where it was asked to, not ${p.where()}`);
+  p.stop();
 });

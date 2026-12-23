@@ -41,12 +41,23 @@ KEEP_FREE = 1024**3
 #: name, and would play a list of other files that is called .wav.
 FORMATS = "wav,w64,aiff,flac,mp3,mov,ogg"
 
-Encoder = Callable[[Path, Path], None]
+#: Also takes ``shift=`` semitones, when a copy at another pitch is wanted.
+Encoder = Callable[..., None]
 
 
-def encode_m4a(source: Path, target: Path) -> None:
+def pitch_filter(shift: int) -> str:
+    """Semitones up or down at the same length, so bars and lyric times still fit."""
+    return f"rubberband=pitch={2 ** (shift / 12):.8f}:pitchq=quality:transients=crisp"
+
+
+def copy_name(sha: str, shift: int = 0) -> str:
+    return f"{sha}.shift{shift}" if shift else sha
+
+
+def encode_m4a(source: Path, target: Path, shift: int = 0) -> None:
     command = [ffmpeg_path(), "-v", "error", "-nostdin", "-y", "-threads", "1",
                "-protocol_whitelist", "file", "-format_whitelist", FORMATS, "-i", str(source),
+               *(["-af", pitch_filter(shift)] if shift else []),
                "-t", str(MAX_SECONDS), "-fs", str(MAX_BYTES), "-map", "0:a:0", "-vn",
                "-ac", "2", "-ar", "44100", "-c:a", "aac", "-b:a", "160k",
                "-movflags", "+faststart", "-f", "mp4", str(target)]
@@ -67,29 +78,32 @@ class Previews:
         self.keep_bytes = keep_bytes
         self.room = room
         self._wake = threading.Condition()
-        self._queue: OrderedDict[str, tuple[str, str]] = OrderedDict()  # sha -> (ref, path)
+        # name of the copy -> (ref, path, sha, shift)
+        self._queue: OrderedDict[str, tuple[str, str, str, int]] = OrderedDict()
         self._running: str | None = None
         self._failed: dict[str, float] = {}
         self._thread: threading.Thread | None = None
         self._stopping = False
 
-    def ready(self, sha: str) -> Path | None:
-        path = self.folder / f"{sha}.m4a"
+    def ready(self, sha: str, shift: int = 0) -> Path | None:
+        path = self.folder / f"{copy_name(sha, shift)}.m4a"
         return path if path.is_file() else None
 
-    def failed(self, sha: str) -> bool:
+    def failed(self, sha: str, shift: int = 0) -> bool:
         """It could not be made, moments ago. After a minute asking again tries again."""
         with self._wake:
-            at = self._failed.get(sha)
+            at = self._failed.get(copy_name(sha, shift))
             return at is not None and time.monotonic() - at < RETRY_AFTER_S
 
-    def request(self, ref: str, path: str, sha: str, *, waiting: bool = True) -> None:
+    def request(self, ref: str, path: str, sha: str, *, waiting: bool = True,
+                shift: int = 0) -> None:
+        name = copy_name(sha, shift)
         with self._wake:
-            if self._stopping or sha == self._running:
+            if self._stopping or name == self._running:
                 return
-            self._queue.setdefault(sha, (ref, path))
+            self._queue.setdefault(name, (ref, path, sha, shift))
             if waiting:
-                self._queue.move_to_end(sha, last=False)
+                self._queue.move_to_end(name, last=False)
             if self._thread is None:
                 self._thread = threading.Thread(target=self._work, name="previews", daemon=True)
                 self._thread.start()
@@ -118,11 +132,11 @@ class Previews:
                 self._wake.wait_for(lambda: self._queue or self._stopping)
                 if self._stopping:
                     return
-                sha, (ref, path) = self._queue.popitem(last=False)
-                self._running = sha
+                name, (ref, path, sha, shift) = self._queue.popitem(last=False)
+                self._running = name
             failed = False
             try:
-                self._make(ref, path, sha)
+                self._make(ref, path, sha, shift)
             except (AudioError, StoreError, OSError, subprocess.SubprocessError) as exc:
                 log.warning("no preview of %s %s: %s", ref, path, exc)
                 failed = True
@@ -132,22 +146,22 @@ class Previews:
             with self._wake:
                 self._running = None
                 if failed:
-                    self._failed[sha] = time.monotonic()
+                    self._failed[name] = time.monotonic()
                 else:
-                    self._failed.pop(sha, None)
+                    self._failed.pop(name, None)
                 self._wake.notify_all()
 
-    def _make(self, ref: str, path: str, sha: str) -> None:
-        if self.ready(sha) or self.store.version(ref, path) != sha:
+    def _make(self, ref: str, path: str, sha: str, shift: int = 0) -> None:
+        if self.ready(sha, shift) or self.store.version(ref, path) != sha:
             return  # made already, or replaced while it waited: the new one is asked for by name
         self.folder.mkdir(parents=True, exist_ok=True)
         if self.room and not self.room.fits(MAX_BYTES, KEEP_FREE):
             raise AudioError("the disk is almost full")
         tmp = self.folder / f".{uuid4().hex}.tmp"
         try:
-            self.encode(self.store.path(ref, path), tmp)
+            self.encode(self.store.path(ref, path), tmp, **({"shift": shift} if shift else {}))
             if self.store.version(ref, path) == sha:  # not swapped under ffmpeg's feet
-                os.replace(tmp, self.folder / f"{sha}.m4a")
+                os.replace(tmp, self.folder / f"{copy_name(sha, shift)}.m4a")
         finally:
             tmp.unlink(missing_ok=True)
         self._trim()

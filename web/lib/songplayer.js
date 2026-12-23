@@ -65,7 +65,7 @@ export function songPlayer(first, ctx) {
     song = next;
     const found = recordings(song)[0] || null;
     el.hidden = !found;
-    if (found && (found.path !== output?.path || found.sha256 !== output?.sha256)) {
+    if (found && (found.path !== output?.path || found.sha256 !== output?.sha256 || found.shift !== output?.shift)) {
       player?.media.pause(); picture?.destroy();
       output = found;
       player = audioPlayer(song.ref, output);

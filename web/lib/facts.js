@@ -1,5 +1,5 @@
 // The song facts form, without the form: what to show, what is wrong, what to send. Pure.
-export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'notes'];
+export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'recording_tuning', 'notes'];
 
 /** Semitones from standard, as the dropdown offers them. */
 export const TUNINGS = [['0', 'Standard'], ['-1', 'Half a step down'], ['-2', '1 step down'],
@@ -40,6 +40,7 @@ export function toForm(facts = {}) {
     count_in_bars: text(facts.count_in_bars),
     key: text(facts.key),
     tuning: text(Number(facts.tuning) || 0),
+    recording_tuning: text(facts.recording_tuning),     // '' is unknown, '0' is standard
     notes: text(facts.notes),
   };
 }
@@ -69,6 +70,7 @@ export function changes(form, facts) {
     if (name === 'bpm') out.bpm = NUM(now);
     else if (name === 'bars') out.bars = now === '' ? 0 : Number(now);
     else if (name === 'tuning') out.tuning = Number(now);
+    else if (name === 'recording_tuning') out.recording_tuning = now === '' ? 'unknown' : Number(now);
     else if (name === 'count_in_bars') out.count_in_bars = Number(now);
     else if (name === 'time_signature') out.time_signature = now.replace(/\s/g, '');
     else out[name] = now;

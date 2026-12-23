@@ -425,6 +425,9 @@ class Song:
     #: Semitones the instruments are tuned from standard (-2 is one step down).
     #: One per song: the band uses no drop tunings. For the band, not the tools.
     tuning: int = 0
+    #: What the album recording is tuned to, counted the same way. None is "nobody has
+    #: said", which is not 0: the site shifts the recording by the difference.
+    recording_tuning: int | None = None
 
     # content
     sections: list[Section] = field(default_factory=list)
@@ -509,6 +512,7 @@ class Song:
         # written back over the modelled value on save.
         known = {
             "slug", "title", "album", "track", "tempo", "count_in", "bars", "key", "tuning",
+            "recording_tuning",
             "sections", "drums", "source", "stems", "click", "gx100", "video",
             "status", "notes", "excluded", "reason", "character",
         }
@@ -539,6 +543,8 @@ class Song:
             bars=int(data.get("bars", 0) or 0),
             key=str(data.get("key", "")),
             tuning=int(data.get("tuning", 0) or 0),
+            recording_tuning=None if data.get("recording_tuning") is None
+            else int(data["recording_tuning"]),
             sections=[Section.from_dict(s) for s in _as_list(data.get("sections"))],
             drums_origin=origin,
             drum_kit=str(drums.get("kit", "")),
@@ -586,6 +592,8 @@ class Song:
             "track": self.track,
             "key": self.key,
             **({"tuning": self.tuning} if self.tuning else {}),
+            **({} if self.recording_tuning is None
+               else {"recording_tuning": self.recording_tuning}),
             "bars": self.bars,
             "tempo": {
                 "bpm": self.bpm,
@@ -654,6 +662,9 @@ class Song:
             out.append(f"implausible bpm {self.bpm}")
         if not -12 <= self.tuning <= 12:
             out.append(f"tuning is in semitones, -12 to 12 (got {self.tuning})")
+        if self.recording_tuning is not None and not -12 <= self.recording_tuning <= 12:
+            out.append("recording_tuning is in semitones, -12 to 12 "
+                       f"(got {self.recording_tuning})")
         if self.count_in_bars < 0:
             out.append("count_in.bars cannot be negative")
         seen: dict[tuple[int, float], str] = {}

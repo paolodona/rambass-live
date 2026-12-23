@@ -81,7 +81,8 @@ export class DrumPlayer {
   }
   original() { return this.sounds && this.sounds.ref; }
 
-  async play(s) {
+  /** `from` is where in the section to begin, 0 to 1. The next time round is the whole of it. */
+  async play(s, from = 0) {
     this.#open();
     const wake = this.ctx.resume();   // inside the tap, or a phone stays silent
     this.stop();
@@ -90,20 +91,22 @@ export class DrumPlayer {
     const ok = await this.load(s);
     await wake;
     if (!ok || turn !== this.turn || !this.playing) return;
-    this.#round(this.ctx.currentTime + 0.08);
+    this.#round(this.ctx.currentTime + 0.08, from);
     this.timer = setInterval(() => this.#tick(), EVERY);
     this.#tick();
     this.onState();
   }
-  #round(at) {
+  #round(at, from = 0) {
     const s = this.section; const length = roundLength(s, this.how.side);
+    const skip = Math.min(0.999, Math.max(0, from)) * length;
     const sources = Object.entries(this.sounds).map(([side, buffer]) => {
       const source = this.ctx.createBufferSource(); source.buffer = buffer; source.connect(this.gains[side]);
-      source.start(at); source.stop(at + length);
+      source.start(at, skip); source.stop(at + length - skip);
       return source;
     });
     this.before = this.round;
-    this.round = { at, length, sources, done: new Set() };
+    // `at` is when the section began, or would have: everything is counted from it.
+    this.round = { at: at - skip, length, sources, done: new Set() };
   }
   #tick() {
     if (!this.playing || !this.round) return;

@@ -14,7 +14,7 @@ import { markedBar1 } from '../lib/clock.js';
 import { DRUMS, drumName, inOrder } from '../lib/kit.js';
 import { BATCH, DrumModel, HATS, dueAt, sayBeat } from './drums-model.js';
 import { DrumPlayer } from './drums-player.js';
-import { drumGrid, loudness, outlineOf } from './drums-grid.js';
+import { drumGrid, loudness, outlineOf, GRIDS } from './drums-grid.js';
 
 export const draftKey = (ref) => `${ref}.drums`;
 const noteKey = (ref) => `${ref}.drums.note`;
@@ -36,11 +36,11 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   // Bar 1 of the recording as somebody marked it here, for a song nobody measured.
   const barOne = markedBar1(ctx.drafts.get(`${ref}.byear`)) ?? ctx.drafts.get(`${ref}.lyrics.sound`)?.bar1;
   const at = (path = '') => { const q = [scratch && !path && 'scratch=true', barOne !== undefined && `bar1=${barOne}`].filter(Boolean); return `${base}${path}${q.length ? `?${q.join('&')}` : ''}`; };
-  const st = { page: null, model: null, at: 0, side: 'original', band: true, click: false, studio: false, together: true, picked: null, extra: new Set(), waves: new Map(), notice: null, busy: false, looked: 0, jobs: [] };
+  const st = { page: null, model: null, at: 0, side: 'original', band: true, click: false, studio: false, together: true, picked: null, grid: 0, extra: new Set(), waves: new Map(), notice: null, busy: false, looked: 0, jobs: [] };
   const player = new DrumPlayer(ref, { barOne,
     hits: (s) => st.model.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })),
     clicks: (s) => s.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => ({ at: b.start - s.start + i * b.beat_seconds, one: !i }))).filter((c) => c.at > -0.001 && c.at < s.duration - 0.001),
-    onState: () => { paintPlay(); requestAnimationFrame(follow); },
+    onState: () => { paintPlay(); cancelAnimationFrame(frame); frame = requestAnimationFrame(follow); },
     onError: (err) => say(problem(err)),
   });
   const s = () => st.model.sections[st.at];
@@ -80,13 +80,17 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   open = { close, dialog };
 
   const say = (...what) => fill(status, ...what);
+  let frame = 0;
   const grid = drumGrid({
-    look: () => ({ section: s(), subdivision: st.page.subdivision, countIn: countIn(), drums: drumsHere(), fixed: (d) => !st.page.instruments.includes(d),
+    look: () => ({ section: s(), subdivision: steps(), countIn: countIn(), drums: drumsHere(), fixed: (d) => !st.page.instruments.includes(d),
       hits: st.model.hits(s(), { gone: true }), picked: st.picked, wave: st.waves.get(s().clips.ref), waveNote: can('ref') ? '' : null }),
     onAdd: (at) => change(() => { const loud = st.model.usual(at.drum); st.model.set(s(), at, loud, others()); player.tap(at.drum, loud); st.picked = st.model.hits(s()).find((x) => x.bar === at.bar && x.beat === at.beat && x.drum === at.drum) || null; clear(); }),
     onPick: (hit) => { if (hit.loud) player.tap(hit.drum, hit.loud); st.picked = hit; draw(); clear(); },
     onKey: gridKey, onHear: (drum) => player.tap(drum, st.model.usual(drum)),
+    onSeek: (part) => { side('original'); play(part); },
   });
+  /** Steps to a beat on screen: the song's own until a finer or a wider grid is asked for. */
+  const steps = () => st.grid || st.page.subdivision;
   function drumsHere() {
     // The drums of this section and the ones every part has; the rest of the kit on request.
     const all = new Set([...st.extra, ...(st.page.start === 'recording' ? BASIC : FIRST)]);
@@ -152,7 +156,8 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const got = player.original(); const v = s().clips.ref;
     if (got && v && player.section && player.section.clips.ref === v && !st.waves.has(v)) { st.waves.set(v, outlineOf(got)); if (open) grid.draw(); }
   }
-  function follow() { if (!open) return; const at = player.where(); grid.head(at); if (at !== null) requestAnimationFrame(follow); }
+  // One loop, however often it is started: a press on the picture restarts while it plays.
+  function follow() { if (!open) return; const at = player.where(); grid.head(at); if (at !== null) frame = requestAnimationFrame(follow); }
 
   // changing -------------------------------------------------------------------------------
   function change(fn) {
@@ -199,7 +204,11 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   }
 
   // playing --------------------------------------------------------------------------------
-  function play() { if (player.playing) player.stop(); else player.play(s()).then(waves).catch((err) => { player.stop(); say(problem(err)); }); }
+  /** From `part` of the way through the section; without one, start or stop. */
+  function play(part) {
+    if (part === undefined && player.playing) { player.stop(); return; }
+    player.play(s(), part || 0).then(waves).catch((err) => { player.stop(); say(problem(err)); });
+  }
   function side(which) { if (which === 'original' && !can('ref')) return; st.side = which; tune(); }
   function toggle(name) { st[name] = !st[name]; tune(); }
   function tune() { player.set({ side: st.side, band: st.band, click: st.click, studio: st.studio && studioReady() }); paintPlay(); help(); }
@@ -228,14 +237,23 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const pressed = (on) => ({ 'aria-pressed': on ? 'true' : 'false' });
     const bandSide = st.side === 'original' ? 'ref-band' : 'cand-band';
     redraw(box.play,
-      button(player.playing ? 'Stop' : 'Play', { class: 'primary dr-go', 'data-focus': 'play', onclick: play }),
+      button(player.playing ? 'Stop' : 'Play', { class: 'primary dr-go', 'data-focus': 'play', onclick: () => play() }),
       h('div', { class: 'dr-seg', role: 'group', 'aria-label': 'What to listen to' },
         button('Original', { ...pressed(st.side === 'original'), disabled: !can('ref'), 'data-focus': 'side-o', onclick: () => side('original') }),
         button('New part', { ...pressed(st.side === 'new'), 'data-focus': 'side-n', onclick: () => side('new') })),
       button('Band', { ...pressed(st.band && can(bandSide)), disabled: !can(bandSide), 'data-focus': 'band', onclick: () => toggle('band') }),
       button('Click', { ...pressed(st.click && st.side === 'new'), disabled: st.side !== 'new', 'data-focus': 'click', onclick: () => toggle('click') }),
       studioReady() && button('Studio kit', { ...pressed(st.studio), 'data-focus': 'studio', onclick: async () => { st.studio = !st.studio; tune(); if (st.studio && player.playing) player.play(s()); else prepare(); } }),
+      h('label', { class: 'dr-grid' }, 'Grid', gridPick()),
       h('div', { class: 'dr-zoom' }, button('−', { 'aria-label': 'Show more bars', 'data-focus': 'out', onclick: () => grid.zoom(-1) }), button('+', { 'aria-label': 'Bigger steps', 'data-focus': 'in', onclick: () => grid.zoom(1) })));
+  }
+  function gridPick() {
+    const own = st.page.subdivision;
+    const offered = GRIDS.some(([n]) => n === own) ? GRIDS : [...GRIDS, [own, `${own} to a beat`]];
+    const el = h('select', { 'data-focus': 'grid-step', onchange: () => { const n = Number(el.value); st.grid = n === own ? 0 : n; draw(); } },
+      offered.map(([n, name]) => h('option', { value: n }, n === own ? `${name} (this song)` : name)));
+    el.value = String(steps());
+    return el;
   }
   function help() {
     const bandSide = st.side === 'original' ? 'ref-band' : 'cand-band'; const a = st.page.audio; const rec = !can('ref') && st.page.recording;
@@ -268,7 +286,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   function hitBox() {
     const x = st.picked;
     if (!x) { redraw(box.hit); return; }
-    const where = `bar ${ruler(x.bar)}, ${sayBeat(x.beat, st.page.subdivision)}`; const fixed = !st.page.instruments.includes(x.drum);
+    const where = `bar ${ruler(x.bar)}, ${sayBeat(x.beat, steps())}`; const fixed = !st.page.instruments.includes(x.drum);
     const gone = x.state === 'gone';
     redraw(box.hit, h('div', { class: 'dr-hit-head' }, h('strong', {}, drumName(x.drum)), h('span', {}, `${where}: ${gone ? 'taken out' : `${loudness(x.loud)} (${x.loud})`}`), button('Done', { class: 'small', 'data-focus': 'hit-done', onclick: () => { st.picked = null; draw(); grid.focus(); } })),
       fixed ? h('p', { class: 'quiet' }, 'The site has no name for this note, so it stays as it is.')

@@ -16,7 +16,8 @@ const LABELS = {
   bars: ['Bars the band plays', 'Count from the first bar to where the band stops, without the count-in.'],
   count_in_bars: ['Count-in bars', ''],
   key: ['Key', 'As you play it: the shapes on the guitar.'],
-  tuning: ['Tuning', ''],
+  tuning: ['Tuning at the gig', ''],
+  recording_tuning: ['Tuning of the album recording', 'The recording is shifted by the difference, so it sounds like the gig.'],
   notes: ['Notes', ''],
 };
 const draftKey = (song) => `${song.ref}.facts`;
@@ -99,8 +100,10 @@ function renderForm(el, song, ctx) {
     const id = `fact-${name}`;
     const numeric = { bpm: 'decimal', bars: 'numeric', count_in_bars: 'numeric' }[name];
     // A value written by hand in the file is offered too, so opening the form does not change it.
-    const options = name === 'tuning' && (TUNINGS.some(([v]) => v === saved.tuning) ? TUNINGS
-      : [...TUNINGS, [saved.tuning, tuningName(saved.tuning)]]);
+    const isTuning = name === 'tuning' || name === 'recording_tuning';
+    const known = name === 'recording_tuning' ? [['', 'Not known'], ...TUNINGS] : TUNINGS;
+    const options = isTuning && (known.some(([v]) => v === saved[name]) ? known
+      : [...known, [saved[name], tuningName(saved[name])]]);
     const input = h(options ? 'select' : name === 'notes' ? 'textarea' : 'input', {
       id, value: options ? undefined : form[name], inputmode: numeric, autocomplete: 'off', rows: name === 'notes' ? 4 : undefined,
       'data-focus': id, 'aria-describedby': `${id}-hint ${id}-bad`,
@@ -113,7 +116,7 @@ function renderForm(el, song, ctx) {
     }, options && options.map(([value, text]) => h('option', { value }, text)));
     if (options) input.value = form[name];    // only holds once the options are there
     inputs[name] = input;
-    const was = options ? tuningName(saved[name]) : saved[name];
+    const was = options ? options.find(([v]) => v === saved[name])[1] : saved[name];
     const other = name in draft && draft[name] !== saved[name] && saved[name]
       ? `Saved now: ${was.length > 60 ? `${was.slice(0, 60)}...` : was}` : '';
     return h('div', { class: `field f-${name}` }, h('label', { for: id }, label), input,

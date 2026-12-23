@@ -294,8 +294,9 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
 .dg-inner { position: relative; width: calc(var(--name) + var(--w)); min-width: 100%; }
 .dg-name { position: sticky; left: 0; z-index: 3; width: var(--name); flex: none; font: inherit; font-size: .8125rem; font-weight: 600; line-height: 1.1; text-align: left; color: var(--ink); background: var(--flat); border: 0; border-right: 1.5px solid var(--edge); padding: 0 .5rem; display: flex; align-items: center; }
 button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--raised); }
-.dg-top, .dg-wave, .dg-row { display: flex; } .dg-top { height: 26px; } .dg-wave { height: 56px; } .dg-view { position: sticky; left: var(--name); height: 56px; }
-.dg-canvas { display: block; } .dg-ruler { position: relative; width: var(--w); font-size: .8125rem; } .dg-ruler span { position: absolute; bottom: 2px; padding-left: 4px; font-weight: 800; } .dg-ruler small { position: absolute; bottom: 0; padding-left: 4px; color: var(--soft); font-weight: 400; }
+.dg-top, .dg-wave, .dg-row { display: flex; } .dg-top { height: 26px; } .dg-wave { height: 112px; } .dg-view { position: sticky; left: var(--name); height: 112px; }
+.dr-grid { display: flex; align-items: center; gap: .5rem; font-weight: 600; } .dr-grid select { width: auto; }
+.dg-canvas { display: block; cursor: pointer; } .dg-ruler { position: relative; width: var(--w); font-size: .8125rem; } .dg-ruler span { position: absolute; bottom: 2px; padding-left: 4px; font-weight: 800; } .dg-ruler small { position: absolute; bottom: 0; padding-left: 4px; color: var(--soft); font-weight: 400; }
 .dg-row { height: var(--row); border-top: 1px solid #2b2459; } .dg-track { position: relative; width: var(--w); cursor: cell; touch-action: pan-x pan-y; } .fixed .dg-track { cursor: default; opacity: .7; }
 .dg-marks { position: absolute; top: 14px; bottom: 0; left: var(--name); width: var(--w); background: repeating-linear-gradient(90deg, #2b2459 0 1px, transparent 1px var(--cell)); } .dg-marks i { position: absolute; top: 0; bottom: 0; width: 1px; background: #5a5096; } .dg-marks .bar { width: 2px; background: var(--soft); }
 .dg-hit { position: absolute; top: 3px; bottom: 3px; margin-left: 2px; border-radius: 2px; background: rgb(195 186 230 / .22); pointer-events: none; }

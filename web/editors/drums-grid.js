@@ -6,10 +6,19 @@ import { drumName } from '../lib/kit.js';
 import { cells, dueAt, sayBeat } from './drums-model.js';
 
 export const ZOOMS = [12, 17, 24, 32, 44, 60];
+/** Steps to a beat that can be chosen, and what they are called. */
+export const GRIDS = [[1, 'Quarters'], [2, '8ths'], [3, '8th triplets'], [4, '16ths'], [6, '16th triplets'], [8, '32nds']];
+/** A step, in pixels, when a beat is `wide`: never too narrow to press. */
+export const cellWidth = (wide, subdivision) => Math.max(14, wide / subdivision);
 const NEAR = 0.6;   // of a step: as far as a finger may miss a hit
 export const loudness = (v) => (v < 40 ? 'very soft' : v < 76 ? 'soft' : v < 105 ? 'normal' : v < 123 ? 'loud' : 'very loud');
 
-export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
+export const WAVE_HIGH = 112;
+/** How much of the row a peak fills, 0 to 1. The loudest of the section fills it, and the quiet
+ *  ones are lifted: drawn to scale, a hi-hat beside a kick is a flat line. */
+export const barOf = (amp, top) => (Math.min(1, Math.max(0, amp) / (top || 1))) ** 0.55;
+
+export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {} }) {
   const rows = h('div', { class: 'dg-rows' });
   const marks = h('div', { class: 'dg-marks', 'aria-hidden': 'true' });
   const ruler = h('div', { class: 'dg-ruler', 'aria-hidden': 'true' });
@@ -24,7 +33,7 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
   const more = h('div', { class: 'dg-all' });
   const el = h('div', { class: 'dg-box' }, scroller, more, live,
     h('p', { class: 'sr', id: 'dg-help' }, 'Arrow keys move over the grid. Enter adds a hit or chooses the one that is there. Delete takes it out. Plus and minus make it louder or softer.'));
-  let v = null; let all = []; let zoom = null; let at = { row: 0, cell: 0 }; let touched = 0;
+  let v = null; let all = []; let zoom = null; let wide = null; let at = { row: 0, cell: 0 }; let touched = 0;
   const names = new Map();
 
   const nameWidth = () => names.values().next().value?.offsetWidth || 104;
@@ -41,9 +50,11 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
   }
 
   function draw() {
-    const was = v && v.section.bar === look().section.bar ? scroller.scrollLeft : 0;
+    const same = v && v.section.bar === look().section.bar && v.section.beat === look().section.beat;
+    const was = same ? scroller.scrollLeft : 0; const before = same ? { total: total(), steps: v.subdivision, sec: all[at.cell]?.at } : null;
     v = look(); all = cells(v.section, v.subdivision);
-    if (!zoom) zoom = fit();
+    if (!wide) { zoom = fit(); wide = zoom * v.subdivision; }
+    zoom = cellWidth(wide, v.subdivision);
     inner.style.setProperty('--w', `${total()}px`);
     inner.style.setProperty('--cell', `${zoom}px`);
     fill(marks, v.section.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => {
@@ -70,7 +81,10 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
     }));
     waveRow.hidden = v.waveNote === null;
     at.row = Math.min(at.row, v.drums.length - 1); at.cell = Math.min(at.cell, all.length - 1);
-    scroller.scrollLeft = was;
+    // Another grid: the same moment stays under the eye, and under the cursor.
+    const regrid = before && before.steps !== v.subdivision;
+    if (regrid && before.sec !== undefined) at.cell = cellAt(before.sec);
+    scroller.scrollLeft = regrid ? was * (total() / before.total) : was;
     place(false); drawWave();
   }
 
@@ -128,10 +142,14 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
   });
 
   // the picture of the original --------------------------------------------------------------
+  /** A press on the picture plays from there. */
+  canvas.addEventListener('click', (event) => {
+    onSeek(Math.min(1, Math.max(0, (scroller.scrollLeft + event.clientX - canvas.getBoundingClientRect().left) / total())));
+  });
   function drawWave() {
     if (waveRow.hidden || !v) return;
     waveName.textContent = v.waveNote || 'Original';
-    const wide = Math.max(50, scroller.clientWidth - nameWidth()); const high = 56; const dpr = globalThis.devicePixelRatio || 1;
+    const wide = Math.max(50, scroller.clientWidth - nameWidth()); const high = WAVE_HIGH; const dpr = globalThis.devicePixelRatio || 1;
     if (canvas.width !== Math.round(wide * dpr)) { canvas.width = Math.round(wide * dpr); canvas.height = high * dpr; canvas.style.width = `${wide}px`; canvas.style.height = `${high}px`; }
     const g = canvas.getContext('2d'); if (!g.clearRect) return;
     g.clearRect(0, 0, canvas.width, canvas.height);
@@ -143,8 +161,9 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
       if (a >= n) break;
       let lo = 0; let hi = 0;
       for (let i = a; i < b && i < n; i += 1) { lo = Math.min(lo, low[i]); hi = Math.max(hi, up[i]); }
-      const mid = canvas.height / 2; const k = (mid * 0.95) / (top || 1);
-      g.fillRect(px, mid - hi * k, 1, Math.max(1, (hi - lo) * k));
+      // One side only, standing on the floor of the row: twice the height for the same picture.
+      const tall = Math.max(1, barOf(Math.max(hi, -lo), top) * canvas.height * 0.96);
+      g.fillRect(px, canvas.height - tall, 1, tall);
     }
   }
   let asked = false;
@@ -160,7 +179,7 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear }) {
       const mid = (scroller.scrollLeft + (scroller.clientWidth - nameWidth()) / 2) / total();
       const next = by > 0 ? ZOOMS.find((z) => z > zoom + 0.5) : [...ZOOMS].reverse().find((z) => z < zoom - 0.5);
       if (!next) return;
-      zoom = next; draw();
+      zoom = next; wide = next * v.subdivision; draw();
       scroller.scrollLeft = mid * total() - (scroller.clientWidth - nameWidth()) / 2; drawWave();
     },
     /** The line that shows where it is playing. It turns the page unless somebody is looking. */

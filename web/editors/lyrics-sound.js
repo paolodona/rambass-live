@@ -42,7 +42,7 @@ export function sound(ref, { onChange = () => {}, say = () => {} } = {}) {
     if (ready) return true;
     if (!item) return false;
     if (busy) return busy;
-    const mine = turn; const url = previewUrl(ref, item.path, item.sha256);
+    const mine = turn; const url = previewUrl(ref, item.path, item.sha256, item.shift);
     busy = (async () => {
       try {
         const ok = await preparePreview(url, { onWait: () => say('Getting this ready to play. The first time takes a minute.'), alive: () => mine === turn });
@@ -114,7 +114,7 @@ export function sound(ref, { onChange = () => {}, say = () => {} } = {}) {
     set loop(next) { loop = next; }, get loop() { return loop; },
     /** Another sound, or the same one somewhere else in the show. Stays at the same moment. */
     choose(next, pairs) {
-      const at = now(); const same = item && next && item.path === next.path && item.sha256 === next.sha256;
+      const at = now(); const same = item && next && item.path === next.path && item.sha256 === next.sha256 && item.shift === next.shift;
       pause(); map = clockMap(pairs); wanted = at;
       if (same) { if (ready) media.currentTime = Math.max(0, map.toMedia(at)); return; }
       item = next; ready = false; busy = null; turn += 1; media.removeAttribute('src'); media.load(); say('');

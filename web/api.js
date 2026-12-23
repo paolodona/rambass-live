@@ -79,5 +79,5 @@ export const songPath = (ref) => `/songs/${String(ref).split('/').map(seg).join(
 export const piecePath = (ref, key, what) => `${songPath(ref)}/pieces/${seg(key)}/${what}`;
 export const fileUrl = (ref, path, sha) =>
   `${API}${songPath(ref)}/file?path=${seg(path)}${sha ? `&v=${seg(sha)}` : ''}`;
-export const previewUrl = (ref, path, sha) =>
-  `${API}${songPath(ref)}/preview?path=${seg(path)}${sha ? `&v=${seg(sha)}` : ''}`;
+export const previewUrl = (ref, path, sha, shift = 0) =>
+  `${API}${songPath(ref)}/preview?path=${seg(path)}${sha ? `&v=${seg(sha)}` : ''}${shift ? `&shift=${shift}` : ''}`;

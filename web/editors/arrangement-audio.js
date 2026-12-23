@@ -24,9 +24,9 @@ function audio() {
 
 /** {sound, peaks, seconds} of an output; `say` hears what is going on. */
 export async function openSound(ref, output, { say = () => {}, alive = () => true } = {}) {
-  const key = `${ref} ${output.path} ${output.sha256}`;
+  const key = `${ref} ${output.path} ${output.sha256} ${output.shift || 0}`;
   if (last && last.key === key) return last;
-  const url = previewUrl(ref, output.path, output.sha256);
+  const url = previewUrl(ref, output.path, output.sha256, output.shift);
   say('Getting the recording');
   const ready = await preparePreview(url, { alive, onWait: () => say('Getting this ready. The first time takes a minute.') });
   if (!ready) return null;
