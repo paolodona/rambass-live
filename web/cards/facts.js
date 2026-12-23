@@ -17,6 +17,7 @@ const LABELS = {
   count_in_bars: ['Count-in bars', ''],
   key: ['Key', 'As you play it: the shapes on the guitar.'],
   tuning: ['Tuning at the gig', ''],
+  recording_key: ['Key the album recording sounds in', 'What you hear on the record, for example C#m. With the key above it says how far the recording is moved to sound like the gig. Empty: the tunings say it.'],
   recording_tuning: ['Tuning of the album recording', 'The recording is shifted by the difference, so it sounds like the gig.'],
   notes: ['Notes', ''],
 };

@@ -1,5 +1,5 @@
 // The song facts form, without the form: what to show, what is wrong, what to send. Pure.
-export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'recording_tuning', 'notes'];
+export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'recording_key', 'recording_tuning', 'notes'];
 
 /** Semitones from standard, as the dropdown offers them. */
 export const TUNINGS = [['0', 'Standard'], ['-1', 'Half a step down'], ['-2', '1 step down'],
@@ -14,9 +14,13 @@ export function tuningName(tuning) {
 const NOTES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const LETTERS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
+const KEY = /^\s*([A-G])([#♯b♭]?)(\s*(?:m|min|maj|minor|major)?)\s*$/;
+/** Is this a key, as the server reads one (`pitch.parse_key`)? Sharps and flats both. */
+export const isKey = (text) => KEY.test(String(text || '').replace(/^\s*([a-g])/, (c) => c.toUpperCase()));
+
 /** The key the audience hears, or '' when it is the written one or the text is not a key. */
 export function sounds(key, tuning) {
-  const found = /^\s*([A-G])([#♯b♭]?)(\s*(?:m|min|maj|minor|major)?)\s*$/.exec(key || '');
+  const found = KEY.exec(key || '');
   const n = Number(tuning) || 0;
   if (!found || !n) return '';
   const [, letter, accidental, mode] = found;
@@ -24,11 +28,11 @@ export function sounds(key, tuning) {
   return NOTES[(((LETTERS[letter] + shift + n) % 12) + 12) % 12] + mode;
 }
 
-/** 'key Em, tuned 1 step down (sounds Dm)'. */
-export function keyLine({ key, tuning } = {}) {
+/** 'key Em, tuned 1 step down (sounds Dm), the album sounds Ebm'. */
+export function keyLine({ key, tuning, recording_key: album } = {}) {
   const heard = sounds(key, tuning);
   const tuned = Number(tuning) ? `tuned ${tuningName(tuning).toLowerCase()}${heard ? ` (sounds ${heard})` : ''}` : '';
-  return [key && `key ${key}`, tuned].filter(Boolean).join(', ');
+  return [key && `key ${key}`, tuned, album && `the album sounds ${album}`].filter(Boolean).join(', ');
 }
 
 export function toForm(facts = {}) {
@@ -40,6 +44,7 @@ export function toForm(facts = {}) {
     count_in_bars: text(facts.count_in_bars),
     key: text(facts.key),
     tuning: text(Number(facts.tuning) || 0),
+    recording_key: text(facts.recording_key),           // '' is "nobody has said"
     recording_tuning: text(facts.recording_tuning),     // '' is unknown, '0' is standard
     notes: text(facts.notes),
   };
@@ -57,6 +62,7 @@ export function check(form) {
   }
   if (form.bars.trim() !== '' && (!/^\d{1,4}$/.test(form.bars.trim()) || Number(form.bars) > 2000)) bad.bars = 'Type a whole number of bars.';
   if (!/^\d{1,2}$/.test(form.count_in_bars.trim()) || Number(form.count_in_bars) > 16) bad.count_in_bars = 'Type a whole number up to 16, or 0 for no count-in.';
+  if (form.recording_key && form.recording_key.trim() && !isKey(form.recording_key)) bad.recording_key = 'Write it like C#m or Eb, or leave it empty.';
   return bad;
 }
 

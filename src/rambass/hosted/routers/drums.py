@@ -62,7 +62,8 @@ from ..drum_edits import (
 from ..drum_jobs import RESTORED, Built, build, can_even_out, take_behind
 from ..errors import ApiError
 from ..page import ref_of
-from ..previews import FORMATS
+from ..pitch import clip_shift
+from ..previews import FORMATS, pitch_filter
 from ..store import UNREADABLE, Invalid, Store
 from .songs import SongDep, _conditions
 
@@ -504,19 +505,21 @@ _one_at_a_time = threading.Lock()
 
 
 def cut_flac(source: Path, target: Path, start: float, duration: float,
-             speed: int = 100) -> None:
+             speed: int = 100, shift: int = 0) -> None:
     """A section, to the sample. FLAC because m4a adds a few hundredths of silence in front, a
     different few in every browser, and two takes have to start together.
 
     `speed` under 100 stretches it at the same pitch, which changing the browser's playback rate
-    would not."""
+    would not. `shift` moves it by semitones at the same length, the filter of the previews:
+    first the pitch, then the speed, so each does only its own job."""
     wait = max(0.0, -start)
+    moved = f",{pitch_filter(shift)}" if shift else ""
     slow = f",atempo={speed / 100}" if speed != 100 else ""
     done = subprocess.run(
         [ffmpeg_path(), "-v", "error", "-nostdin", "-y", "-threads", "1",
          "-protocol_whitelist", "file", "-format_whitelist", FORMATS,
          "-ss", f"{max(start, 0.0):.4f}", "-i", str(source), "-map", "0:a:0", "-vn",
-         "-af", f"adelay={wait * 1000:.1f}:all=1,apad{slow}", "-t",
+         "-af", f"adelay={wait * 1000:.1f}:all=1,apad{moved}{slow}", "-t",
          f"{duration * 100 / speed:.4f}",
          "-ac", "1", "-ar", "44100", "-sample_fmt", "s16", "-f", "flac", str(target)],
         capture_output=True, check=False, timeout=120)
@@ -544,8 +547,9 @@ def get_by_drum(store: StoreDep, song: Song = OwnPart) -> Response:
 @router.api_route("/clip", methods=["GET", "HEAD"])
 def get_clip(request: Request, side: Side, bar: int, store: StoreDep, song: Song = OwnPart,
              beat: float = 1.0, v: str = "", bar1: Bar1 = None,
-             speed: int = 100) -> Response:
-    """One section of one side, on that side's own clock (`review.clip_offsets`)."""
+             speed: int = 100, shift: Annotated[int, Query(ge=-12, le=12)] = 0) -> Response:
+    """One section of one side, on that side's own clock (`review.clip_offsets`). `shift` not 0
+    asks for the pitch of the gig: only a side taken from the recording moves (`pitch.py`)."""
     if speed not in (100, 75, 50):
         raise ApiError(422, "bad_speed", "It plays at 100, 75 or 50 percent.")
     lined_up = _map(song, bar1)
@@ -558,9 +562,15 @@ def get_clip(request: Request, side: Side, bar: int, store: StoreDep, song: Song
     key = _clip_key(found["sha"], start, duration)
     if v and v != key[:16]:
         raise ApiError(404, "gone", "This was replaced by a newer one. Load the page again.")
-    how = {}
+    how: dict = {}
     if speed != 100:
-        key, how = _clip_key(f"{found['sha']} {speed}", start, duration), {"speed": speed}
+        how["speed"] = speed
+    if moved := clip_shift(song, found["path"], shift):
+        how["shift"] = moved
+    if how:  # each speed and pitch is a file of its own; plain is the name it always had
+        extra = f" {speed}" if speed != 100 else ""
+        key = _clip_key(f"{found['sha']}{extra}{f' shift{moved}' if moved else ''}", start,
+                        duration)
     folder = Path(request.app.state.previews.folder) / "clips"
     path = folder / f"{key}.flac"
     with _one_at_a_time:

@@ -2,6 +2,7 @@
 // Four ways to look at the same lines: Words, Tap, Adjust, Watch. What is done here is kept on
 // this device all the time (ctx.drafts) and reaches the band only with Save.
 import { h, fill, keepFocus } from '../lib/dom.js';
+import { pitchSwitch } from '../lib/pitch.js';
 import { act, button, confirmDialog, problem, toast } from '../lib/ui.js';
 import { plural } from '../lib/state.js';
 import { songPath } from '../api.js';
@@ -56,7 +57,7 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
   const pane = h('section', { class: 'ly-pane' });
   const body = h('div', { class: 'ly-body' }, h('p', { class: 'loading' }, 'Opening the lyrics'));
   const el = h('dialog', { class: 'ly', 'aria-labelledby': 'ly-title' },
-    h('header', { class: 'ly-top' }, h('h2', { id: 'ly-title', tabindex: -1 }, song.title), said, close, save), saveSlot, notes, tabs, body);
+    h('header', { class: 'ly-top' }, h('h2', { id: 'ly-title', tabindex: -1 }, song.title), said, pitchSwitch(song), close, save), saveSlot, notes, tabs, body);
   el.addEventListener('cancel', (event) => { event.preventDefault(); leave(); });
   document.body.append(el);
   el.showModal();

@@ -3,11 +3,12 @@
 // in it are kept. Song facts and Sections share it, each showing its own tabs.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { button, act, toast, problem, confirmDialog } from '../lib/ui.js';
-import { solo, pitchLine } from '../lib/player.js';
+import { solo } from '../lib/player.js';
+import { pitchLine, onPitch } from '../lib/pitch.js';
 import { songMedia } from '../lib/outputs.js';
 import { clock, countInSeconds, rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
-import { Ear, openSound } from './arrangement-audio.js';
+import { Ear, openSound, soundAddress } from './arrangement-audio.js';
 import { wave } from './arrangement-wave.js';
 import * as R from './arrangement-rules.js';
 
@@ -39,7 +40,7 @@ export function byEar(first, firstCtx) {
   const where = h('p', { class: 'ear-where' });
   const transport = h('div', { class: 'ear-transport' });
   const steps = h('div', { class: 'ear-steps' });
-  let paints = []; let lastBeat = null; let loading = 0;
+  let paints = []; let lastBeat = null; let loading = 0; let stopped = false;
 
   // what is where ------------------------------------------------------------------------
   const facts = () => song.facts;
@@ -138,6 +139,21 @@ export function byEar(first, firstCtx) {
     regrid(); drawTop(); redraw();
   }
 
+  /** The same recording as another copy (the other pitch): from the same moment, playing on if it
+   *  was. `open` keeps the place; the loop is laid again from it. */
+  async function again(output) {
+    const playing = ear.playing;
+    await open(output);
+    if (playing && st.output === output && st.sound && !ear.playing) await toggle();
+  }
+  // One set of tools per song is ever made (ear-room.js), so this is never many. Put away, they
+  // catch up in attach().
+  onPitch(ref, () => {
+    if (stopped) return;
+    drawTop();
+    if (st.output && st.output.shift && st.sound?.key !== soundAddress(ref, st.output).key) again(st.output);
+  });
+
   // drawing --------------------------------------------------------------------------------
   function regrid() {
     const was = g && ear.at ? g.beatAt(ear.at) : null;
@@ -176,7 +192,7 @@ export function byEar(first, firstCtx) {
     keepFocus(top, () => fill(top,
       all.length ? h('label', { class: 'pick' }, 'Listen to', select)
         : h('p', { class: 'quiet' }, 'There is no recording of this song here yet: one can be uploaded above. Without it you still have the click, and you can tap along to the song playing somewhere else.'),
-      st.output && pitchLine(st.output) && h('p', { class: 'quiet' }, pitchLine(st.output)),
+      st.output && pitchLine(ref, st.output) && h('p', { class: 'quiet' }, pitchLine(ref, st.output)),
       st.info.tempo_changes.length > 0 && h('p', { class: 'notice' }, 'The tempo changes inside this song. The click and the bars here only work with one tempo, so they are off.'),
       status));
     keepFocus(transport, () => fill(transport, g && [button(playWord, { class: 'primary ear-play', 'data-focus': 'ear-play', onclick: toggle }), where]));
@@ -449,10 +465,14 @@ export function byEar(first, firstCtx) {
         slot.replaceChildren(); take(next);
         // The same file at another pitch is another copy: fetch it.
         const now = st.output && recordings(next).find((o) => o.path === st.output.path);
-        if (now && now.shift !== st.output.shift) open(now);
+        if (now && now.shift !== st.output.shift) again(now);
       } else song = next;
     },
-    attach() { solo(ear); picture.refresh(); paint(true); },
+    attach() {
+      stopped = false; solo(ear); picture.refresh(); paint(true);
+      // The switch was flicked while the tools were in no card: they open at the pitch it says.
+      if (st.sound && st.output && st.sound.key !== soundAddress(ref, st.output).key) again(st.output);
+    },
     /** Which tabs the card around it offers. The first one is where it opens. */
     mode(names) {
       st.shown = names;
@@ -460,12 +480,12 @@ export function byEar(first, firstCtx) {
       if (!names.includes(st.tab)) setTab(firstTab()); else drawPanel();
     },
     async start() {
-      solo(ear);
+      stopped = false; solo(ear);
       try { st.info = await ctx.api(`${songPath(ref)}/arrangement`); } catch (err) { fill(slot, problem(err)); }
       st.output = recordings(song)[0] || null;
       st.tab = firstTab();
       await open(st.output);
     },
-    stop() { loading += 1; ear.pause(); },
+    stop() { loading += 1; ear.pause(); stopped = true; },
   };
 }

@@ -110,6 +110,7 @@ Layered so the cheap deterministic parts have no heavy dependencies:
 |---|---|---|
 | `project.py` | repo layout, song lookup, slugs | — |
 | `timeline.py` | bars ↔ seconds ↔ quarter notes | — |
+| `pitch.py` | keys and tunings → semitones the recording moves to the gig | — |
 | `manifest.py` | `song.yaml` load/save/validate | pyyaml |
 | `drummap.py` | canonical instrument names → note numbers | pyyaml |
 | `midiio.py` | `Hit`/`DrumPerformance`, MIDI read/write with tempo map | mido |
@@ -323,6 +324,21 @@ tempo/bars change and at start-up; "behind" is `review.warp_state`, the warp's o
 Finding the beats stays the PC's (`align_fit`, librosa), keeps bar 1 and refuses a hand-moved map.
 And **line endings are never a change** (`provenance.same_file`): Tutti In Fila's untouched map read
 as EDITED on the server only because Windows wrote it CRLF. See docs/hosted.md, Jobs.
+
+**One pitch switch per song, and the drums are never shifted.** The album records are a semitone
+above the gig (Eb standard against D standard), and a bandmate practising wants the gig pitch in
+one place and the record's own in another, never a mix of the two within a song. So the site has
+one setting per song, "Gig pitch" / "Original pitch" (`web/lib/pitch.js`, a browser draft), and
+every player reads it and follows a flick from where it was — not a toggle on each player, which
+put the header player at one pitch and the Sections tools at another. **What moves is decided in
+one place on the server** (`hosted/pitch.py:recorded`): the recording and what was taken from it.
+The drum stem, its parts, `qa/candidate.wav` and the kit's samples have no pitch to match and a
+pitch shifter smears exactly the transients they exist to judge; the backing track is made at the
+gig pitch already. The browser only ever says gig or original — `/drums/clip` takes the song's own
+shift whatever number arrives — so a new player cannot get the rule wrong by re-deriving it. How
+far is `rambass.pitch.recording_shift`: the keys when both are said (`key` is shapes on the neck,
+`recording_key` what the record sounds), else the tunings; major against minor is refused rather
+than guessed.
 
 **The stack's zoom is a view and only a view.** The wheel zooms about the
 pointer (`viewX` out, `sectionAt` back, converted in those two places and

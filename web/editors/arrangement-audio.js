@@ -3,6 +3,7 @@
 // it is, and a click that is 30 ms off says the tempo is wrong when it is not.
 import { rawFetch, previewUrl, API, ApiError } from '../api.js';
 import { preparePreview } from '../lib/player.js';
+import { shiftFor } from '../lib/pitch.js';
 import { heard } from './arrangement-rules.js';
 
 const RATE = 32000;                 // half the memory of the real thing, enough to judge a hi-hat
@@ -22,11 +23,16 @@ function audio() {
   return context;
 }
 
-/** {sound, peaks, seconds} of an output; `say` hears what is going on. */
+/** Where an output is fetched from at the song's pitch now, and the name it is kept under. */
+export function soundAddress(ref, output) {
+  const shift = shiftFor(ref, output);
+  return { key: `${ref} ${output.path} ${output.sha256} ${shift}`, url: previewUrl(ref, output.path, output.sha256, shift) };
+}
+
+/** {sound, peaks, seconds, key} of an output at the song's pitch; `say` hears what is going on. */
 export async function openSound(ref, output, { say = () => {}, alive = () => true } = {}) {
-  const key = `${ref} ${output.path} ${output.sha256} ${output.shift || 0}`;
+  const { key, url } = soundAddress(ref, output);
   if (last && last.key === key) return last;
-  const url = previewUrl(ref, output.path, output.sha256, output.shift);
   say('Getting the recording');
   const ready = await preparePreview(url, { alive, onWait: () => say('Getting this ready. The first time takes a minute.') });
   if (!ready) return null;

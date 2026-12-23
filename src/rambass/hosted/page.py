@@ -31,6 +31,7 @@ from ..setlist import Setlist
 from ..songfiles import AUDIO, path_problem, suffix
 from .db.models import Approval, Claim, Comment, User
 from .errors import ApiError
+from .pitch import pitch_of, song_pitch
 from .store import Store
 
 log = logging.getLogger("live.page")
@@ -209,6 +210,7 @@ def song_page(app: FastAPI, db: Session, song: Song, me: User) -> dict:
         **_row(song, pieces, people, positions.get(ref)),
         "version": store.version(ref, MANIFEST_NAME),
         "facts": facts(song),
+        "pitch": song_pitch(song),
         "sections": [{**s.to_dict(), "beat": s.beat}
                      for s in sorted(song.sections, key=lambda s: s.position)],
         "prev": order[at - 1] if at else None,
@@ -289,27 +291,10 @@ def _drive_links(app: FastAPI, db: Session, ref: str, piece: str, paths: list[st
         return []
 
 
-def pitch_of(song: Song, path: str) -> dict:
-    """What it takes to hear this file at the pitch of the gig: ``{"shift": semitones}``,
-    ``{"pitch_unknown": True}`` when nobody has said what the recording is tuned to, or nothing.
-
-    Only the recording and what was taken from it: the backing track is made at the pitch of
-    the gig, and drums have none."""
-    head = path.partition("/")[0]
-    recorded = (head in ("source", "practice") or path == "qa/in-context.wav"
-                or (head == "stems" and not path.startswith(("stems/drums.", "stems/parts/"))))
-    if not recorded or suffix(path) not in AUDIO:
-        return {}
-    if song.recording_tuning is None:
-        return {"pitch_unknown": True} if song.tuning else {}
-    shift = max(-12, min(12, song.tuning - song.recording_tuning))
-    return {"shift": shift} if shift else {}
-
-
 def facts(song: Song) -> dict:
     beats, unit = song.time_signature
     return {"bpm": song.bpm, "key": song.key, "tuning": song.tuning,
-            "recording_tuning": song.recording_tuning,
+            "recording_tuning": song.recording_tuning, "recording_key": song.recording_key,
             "bars": song.bars,
             "count_in_bars": song.count_in_bars, "time_signature": f"{beats}/{unit}",
             "notes": song.notes}

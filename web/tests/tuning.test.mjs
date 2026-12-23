@@ -30,3 +30,15 @@ test('the line under the title', () => {
   assert.equal(keyLine({ key: '', tuning: -1 }), 'tuned half a step down');
   assert.equal(keyLine({ key: '', tuning: 0 }), '');
 });
+
+test('the key the album recording sounds in: said, cleared, checked, and on the line', () => {
+  assert.equal(toForm({}).recording_key, '');
+  assert.deepEqual(changes({ ...toForm({ key: 'Dm' }), recording_key: ' C#m ' }, { key: 'Dm' }), { recording_key: 'C#m' });
+  assert.deepEqual(changes({ ...toForm({ recording_key: 'C#m' }), recording_key: '' }, { recording_key: 'C#m' }), { recording_key: '' });
+  const form = toForm({ bpm: 116, time_signature: '4/4', count_in_bars: 2 });
+  assert.equal(check({ ...form, recording_key: 'Ebm' }).recording_key, undefined);
+  assert.equal(check({ ...form, recording_key: 'D#' }).recording_key, undefined);
+  assert.equal(check({ ...form, recording_key: 'sort of C#' }).recording_key, 'Write it like C#m or Eb, or leave it empty.');
+  assert.equal(keyLine({ key: 'Dm', tuning: -2, recording_key: 'C#m' }), 'key Dm, tuned 1 step down (sounds Cm), the album sounds C#m');
+  assert.equal(keyLine({ key: 'Dm', tuning: 0, recording_key: '' }), 'key Dm');
+});

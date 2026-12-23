@@ -115,7 +115,8 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
         jobs.start()
         # Reading every song once fills the checksum cache, so the first person after a restart
         # does not wait for gigabytes of audio to be read.
-        threading.Thread(target=_warm, args=(engine, store), name="warm", daemon=True).start()
+        threading.Thread(target=_warm, args=(engine, store, previews), name="warm",
+                         daemon=True).start()
         started = False
         if drive:
             try:
@@ -188,11 +189,13 @@ async def _maybe(result: object) -> None:
         await result
 
 
-def _warm(engine: Engine, store: Store) -> None:
+def _warm(engine: Engine, store: Store, previews: Previews) -> None:
     from .page import set_page
 
     try:
         with Session(engine) as db:
             set_page(store, db)
+        # After the checksums: the copies at the pitch of the gig, behind anything asked for.
+        previews.warm()
     except Exception:  # noqa: BLE001 -- only a head start
         log.exception("reading the songs ahead of time failed")

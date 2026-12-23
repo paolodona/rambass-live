@@ -14,6 +14,7 @@ from typing import Any
 
 import yaml
 
+from .pitch import PitchShift, recording_shift
 from .project import SONG_SUBDIRS, ProjectError, slugify
 from .timeline import TempoChange, Timeline, parse_time_signature
 
@@ -428,6 +429,9 @@ class Song:
     #: What the album recording is tuned to, counted the same way. None is "nobody has
     #: said", which is not 0: the site shifts the recording by the difference.
     recording_tuning: int | None = None
+    #: The key the album recording *sounds* in ("C#m"), "" when nobody has said. With `key`
+    #: it says how far to move the recording better than the tunings do: `pitch.py`.
+    recording_key: str = ""
 
     # content
     sections: list[Section] = field(default_factory=list)
@@ -512,7 +516,7 @@ class Song:
         # written back over the modelled value on save.
         known = {
             "slug", "title", "album", "track", "tempo", "count_in", "bars", "key", "tuning",
-            "recording_tuning",
+            "recording_tuning", "recording_key",
             "sections", "drums", "source", "stems", "click", "gx100", "video",
             "status", "notes", "excluded", "reason", "character",
         }
@@ -545,6 +549,7 @@ class Song:
             tuning=int(data.get("tuning", 0) or 0),
             recording_tuning=None if data.get("recording_tuning") is None
             else int(data["recording_tuning"]),
+            recording_key=str(data.get("recording_key", "") or ""),
             sections=[Section.from_dict(s) for s in _as_list(data.get("sections"))],
             drums_origin=origin,
             drum_kit=str(drums.get("kit", "")),
@@ -594,6 +599,7 @@ class Song:
             **({"tuning": self.tuning} if self.tuning else {}),
             **({} if self.recording_tuning is None
                else {"recording_tuning": self.recording_tuning}),
+            **({"recording_key": self.recording_key} if self.recording_key else {}),
             "bars": self.bars,
             "tempo": {
                 "bpm": self.bpm,
@@ -644,6 +650,16 @@ class Song:
         out.update(self.extra)
         return out
 
+    # ── pitch ────────────────────────────────────────────────────────────
+    def recording_pitch(self) -> PitchShift:
+        return recording_shift(key=self.key, tuning=self.tuning,
+                               recording_key=self.recording_key,
+                               recording_tuning=self.recording_tuning)
+
+    def pitch_shift(self) -> int | None:
+        """Semitones that move the album recording to the pitch of the gig; None is unknown."""
+        return self.recording_pitch().shift
+
     # ── validation ───────────────────────────────────────────────────────
     def validate(self) -> None:
         problems = self.problems()
@@ -665,6 +681,8 @@ class Song:
         if self.recording_tuning is not None and not -12 <= self.recording_tuning <= 12:
             out.append("recording_tuning is in semitones, -12 to 12 "
                        f"(got {self.recording_tuning})")
+        if problem := self.recording_pitch().problem:
+            out.append(problem)
         if self.count_in_bars < 0:
             out.append("count_in.bars cannot be negative")
         seen: dict[tuple[int, float], str] = {}

@@ -1,0 +1,89 @@
+"""How far the recording is moved to sound at the pitch of the gig.
+
+Two ways to know it, and one answer: the keys, when somebody has said both (the key of the song is
+the shapes on the neck, so the gig sounds that key moved by the tuning; the recording's is what it
+sounds), else the difference of the two tunings. Tutti In Fila is the worked example: Dm shapes a
+step down sound Cm, the album (Dm shapes in Eb tuning) sounds C#m, so it goes down a semitone --
+the same as tuning -2 against recording_tuning -1."""
+
+from __future__ import annotations
+
+import pytest
+
+from rambass.manifest import Song
+from rambass.pitch import parse_key, recording_shift
+from rambass.project import ProjectError
+
+
+def song(**more) -> Song:
+    return Song.from_dict({"title": "Tutti In Fila", "bars": 90, **more})
+
+
+@pytest.mark.parametrize(("text", "wanted"), [
+    ("C#m", (1, True)), ("Dbm", (1, True)), ("Eb", (3, False)), ("D#", (3, False)),
+    ("e minor", (4, True)), ("Bb major", (10, False)), (" F♯m ", (6, True)), ("Cmaj", (0, False)),
+    ("Cb", (11, False)),
+])
+def test_a_key_is_read_with_sharps_or_flats(text, wanted):
+    assert parse_key(text) == wanted
+
+
+@pytest.mark.parametrize("text", ["", "H", "Em/G", "C#mm", "dorian"])
+def test_what_is_not_a_key_is_not_read_as_one(text):
+    assert parse_key(text) is None
+
+
+def test_tutti_in_fila_goes_down_a_semitone_by_either_route():
+    by_keys = recording_shift(key="Dm", tuning=-2, recording_key="C#m")
+    by_tunings = recording_shift(key="Dm", tuning=-2, recording_tuning=-1)
+    assert by_keys.shift == by_tunings.shift == -1
+    assert by_keys.problem == "" and "C#m" in by_keys.why and "Cm" in by_keys.why
+    # Manlio: Em shapes a step down sound Dm, the album (Em shapes in Eb) sounds Ebm.
+    assert recording_shift(key="Em", tuning=-2, recording_key="D#m").shift == -1
+    assert recording_shift(key="Em", tuning=-2, recording_key="Ebm").shift == -1
+
+
+def test_the_keys_win_over_the_tunings():
+    """A recording that was sped up is in no tuning at all; what it sounds is what counts."""
+    assert recording_shift(key="Dm", tuning=-2, recording_key="Dm", recording_tuning=-1).shift == -2
+
+
+@pytest.mark.parametrize(("recording", "wanted"), [
+    ("C", 0), ("Db", -1), ("B", 1), ("G", 5), ("F#", -6), ("Gb", -6), ("F", -5),
+])
+def test_the_shortest_way_and_a_tritone_goes_down(recording, wanted):
+    assert recording_shift(key="C", tuning=0, recording_key=recording).shift == wanted
+
+
+def test_major_against_minor_is_refused_and_the_tunings_stand_in():
+    found = recording_shift(key="Dm", tuning=-2, recording_key="C#", recording_tuning=-1)
+    assert found.shift == -1
+    assert found.problem == ("The key of the recording (C#) is major and the key of the song "
+                             "(Dm) is minor. Say both the same way, or leave the key of the "
+                             "recording empty.")
+    assert recording_shift(key="Dm", tuning=-2, recording_key="C#").shift is None
+
+
+def test_a_recording_key_that_is_not_a_key_is_said():
+    found = recording_shift(key="Dm", tuning=-2, recording_key="sort of C#")
+    assert found.shift is None and "not a key" in found.problem
+
+
+def test_without_a_key_of_the_song_the_tunings_answer():
+    found = recording_shift(key="", tuning=-2, recording_key="C#m", recording_tuning=-1)
+    assert found.shift == -1 and found.problem == ""
+
+
+def test_nothing_said_is_unknown():
+    assert recording_shift(key="Dm", tuning=-2).shift is None
+
+
+def test_the_manifest_keeps_it_and_refuses_a_mismatch():
+    tutti = song(key="Dm", tuning=-2, recording_key="C#m")
+    assert tutti.recording_key == "C#m" and tutti.pitch_shift() == -1
+    assert Song.from_dict(tutti.to_dict()).recording_key == "C#m"
+    assert "recording_key" not in song(key="Dm").to_dict()
+    assert song(key="Dm", tuning=-2, recording_tuning=-1).pitch_shift() == -1
+    assert song(key="Dm").pitch_shift() is None
+    with pytest.raises(ProjectError, match="is major and the key of the song"):
+        song(key="Dm", tuning=-2, recording_key="C#")

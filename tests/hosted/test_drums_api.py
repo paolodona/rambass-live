@@ -600,3 +600,137 @@ def test_the_part_can_be_had_with_one_track_for_each_drum(client, song):
     assert "attachment" in answer.headers["content-disposition"]
     assert "by-drum.mid" in answer.headers["content-disposition"]
     client.app.state.jobs.stop()
+
+
+# the pitch switch --------------------------------------------------------------------------
+def at_gig_pitch(song):
+    """The gig a step down, the album half a step down: the recording goes down a semitone."""
+    made = load_song(song.dir)
+    made.tuning, made.recording_tuning = -2, -1
+    save_song(made)
+
+
+def test_only_what_was_taken_from_the_recording_moves_to_the_gig_pitch(client, song,
+                                                                         monkeypatch):
+    """The drums are never shifted: not the stem, not the studio kit's take. The browser says
+    only "gig"; which side moves, and how far, is the server's."""
+    # Three different files, or the same bytes are one clip.
+    for seconds, name in enumerate(("stems/drums.wav", "stems/no_drums.wav", "qa/candidate.wav")):
+        tone(song.path(*name.split("/")), seconds=40.0 + seconds)
+    at_gig_pitch(song)
+    line_up(song)
+    warped(song)
+    cuts = []
+
+    def cut(source, target, start, duration, speed=100, shift=0):
+        cuts.append((source.name, speed, shift))
+        target.write_bytes(b"fLaC")
+
+    monkeypatch.setattr(routes, "cut_flac", cut)
+    verse = show(client)["sections"][1]
+
+    def get(side, **more):
+        answer = client.get(f"{URL}/clip", params={"side": side, "bar": 5, "beat": 3,
+                                                   "v": verse["clips"][side], **more})
+        assert answer.status_code == 200, answer.text
+        return answer
+
+    for side in ("ref", "ref-band", "cand", "cand-band"):
+        get(side, shift=-1)
+    assert cuts == [("drums.wav", 100, 0), ("no_drums.wav", 100, -1),
+                    ("candidate.wav", 100, 0), ("no_drums-aligned.wav", 100, -1)]
+    # A drum side asked at the gig pitch is the very file it always was.
+    cuts.clear()
+    assert get("ref").headers["etag"] == get("ref", shift=-1).headers["etag"]
+    assert cuts == []
+    # The band at the original pitch is a file of its own, and so is each speed.
+    assert get("ref-band").headers["etag"] != get("ref-band", shift=-1).headers["etag"]
+    get("ref-band", shift=-1, speed=50)
+    get("ref-band", shift=-1, speed=50)
+    assert cuts == [("no_drums.wav", 100, 0), ("no_drums.wav", 50, -1)]
+    assert client.get(f"{URL}/clip", params={"side": "ref-band", "bar": 5, "beat": 3,
+                                             "shift": 13}).status_code == 422
+
+
+def test_a_whole_recording_standing_in_for_the_drums_moves_too(client, song, monkeypatch):
+    tone(song.path("source", "take.wav"))
+    at_gig_pitch(song)
+    line_up(song)
+    cuts = []
+
+    def cut(source, target, start, duration, speed=100, shift=0):
+        cuts.append((source.name, shift))
+        target.write_bytes(b"fLaC")
+
+    monkeypatch.setattr(routes, "cut_flac", cut)
+    verse = show(client)["sections"][1]
+    client.get(f"{URL}/clip", params={"side": "ref", "bar": 5, "beat": 3,
+                                      "v": verse["clips"]["ref"], "shift": -1})
+    assert cuts == [("take.wav", -1)]
+
+
+def test_a_shifted_slow_cut_keeps_its_length_and_moves_its_pitch(tmp_path):
+    """Pitch and speed together: half speed is twice as long, an octave down is half the
+    frequency, and neither changes the other."""
+    try:
+        ffmpeg = ffmpeg_path()
+    except Exception:  # noqa: BLE001
+        pytest.skip("no ffmpeg")
+    if not shutil.which(str(ffmpeg)):
+        pytest.skip("no ffmpeg")
+    filters = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True,
+                             text=True).stdout
+    if " rubberband " not in filters:
+        pytest.skip("this ffmpeg has no rubberband")
+    source, target = tmp_path / "in.wav", tmp_path / "out.flac"
+    rate = 44100
+    wave_in = np.sin(2 * np.pi * 440 * np.arange(rate * 4) / rate) * 8000
+    with wave.open(str(source), "wb") as out:
+        out.setparams((1, 2, rate, 0, "NONE", ""))
+        out.writeframes(wave_in.astype("<i2").tobytes())
+    for speed, shift, seconds, pitch in ((50, -12, 4, 220), (100, -1, 2, 440 * 2 ** (-1 / 12))):
+        routes.cut_flac(source, target, 0.0, 2.0, speed=speed, shift=shift)
+        raw = subprocess.run([ffmpeg, "-v", "error", "-i", str(target), "-f", "s16le", "-"],
+                             capture_output=True, check=True).stdout
+        samples = np.frombuffer(raw, "<i2").astype(float)
+        assert abs(len(samples) - seconds * rate) <= rate // 100
+        middle = samples[rate // 2:len(samples) - rate // 2]
+        loudest = np.argmax(np.abs(np.fft.rfft(middle))) * rate / len(middle)
+        assert abs(loudest - pitch) < 3, (speed, shift, loudest)
+
+
+def test_a_shifted_cut_starts_where_the_plain_one_does(tmp_path):
+    """The band at the gig pitch still has to sit under the grid. Measured on the real bands of
+    Manlio and Tutti In Fila: rubberband's own delay is taken back, the shifted clip's onsets land
+    1.5-2.9 ms from the plain one's (one 1.45 ms envelope step), at the same length."""
+    try:
+        ffmpeg = ffmpeg_path()
+    except Exception:  # noqa: BLE001
+        pytest.skip("no ffmpeg")
+    if not shutil.which(str(ffmpeg)) or " rubberband " not in subprocess.run(
+            [ffmpeg, "-hide_banner", "-filters"], capture_output=True, text=True).stdout:
+        pytest.skip("no ffmpeg with rubberband")
+    rate = 44100
+    signal = np.zeros(rate * 6)
+    for at in np.arange(0.25, 5.5, 0.5):  # a plucked note every half second
+        n = np.arange(int(rate * 0.3))
+        signal[int(at * rate):int(at * rate) + len(n)] += (
+            np.sin(2 * np.pi * 330 * n / rate) * np.exp(-n / rate * 12) * 12000)
+    source = tmp_path / "in.wav"
+    with wave.open(str(source), "wb") as out:
+        out.setparams((1, 2, rate, 0, "NONE", ""))
+        out.writeframes(signal.astype("<i2").tobytes())
+
+    def onsets(shift):
+        target = tmp_path / f"{shift}.flac"
+        routes.cut_flac(source, target, 1.0, 4.0, shift=shift)
+        raw = subprocess.run([ffmpeg, "-v", "error", "-i", str(target), "-f", "s16le", "-"],
+                             capture_output=True, check=True).stdout
+        samples = np.abs(np.frombuffer(raw, "<i2").astype(float))
+        assert abs(len(samples) - 4 * rate) <= 1
+        loud = np.flatnonzero(samples > samples.max() * 0.3)
+        return loud[np.insert(np.diff(loud) > rate // 10, 0, True)] / rate
+
+    plain, moved = onsets(0), onsets(-1)
+    assert len(plain) == len(moved) == 8
+    assert np.max(np.abs(plain - moved)) < 0.006

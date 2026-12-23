@@ -12,6 +12,7 @@ import { comments } from '../lib/comments.js';
 import { historyPanel } from '../lib/history.js';
 import { uploader } from '../lib/upload.js';
 import { songPlayer } from '../lib/songplayer.js';
+import { pitchSwitch } from '../lib/pitch.js';
 
 /** A card's inside is drawn again only when this changes, so a comment never stops the music. */
 export function cardSignature(piece, song) {
@@ -87,7 +88,9 @@ export async function songScreen(root, route, app) {
       h('h1', { tabindex: -1 }, song.title),
       h('p', { class: 'lead' }, !song.total ? 'This song is left out of the set, so it needs nothing.'
         : left > 0 ? `${song.approved} of ${song.total} pieces done, ${left} to go.` : 'Every piece is done. This song is ready for the gig.'),
-      facts.length > 0 && h('p', { class: 'quiet' }, facts.join(', '))));
+      facts.length > 0 && h('p', { class: 'quiet' }, facts.join(', ')),
+      // One for the whole song: every player on the page, and in the editors over it, obeys it.
+      pitchSwitch(song)));
   }
 
   function drawRail() {

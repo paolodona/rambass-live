@@ -5,6 +5,7 @@
 // with the click, and the one from the recording. `audible` is the only place that pairs them.
 import { Kit } from '../lib/kit.js';
 import { rawFetch, songPath, ApiError } from '../api.js';
+import { shiftFor, onPitch } from '../lib/pitch.js';
 
 export const BAND_LEVEL = 0.5;
 export const SIDES = ['ref', 'ref-band', 'cand', 'cand-band'];
@@ -24,8 +25,13 @@ export const SPEEDS = [100, 75, 50];
 export class DrumPlayer {
   /** `hits(section)` -> [{at, drum, loud}] and `clicks(section)` -> [{at, one}] are asked over and
    *  over while it plays, so a change is heard the next time it comes round. */
-  constructor(ref, { hits, clicks, barOne, onState = () => {}, onError = () => {}, onKit = () => {}, Context } = {}) {
+  /** `shift` is the song's (the song page's `pitch.shift`): what brings the recording to the gig.
+   *  Whether it is used is the song's pitch switch; which sides it moves is the server's. */
+  constructor(ref, { hits, clicks, barOne, shift = 0, onState = () => {}, onError = () => {}, onKit = () => {}, Context } = {}) {
     Object.assign(this, { ref, hits, clicks, barOne, onState, onError, onKit });
+    this.gig = Number(shift) || 0;
+    // The other pitch is other clips: what plays starts again where it was, as for a speed.
+    this.quiet = this.gig ? onPitch(ref, () => this.#again()) : () => {};
     this.Context = Context || globalThis.AudioContext || globalThis.webkitAudioContext;
     this.how = { side: 'new', band: true, studio: false, click: false };
     this.levels = {};   // handed to the kit, which is only made at the first sound
@@ -55,7 +61,8 @@ export class DrumPlayer {
     if (!this.ctx) return;
     for (const [name, level] of Object.entries(audible(this.how))) this.gains[name].gain.setTargetAtTime(level, this.ctx.currentTime, 0.008);
   }
-  url(s, side) { return `${songPath(this.ref)}/drums/clip?side=${side}&bar=${s.bar}&beat=${s.beat}&v=${s.clips[side]}${this.speed === 100 ? '' : `&speed=${this.speed}`}${this.barOne === undefined ? '' : `&bar1=${this.barOne}`}`; }
+  get shift() { return shiftFor(this.ref, { shift: this.gig }); }
+  url(s, side) { return `${songPath(this.ref)}/drums/clip?side=${side}&bar=${s.bar}&beat=${s.beat}&v=${s.clips[side]}${this.speed === 100 ? '' : `&speed=${this.speed}`}${this.shift ? `&shift=${this.shift}` : ''}${this.barOne === undefined ? '' : `&bar1=${this.barOne}`}`; }
   /** A recording is another file at another speed, so what plays starts again where it was. */
   setSpeed(speed) { if (speed !== this.speed) { this.speed = speed; this.#again(); } }
   /** Go round a part of the section, or with null the whole of it. */
@@ -68,7 +75,7 @@ export class DrumPlayer {
   }
   async #clip(s, side) {
     if (!(s.clips && s.clips[side])) return null;
-    const v = `${s.clips[side]}@${this.speed}`;
+    const v = `${s.clips[side]}@${this.speed}@${this.shift}`;
     if (!this.clips.has(v)) {
       const get = (async () => {
         const res = await rawFetch(this.url(s, side));
@@ -164,5 +171,5 @@ export class DrumPlayer {
   }
   /** One hit now, for somebody who just made it. While it plays, it is heard in its place. */
   tap(drum, loud) { if (this.playing) return; this.#open(); this.ctx.resume(); this.kit.play(drum, 0, loud, this.direct); }
-  close() { this.stop(); this.loading += 1; if (this.ctx) this.ctx.close().catch(() => {}); this.ctx = null; this.clips.clear(); }
+  close() { this.quiet(); this.stop(); this.loading += 1; if (this.ctx) this.ctx.close().catch(() => {}); this.ctx = null; this.clips.clear(); }
 }

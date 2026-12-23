@@ -19,10 +19,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from ..audio import AudioError, ffmpeg_path
+from ..manifest import MANIFEST_NAME
 from ..songfiles import AUDIO, PROJECT_REF, suffix
 from .db.models import FileVersion
+from .pitch import recorded, song_pitch
 from .room import Room
-from .store import Store, StoreError
+from .store import UNREADABLE, Store, StoreError
 
 log = logging.getLogger("live.previews")
 
@@ -97,7 +99,8 @@ class Previews:
 
     def request(self, ref: str, path: str, sha: str, *, waiting: bool = True,
                 shift: int = 0) -> None:
-        name = copy_name(sha, shift)
+        """An empty `path` asks for the shifted copies of the whole song `ref`."""
+        name = copy_name(sha, shift) if path else f"warm:{ref}"
         with self._wake:
             if self._stopping or name == self._running:
                 return
@@ -110,11 +113,46 @@ class Previews:
             self._wake.notify_all()
 
     def on_change(self, row: FileVersion) -> None:
-        """Store listener: get the big ones ready before somebody presses play."""
-        if (row.removed or row.ref == PROJECT_REF or not row.path.startswith(WARM)
-                or suffix(row.path) not in AUDIO - DIRECT or self.ready(row.sha256)):
+        """Store listener: get the big ones ready before somebody presses play, and the copies at
+        the pitch of the gig of a song that has one, so flicking the switch is instant."""
+        if row.removed or row.ref == PROJECT_REF:
+            return
+        if row.path == MANIFEST_NAME or recorded(row.path):
+            self._warm_later(row.ref)
+        if (not row.path.startswith(WARM) or suffix(row.path) not in AUDIO - DIRECT
+                or self.ready(row.sha256)):
             return
         self.request(row.ref, row.path, row.sha256, waiting=False)
+
+    def warm(self) -> None:
+        """At start-up: the copies at the pitch of the gig of every song that has a shift."""
+        for ref in self.store.refs():
+            self._warm_later(ref)
+
+    def _warm_later(self, ref: str) -> None:
+        """In the worker, not the writer: listing a song can mean hashing its audio."""
+        self.request(ref, "", "", waiting=False)
+
+    def _warm_song(self, ref: str) -> None:
+        """Ask for the shifted copy of everything the switch moves. Only into room the cache has:
+        a guess must never push out a copy somebody is listening to."""
+        try:
+            shift = song_pitch(self.store.song(*ref.split("/"))).get("shift", 0)
+        except (*UNREADABLE, StoreError, OSError):
+            return  # a song.yaml that does not load says so on its own page
+        if not shift:
+            return
+        used = sum(p.stat().st_size for p in self.folder.glob("*.m4a")) if self.folder.is_dir() \
+            else 0
+        for path in self.store.files(ref):
+            if not recorded(path):
+                continue
+            sha = self.store.version(ref, path)
+            if sha is None or self.ready(sha, shift):
+                continue
+            if used >= self.keep_bytes:
+                return
+            self.request(ref, path, sha, waiting=False, shift=shift)
 
     def wait_idle(self, timeout: float = 10) -> bool:
         with self._wake:
@@ -136,7 +174,10 @@ class Previews:
                 self._running = name
             failed = False
             try:
-                self._make(ref, path, sha, shift)
+                if path:
+                    self._make(ref, path, sha, shift)
+                else:
+                    self._warm_song(ref)
             except (AudioError, StoreError, OSError, subprocess.SubprocessError) as exc:
                 log.warning("no preview of %s %s: %s", ref, path, exc)
                 failed = True

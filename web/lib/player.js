@@ -5,6 +5,7 @@ import { rawFetch, previewUrl, fileUrl, API, ApiError } from '../api.js';
 import { h } from './dom.js';
 import { problem } from './ui.js';
 import { clock } from './clock.js';
+import { shiftFor, onPitch, pitchLine } from './pitch.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -41,15 +42,6 @@ export function stopAll() {
   playing.clear();
 }
 
-/** What has been done to the pitch of what is playing, or '' when there is nothing to say. */
-export function pitchLine({ shift, pitch_unknown: unknown } = {}) {
-  if (unknown) return 'Original pitch: nobody has said in Song facts what this recording is tuned to.';
-  if (!shift) return '';
-  const steps = Math.abs(shift) / 2;
-  const much = steps === 0.5 ? 'half a step' : `${steps} step${steps > 1 ? 's' : ''}`;
-  return `Shifted ${much} ${shift < 0 ? 'down' : 'up'} to match the gig.`;
-}
-
 /**
  * An audio player for one output. Returns {el, media, seek(seconds)}; `media` emits the usual
  * events, so a card can follow along with it.
@@ -57,7 +49,8 @@ export function pitchLine({ shift, pitch_unknown: unknown } = {}) {
 export function audioPlayer(ref, output) {
   const media = h('audio', { preload: 'none' });
   solo(media);
-  let shift = output.shift || 0;
+  // The pitch is the song's (lib/pitch.js), never this player's: one switch at the top moves all.
+  let shift = shiftFor(ref, output);
   const address = () => previewUrl(ref, output.path, output.sha256, shift);
   const note = h('p', { class: 'player-note', role: 'status' });
   const time = h('span', { class: 'player-time' }, '0:00');
@@ -70,23 +63,29 @@ export function audioPlayer(ref, output) {
     label, h('span', { class: 'sr' }, ` ${output.label}`));
   const el = h('div', { class: 'player' }, toggle,
     h('div', { class: 'player-main' }, h('span', { class: 'player-name' }, output.label), bar), time, note, media);
-  const said = h('span', {}, pitchLine(output));
-  const swap = output.shift ? h('button', { type: 'button', class: 'btn small', 'data-focus': `pitch-${output.path}` }, 'Hear the original pitch') : null;
-  if (said.textContent) el.append(h('p', { class: 'player-note' }, said, swap && [' ', swap]));
-  swap?.addEventListener('click', () => {
-    shift = shift ? 0 : output.shift;
-    said.textContent = shift ? pitchLine(output) : 'Original pitch, not the one of the gig.';
-    swap.textContent = shift ? 'Hear the original pitch' : 'Hear it at the gig pitch';
-    // The other copy is another file: it is fetched at the next press of Play.
-    media.pause(); ready = false; turn += 1; busy = false;
-    media.removeAttribute('src'); media.load?.(); note.textContent = '';
-  });
-  let ready = false; let busy = false; let turn = 0;
+  const said = h('span', {}, pitchLine(ref, output));
+  if (said.textContent) el.append(h('p', { class: 'player-note' }, said));
+  let ready = false; let busy = false; let turn = 0; let resume = null;
+
+  /** The other copy is another file: forget this one. */
+  function drop() { media.pause(); ready = false; turn += 1; busy = false; media.removeAttribute('src'); media.load?.(); note.textContent = ''; }
+  if (output.shift) {
+    onPitch(ref, () => {
+      said.textContent = pitchLine(ref, output);
+      if (!ready || shift === shiftFor(ref, output)) return;
+      const playing = !media.paused; const at = media.currentTime || 0;
+      drop();
+      // Playing, it carries on from the same moment at the other pitch; paused, the next Play does.
+      if (playing) seek(at); else resume = at;
+    }, () => el.isConnected);
+  }
 
   async function load() {
+    if (ready && shift !== shiftFor(ref, output)) drop();   // switched while it was off the page
     if (ready || busy) return ready;
     busy = true;
     note.replaceChildren();
+    shift = shiftFor(ref, output);
     const mine = turn; const url = address();
     try {
       const ok = await preparePreview(url, {
@@ -95,11 +94,15 @@ export function audioPlayer(ref, output) {
       });
       if (mine !== turn) return false;
       ready = ok;
-      if (ready) { media.src = url; note.textContent = ''; }
+      if (ready) {
+        media.src = url; note.textContent = '';
+        if (resume !== null) { const at = resume; resume = null; whenKnown(() => { media.currentTime = at; }); }
+      }
     } catch (err) { if (mine === turn) note.replaceChildren(problem(err)); }
     busy = false;
     return ready;
   }
+  const whenKnown = (go) => { if (media.readyState >= 1) go(); else media.addEventListener('loadedmetadata', go, { once: true }); };
   async function play() {
     if (!await load()) return;
     try { await media.play(); } catch (err) {
@@ -130,9 +133,9 @@ export function audioPlayer(ref, output) {
   bar.addEventListener('input', () => { media.currentTime = Number(bar.value); });
 
   async function seek(seconds) {
+    resume = null;
     if (!await load()) return;
-    const go = () => { media.currentTime = Math.max(0, seconds); };
-    if (media.readyState >= 1) go(); else media.addEventListener('loadedmetadata', go, { once: true });
+    whenKnown(() => { media.currentTime = Math.max(0, seconds); });
     await play();
   }
   return { el, media, seek };

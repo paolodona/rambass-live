@@ -6,6 +6,7 @@
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { act, button, confirmDialog, problem } from '../lib/ui.js';
 import { audioPlayer, stopAll } from '../lib/player.js';
+import { pitchSwitch } from '../lib/pitch.js';
 import { jobWidget } from '../lib/jobs.js';
 import { recordingUpload } from '../lib/recording.js';
 import { person, plural } from '../lib/state.js';
@@ -40,7 +41,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const barOne = markedBar1(ctx.drafts.get(`${ref}.byear`)) ?? ctx.drafts.get(`${ref}.lyrics.sound`)?.bar1;
   const at = (path = '') => { const q = [scratch && !path && 'scratch=true', barOne !== undefined && `bar1=${barOne}`].filter(Boolean); return `${base}${path}${q.length ? `?${q.join('&')}` : ''}`; };
   const st = { page: null, model: null, at: 0, side: 'original', band: true, click: false, studio: false, together: true, picked: null, grid: 0, extra: new Set(), waves: new Map(), notice: null, busy: false, looked: 0, jobs: [] };
-  const player = new DrumPlayer(ref, { barOne,
+  const player = new DrumPlayer(ref, { barOne, shift: song.pitch?.shift,
     hits: (s) => st.model.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })),
     clicks: (s) => s.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => ({ at: b.start - s.start + i * b.beat_seconds, one: !i }))).filter((c) => c.at > -0.001 && c.at < s.duration - 0.001),
     onState: () => { paintPlay(); cancelAnimationFrame(frame); frame = requestAnimationFrame(follow); },
@@ -57,7 +58,8 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const body = h('div', { class: 'dr-body' }, h('p', { class: 'loading' }, 'Loading'));
   const status = h('div', { class: 'dr-said', role: 'status' });
   const dialog = h('dialog', { class: 'drums', 'aria-labelledby': 'dr-title' },
-    h('header', { class: 'dr-top' }, h('h1', { id: 'dr-title' }, `${song.title}: drums`), button('Close', { class: 'small', onclick: () => leave() })), body);
+    // The song's own switch, over the song page it covers: the band moves, the drums never do.
+    h('header', { class: 'dr-top' }, h('h1', { id: 'dr-title' }, `${song.title}: drums`), pitchSwitch(song), button('Close', { class: 'small', onclick: () => leave() })), body);
   document.body.append(dialog);
   dialog.showModal();
   document.documentElement.classList.add('drums-open');

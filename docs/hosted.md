@@ -149,7 +149,7 @@ the `PUT` routes that take a file.
 | GET `/songs/{album}/{folder}` | `SongPage` |
 | GET `/songs/{album}/{folder}/file?path=&v=` | the bytes; Range; `v`=sha gives immutable caching |
 | GET `/songs/{album}/{folder}/preview?path=` | m4a for an audio file; Range; 202 `{status:"preparing"}` while encoding |
-| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, tuning?, recording_tuning? (semitones or "unknown"), bars?, count_in_bars?, time_signature?, notes?}` |
+| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, tuning?, recording_key? ("" clears it), recording_tuning? (semitones or "unknown"), bars?, count_in_bars?, time_signature?, notes?}` |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/approval` | body `{fingerprint}`; 409 if it moved |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/claim` | who is on it; claims never block anybody |
 | POST `/songs/{album}/{folder}/pieces/{key}/comments` | `{text}`; DELETE `/comments/{id}` own only |
@@ -177,8 +177,8 @@ not in `setlists/gig.yaml` come last in `order` with `position: null`.
 
 `SongRow`: `{ref, title, album, origin, position, minutes, approved, total, pieces:[{key,state,check_again,claimed_by}], problem}`.
 `problem` is null, or a sentence for a song the site cannot read; its `pieces` are empty then.
-`SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,tuning,recording_tuning,bars,count_in_bars,time_signature,notes},
-sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
+`SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,tuning,recording_key,recording_tuning,bars,count_in_bars,time_signature,notes},
+pitch:{shift}|{pitch_unknown}|{}, sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
 `drive.state` is `synced|waiting|failed|off`.
 `SongPage` also has `recording`, where the original recording goes, in the shape of `upload` (null for an a cappella song and one
 left out of the set), so it can be sent whatever state the cards are in (`web/lib/recording.js`); and `no_words`, `title_only`.
@@ -392,7 +392,7 @@ A pedal change can only be at the start of a bar, also where a section starts in
 | PUT `/edits` `{base_version, edits, sections}` | all or nothing; answers like GET. `edits`: `{kind: missing-hit, extra-hit, swap-hit or velocity, bar, beat, instrument, swap_to?, velocity?}`; `sections`: `{bar, beat, hats?, voicing?, backbeat?}` |
 | POST `/notes`, POST `/notes/act` `{key, action, base_version?}` | promote, demote, dismiss, reopen, remove. Only promote and demote change the part, so only they take `base_version` |
 | PUT `/done` `{bar, beat, done}` | no `base_version`: two people ticking different sections both count |
-| GET `/clip?side=&bar=&beat=&v=` | one section of `ref`, `ref-band`, `cand` or `cand-band` as FLAC, cut on that side's own clock |
+| GET `/clip?side=&bar=&beat=&v=&speed=&shift=` | one section of `ref`, `ref-band`, `cand` or `cand-band` as FLAC, cut on that side's own clock. `shift` not 0 asks for the gig pitch: only a side taken from the recording moves, by the song's shift (see The pitch of the recording) |
 
 * The grid is computed (`drum_jobs.build`), it is what `drums_rebuild` would write now. The steps and settings are those of
   `drums clean`, `consolidate` and `restore`, held to them byte for byte by `tests/hosted/test_drums_build.py`.
@@ -414,7 +414,31 @@ A pedal change can only be at the start of a bar, also where a section starts in
 
 ## The pitch of the recording
 
-`tuning` (the gig) and `recording_tuning` (the album) both count semitones from standard. A song
-page marks the outputs that are the recording or were taken from it (not the drums) with
-`shift: tuning - recording_tuning`, or `pitch_unknown: true`. `GET .../preview?path=&shift=` makes
-that copy with ffmpeg's `rubberband`, at the same length. The backing track is never shifted.
+How far the recording moves to sound like the gig is one pure function, `rambass.pitch.recording_shift`
+(`Song.pitch_shift()`). When `key` (the shapes on the neck) and `recording_key` (what the album *sounds*,
+`C#m`; sharps and flats both) are both said, the gig sounds `key` moved by `tuning`, and the shift is the shortest
+way from `recording_key` to that, -6..+5 (a tritone goes down). A major key against a minor one is refused in a
+sentence (`Song.problems()`, so the facts PATCH answers 422) and the tunings stand in. Otherwise it is
+`tuning - recording_tuning`, both counted from standard. Tutti In Fila: Dm a step down sounds Cm, the album sounds
+C#m, so -1 either way.
+
+What moves is decided in one place, `hosted/pitch.py:recorded`: the recording and what was taken from it
+(`source/*`, `practice/*`, `qa/in-context.wav`, `stems/*` but `stems/drums.*` and `stems/parts/*`). The drums never
+move: not the stem, not its parts, not `qa/candidate.wav`, not the kit's samples. The backing track is made at the
+pitch of the gig. A song page says `pitch` once for the song and marks each such output with `shift`, or
+`pitch_unknown: true`. `GET .../preview?path=&shift=` makes that copy with ffmpeg's `rubberband`, at the same
+length; `/drums/clip?shift=` cuts with the same filter (`previews.pitch_filter`), before `atempo`, and only for a
+side whose file `recorded` says moves (a whole recording standing in for `ref` does, the drum stem does not), by the
+song's own shift whatever number the browser sent. The shift is part of the clip's name. Measured on the bands of
+Manlio and Tutti In Fila: a shifted clip's onsets land 1.5-2.9 ms from the plain one's, at the same length.
+
+The page has **one switch per song**, "Gig pitch" / "Original pitch", at the top of the song and of the drum and
+lyrics editors over it (`web/lib/pitch.js`, kept per song in the browser as the draft `${ref}.pitch`, gig by
+default). Every player asks it and follows a flick: an `<audio>` player keeps its place and whether it was playing,
+the by-ear tools and the drum clips fetch the other copy and carry on from the same moment. The browser only says
+gig or original; the server says what moves and how far.
+
+The copies at the gig pitch are made before anybody asks, behind anything somebody waits for: at start-up and
+whenever `song.yaml` or a recorded file changes, for a song with a shift (`Previews.warm`). Only into room the cache
+has, so a guess never pushes out a copy somebody is listening to. Manlio's whole recording takes about 27 s to shift
+on a desktop, against 8 s for the plain copy.

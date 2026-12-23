@@ -338,3 +338,6 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 @media (max-width: 40rem) { .show-stops, .show-why { padding-left: 0; } }
 .needs li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; max-width: 28rem; border-top: 1px solid var(--line); min-height: 44px; }
 .needs a { padding: .5rem 0; }
+/* The pitch switch at the top of a song: obeyed by every player of it. */
+.pitch { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .4rem 0; }
+.pitch .btn[aria-pressed='true'] { background: var(--tape); border-color: var(--tape); color: var(--marker); }
