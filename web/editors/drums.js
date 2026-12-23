@@ -218,7 +218,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   /** From `part` of the way through the section; without one, start or stop. */
   function play(part) {
     if (part === undefined && player.playing) { player.stop(); return; }
-    player.play(s(), part || 0).then(waves).catch((err) => { player.stop(); say(problem(err)); });
+    player.play(s(), part).then(waves).catch((err) => { player.stop(); say(problem(err)); });
   }
   function side(which) { if (which === 'original' && !can('ref')) return; st.side = which; tune(); }
   function toggle(name) { st[name] = !st[name]; tune(); }

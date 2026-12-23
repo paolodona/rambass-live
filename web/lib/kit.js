@@ -145,6 +145,9 @@ export const chokes = (name) => ({
   crash_choke: ['crash', 'crash_2'], china_choke: ['china'],
 }[name] || []);
 
+/** The recorded kit has fewer toms than a part can name, so these play one recording faster. */
+const FASTER = { tom_highest: 1.26, tom_high: 1.12 };
+
 export class Kit {
   constructor(ctx, out) {
     this.levels = {}; this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
@@ -182,6 +185,7 @@ export class Kit {
     for (const v of this.ringing) if (chokes(name).includes(v.name) && v.at < at) this.#stop(v, at);
     const source = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
     source.buffer = this.buffer(name, velocity);
+    if (this.samples.has(name) && FASTER[name]) source.playbackRate.value = FASTER[name];
     gain.gain.value = gainOf(velocity) * (this.levels[name] ?? 1);
     source.connect(gain); gain.connect(out);
     const voice = { name, at, source, gain };

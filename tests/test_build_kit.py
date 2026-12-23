@@ -40,3 +40,9 @@ def test_the_site_serves_what_the_builder_makes():
     synthetic kit."""
     static = pytest.importorskip("rambass.hosted.static")
     assert static.is_servable("kit/kit.json") and static.is_servable("kit/snare-2.flac")
+
+
+def test_no_drum_borrows_the_closed_hat_for_the_foot():
+    """The kit has no foot hi-hat. A shorter closed one sounded the same, so the grid makes
+    its own."""
+    assert "hihat_pedal" not in kit.DRUMS

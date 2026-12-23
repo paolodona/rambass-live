@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DrumPlayer } from '../editors/drums-player.js';
 import { loopSpan, DrumModel } from '../editors/drums-model.js';
+import { Kit } from '../lib/kit.js';
 
 // Two bars of 4 beats at 60 BPM.
 const section = { bar: 1, beat: 1, start: 0, duration: 8, bars: [{ bar: 1, start: 0, beats: 4, beat_seconds: 1 }, { bar: 2, start: 4, beats: 4, beat_seconds: 1 }], clips: { ref: 'r' }, original: { duration: 8 } };
@@ -18,7 +19,7 @@ class FakeContext {
   #node(more = {}) { const p = () => ({ value: 1, setTargetAtTime(v) { this.value = v; } }); return { gain: p(), threshold: p(), ratio: p(), attack: p(), release: p(), connect() {}, disconnect() {}, ...more }; }
   createGain() { return this.#node(); } createDynamicsCompressor() { return this.#node(); }
   createBuffer(_, n) { const data = new Float32Array(n); return { getChannelData: () => data }; }
-  createBufferSource() { const s = this.#node({ start: (at, offset = 0) => { s.at = at; s.offset = offset; this.started.push(s); }, stop: (at) => { s.until = at; } }); return s; }
+  createBufferSource() { const s = this.#node({ playbackRate: { value: 1 }, start: (at, offset = 0) => { s.at = at; s.offset = offset; this.started.push(s); }, stop: (at) => { s.until = at; } }); return s; }
   async decodeAudioData() { return { clip: true }; }
   async resume() {} async close() {}
 }
@@ -77,4 +78,23 @@ test('a hit dragged to another row changes drum, and can change time in the same
   m.move(s, { bar: 1, beat: 2, drum: 'tom_mid' }, { bar: 1, beat: 3, drum: 'tom_low' });
   assert.deepEqual(m.hits(s).map((x) => [x.beat, x.drum]), [[3, 'tom_low']]);
   m.undo(); assert.equal(m.dirty, false);
+});
+
+test('play starts at the loop, also when asked for the start of the section', async (t) => {
+  const { p } = await player(t, []);
+  p.setLoop({ from: 0.25, to: 0.5 });
+  await p.play(section, 0);
+  assert.equal(clips()[0].offset, 2);
+  p.stop(); await p.play(section, 0.375);
+  assert.equal(clips().at(-1).offset, 3);
+});
+
+test('toms that share a recording are still told apart by pitch, the higher the higher', async () => {
+  const ctx = new FakeContext(); const kit = new Kit(ctx, {});
+  const buffer = { clip: true };
+  for (const name of ['tom_highest', 'tom_high', 'tom_high_mid', 'snare']) kit.samples.set(name, [{ upto: 127, buffer }]);
+  const rate = (name) => { const s = kit.play(name, 0, 100).source; return s.playbackRate?.value ?? 1; };
+  const [highest, high, mid, snare] = ['tom_highest', 'tom_high', 'tom_high_mid', 'snare'].map(rate);
+  assert.ok(highest > high && high > mid, `${highest} ${high} ${mid}`);
+  assert.equal(mid, 1); assert.equal(snare, 1);
 });

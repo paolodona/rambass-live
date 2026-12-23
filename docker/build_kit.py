@@ -40,7 +40,6 @@ DRUMS = {
     "snare": ("Snare 1", 0.8, 0.95),
     "snare_electric": ("Snare 2", 0.8, 0.95),
     "hihat_closed": ("Hi-hat closed", 0.35, 0.45),
-    "hihat_pedal": ("Hi-hat closed", 0.12, 0.3),
     "hihat_open": ("Hi-hat open", 1.4, 0.5),
     "tom_highest": ("Tom 1", 1.2, 0.85),
     "tom_high": ("Tom 1", 1.2, 0.85),

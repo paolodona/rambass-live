@@ -115,7 +115,9 @@ export class DrumPlayer {
   #round(at, from) {
     const s = this.section; const length = (roundLength(s, this.how.side) * 100) / this.speed;
     const first = this.loop ? this.loop.from : 0; const end = (this.loop ? this.loop.to : 1) * length;
-    const skip = Math.min(end - 0.001 * length, Math.max(0, from ?? first) * length);
+    // A place outside what goes round (the start of the section, say) means the start of it.
+    const inside = from !== undefined && from >= first && from * length < end;
+    const skip = (inside ? from : first) * length;
     const sources = Object.entries(this.sounds).map(([side, buffer]) => {
       const source = this.ctx.createBufferSource(); source.buffer = buffer; source.connect(this.gains[side]);
       source.start(at, skip); source.stop(at + end - skip);
