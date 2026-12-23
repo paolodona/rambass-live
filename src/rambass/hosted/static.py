@@ -14,7 +14,7 @@ from starlette.types import Scope
 
 ALLOWED_EXTENSIONS = frozenset(
     {".js", ".mjs", ".css", ".html", ".woff2", ".wasm", ".json", ".webmanifest", ".svg", ".png",
-     ".jpg", ".webp", ".ico"})
+     ".jpg", ".webp", ".ico", ".flac"})
 DENIED_SEGMENTS = frozenset({"tests"})
 
 

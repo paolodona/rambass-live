@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 from rambass.drummap import CANONICAL
 
 spec = importlib.util.spec_from_file_location(
@@ -31,3 +33,10 @@ def test_the_kit_file_is_read_with_its_namespace(tmp_path):
         "<min>0</min><max>0.5</max></layer></instrument></instrumentList></drumkit_info>",
         encoding="utf-8")
     assert kit.instruments(tmp_path / "drumkit.xml") == {"Snare 1": [("1.flac", 0.25)]}
+
+
+def test_the_site_serves_what_the_builder_makes():
+    """It serves an allow-list of endings, and a sample it refuses is a silent fall back to the
+    synthetic kit."""
+    static = pytest.importorskip("rambass.hosted.static")
+    assert static.is_servable("kit/kit.json") and static.is_servable("kit/snare-2.flac")
