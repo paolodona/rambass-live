@@ -275,6 +275,21 @@ def test_a_change_of_metre_labels_every_beat_by_its_own_bar():
     assert max(abs(b.at - truth[(b.bar, b.beat)]) for b in found) * 1000 < 3.0
 
 
+def test_thinning_counts_beats_in_each_bars_own_metre():
+    """`rambass align --fit --every-beats` counted beats with the first bar's metre, so after a
+    change to 3/4 it kept the wrong ones (review of 0d4b6b3)."""
+    from rambass.timeline import TempoChange
+
+    timeline = Timeline(bpm=120.0, changes=[TempoChange(bar=3, time_signature=(3, 4))])
+    every = [Anchor(bar, at=0.0, beat=float(beat)) for bar in range(1, 6)
+             for beat in range(1, timeline.time_signature_at(bar)[0] + 1)]
+    kept = beats.every_nth_beat(every, timeline, 2)
+    # Bars 1-2 are 4/4 (beats 0-7), bars 3-5 are 3/4 (beats 8-16): every second one of those.
+    assert [(a.bar, a.beat) for a in kept] == [
+        (1, 1.0), (1, 3.0), (2, 1.0), (2, 3.0), (3, 1.0), (3, 3.0), (4, 2.0), (5, 1.0), (5, 3.0)]
+    assert beats.every_nth_beat(every, timeline, 1) == every
+
+
 class _Unmarked:
     """A song with stems and no bar 1 anywhere."""
 

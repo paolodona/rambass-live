@@ -361,7 +361,12 @@ bar 1 — before the warp, so the warp runs once with the new map. It keeps bar 
 true}` measures over a hand-moved map on request. There is no PC `align_fit` any more.
 **The site never guesses bar 1.** With no bar 1 in align.yaml the fit is not queued and refuses
 if asked (`beats.NO_BAR_ONE`); the page offers "Write out the drums", whose transcription measures
-it, and a bar-1-only map written later starts the fit (`MAP` is in `FIT_WATCHED`). Measured: the
+it — **on the drum stem alone too**, because nothing the site makes is a part stem and the
+single-stem path used to write nothing, so the button looped (0.364 s on Tutti In Fila and 0.708 s
+on Manlio from the drum stems alone, against 0.352 and 0.692 from parts) — and a bar-1-only map
+written later starts the fit (`MAP` is in `FIT_WATCHED`). A transcription of the current stem that
+still left no bar 1 could not measure it, so the page stops offering it and asks for bar 1 by ear
+(`align_jobs.BAR_ONE_UNHEARD`). Measured: the
 first-strong-hit guess put Tutti In Fila's bar 1 at 14.270 s against the true 0.352 s (drums enter
 at bar 7) and the map still looked healthy (517 anchors, 39 ms leave-one-out) — while the
 transcription, the lyrics editor and the drums page all read align.yaml's bar 1 as measured. The

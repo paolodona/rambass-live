@@ -481,7 +481,6 @@ def _write_align(song, anchor: float, report: dict) -> None:
 
 
 def cmd_drums_transcribe(args: argparse.Namespace) -> int:
-    from .analyze import analyze_tempo
     from .midiio import write_drum_midi
     from .transcribe import (
         bands_with_hat_delta,
@@ -533,12 +532,19 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
             _say(f"{song.slug}: no stems/drums.* — run `rambass stems` first")
             continue
 
-        offset = args.offset
+        # Bar 1 the same way as the part path: a stored one first (a human may have corrected
+        # it by ear), else measured on the stem. Not `analyze_tempo().downbeat_time`, the first
+        # strong hit among eight beats, which `analyze.find_grid_anchor` exists to replace. And
+        # written down when the part holds it up, because this is the path a song brought in
+        # through the site takes (it has no part stems), and the site never guesses bar 1.
+        offset, anchor_report = args.offset, {}
         if offset is None:
-            analysis = analyze_tempo(stem)
-            offset = analysis.downbeat_time
-            _say(f"── {song.title}: first downbeat at {offset:.3f}s "
-                 f"(detected {analysis.bpm:.1f} BPM, manifest says {song.bpm:g})")
+            offset = None if args.file else song.align_anchor()
+            if offset is None:
+                offset, anchor_report = detect_anchor(stem, song.bpm)
+                _say(f"── {song.title}: bar 1 measured at {offset:.3f}s")
+            else:
+                _say(f"── {song.title}: bar 1 at {offset:.3f}s, from practice/align.yaml")
         else:
             _say(f"── {song.title}: offset {offset:.3f}s")
 
@@ -547,9 +553,20 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
             detect_cymbals=not args.no_cymbals,
             follow=not args.no_follow,
         )
+        report.anchor_seconds = offset
+        report.anchor_report = anchor_report
         _say(report.summary())
+        holds = report.confidence.get("ratio", 0) >= 1.8
+        if anchor_report and holds and not args.file:
+            _write_align(song, offset, anchor_report)
+            _say(f"   recorded the anchor in {song.path('practice', 'align.yaml')}")
+        if not holds:
+            _say("   ^ this part does not sit on beats. Do not build on it — "
+                 "re-measure the anchor (docs/drums.md) before going further.")
         target = song.drum_midi_path("raw")
         write_drum_midi(target, performance, load_drum_map(song.drum_map, project))
+        if not args.file:
+            _stamp(song, target, "drums transcribe", [stem])
         _say(f"→ {target}  ({len(performance.hits)} hits)")
         _mark(song, "drums_midi", "wip")
     return 0
@@ -749,7 +766,7 @@ def cmd_align(args: argparse.Namespace) -> int:
         warp_bed,
         warp_song,
     )
-    from .beats import NO_BAR_ONE, fit_song
+    from .beats import NO_BAR_ONE, every_nth_beat, fit_song
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
@@ -779,9 +796,7 @@ def cmd_align(args: argparse.Namespace) -> int:
             found = fit_song(song, keep_bar_one=args.keep_bar_one, lam=args.lam)
             fitted = found.amap
             if args.every_beats > 1:
-                per = timeline.time_signature[0]
-                fitted.anchors = [a for a in fitted.anchors if a.position == (1, 1.0) or (
-                    ((a.bar - 1) * per + int(a.beat) - 1) % args.every_beats == 0)]
+                fitted.anchors = every_nth_beat(fitted.anchors, timeline, args.every_beats)
                 # The residual saved with the map describes the map that is saved.
                 fitted.residual_max_ms, fitted.residual_mean_ms = residual_holdout_ms(
                     fitted, timeline)

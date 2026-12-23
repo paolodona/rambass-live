@@ -65,8 +65,10 @@ also download their models.
 **Finding the beats is not a job for the PC any more** (2026-12-23). It needed librosa, which is why
 it was here; `rambass.beats` does it in numpy, so the site does it itself whenever the drums are
 split off and bar 1 is known, and lines up the band and the original drums after it (docs/hosted.md,
-Jobs). Bar 1 still comes from here: "Write out the drums" measures it and writes it into
-`practice/align.yaml`, and that is what lets the site find the rest. An old worker that still
+Jobs). Bar 1 still comes from here: "Write out the drums" measures it and, when the part it places
+sits on beats, writes it into `practice/align.yaml` -- with or without part stems -- and that is
+what lets the site find the rest. When it ran on the current drum stem and could not, the site stops
+offering it and asks for bar 1 by ear. An old worker that still
 offers it is not asked for it, and a job of that kind left waiting from before is taken over by the
 site when it starts, with what it was asked. `rambass align <song> --fit` on this PC runs the same
 code, and guesses bar 1 only with `--refit-bar-one`.

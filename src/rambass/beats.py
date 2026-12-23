@@ -355,6 +355,21 @@ def fit_map(drums: Envelope, timeline: Timeline, *, bars: int, start_at: float |
 
 
 # ── lined up? ─────────────────────────────────────────────────────────────
+def every_nth_beat(anchors: list[Anchor], timeline: Timeline, every: int) -> list[Anchor]:
+    """Keep bar 1 and every *every*-th beat after it (``rambass align --fit --every-beats``).
+
+    Beats are counted in each bar's own metre, as :func:`find_beats` labels them: counted with the
+    first bar's, a change to 3/4 kept the wrong beats from there on."""
+    if every <= 1:
+        return list(anchors)
+    starts, total = {}, 0
+    for bar in range(1, max((a.bar for a in anchors), default=1) + 1):
+        starts[bar] = total
+        total += timeline.time_signature_at(bar)[0]
+    return [a for a in anchors if a.position == (1, 1.0)
+            or (starts.get(a.bar, 0) + int(a.beat) - 1) % every == 0]
+
+
 def onset_times(env: Envelope, *, gap: float = 0.05, strength: float = 4.0) -> np.ndarray:
     """Every clear onset: a local peak this many times above the median of the second around it,
     no closer than *gap* to a stronger one."""

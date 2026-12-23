@@ -69,6 +69,12 @@ UNUSABLE = ("Somewhere in the song the beats found in the recording are too far 
             "the band up. Find the beats again.")
 EDITED = ("The beat map was changed by hand after it was measured, so it was left as it is. "
           "Find the beats again and replace it to measure over it.")
+#: Said when the drums were written out from this very stem and bar 1 still could not be measured:
+#: writing them out again gives the same answer, so the page names who can say it instead.
+BAR_ONE_UNHEARD = ("The drums were written out, but where bar 1 is in the recording could not be "
+                   "measured from them, so the band cannot be lined up with the click. Paolo has "
+                   "to find bar 1 by ear on his computer; the site finds the beats after that.")
+RAW = "midi/drums-raw.mid"
 NO_FIT = ("The beats found in the recording do not fit the song's tempo, so the map was not "
           "changed. Check the tempo and where bar 1 is.")
 
@@ -198,12 +204,28 @@ def lined_up(song: Song) -> str:
     matched, hits = int(check.get("matched", 0)), int(check.get("hits", 0))
     out = (f"The original drums, lined up with the click, land within {median} ms of the new "
            f"part's kick and snare for half of the hits, and within {p90} ms for nine in ten. "
-           f"That is over the {matched} of its {hits} hits that have a drum of the original "
-           f"near them.")
+           f"That is over the {matched} hits with a drum of the original near them")
+    missed = hits - matched
+    out += (f"; the new part has {hits}, so {missed} were not measured." if missed > 0
+            else ", which is all of them.")
     if abs(signed) >= 15:
         way = "after" if signed > 0 else "before"
         out += f" Most of them come {abs(signed)} ms {way} the new part."
     return out
+
+
+def written_out_from_this_stem(song: Song) -> bool:
+    """Was the first take written out from the drum stem that is here now?
+
+    The transcription measures bar 1 and writes it down when the part holds it up. When it ran on
+    this very stem and there is still no bar 1, it could not: running it again would replace the
+    take with the same one and leave the same question (review of 0d4b6b3)."""
+    stem = song.stem_path("drums")
+    made = provenance.read_stamps(song).get(RAW, {}).get("inputs")
+    if not stem or not song.path(RAW).is_file() or not isinstance(made, dict):
+        return False
+    name = stem.relative_to(song.directory).as_posix()
+    return name in made and provenance.same_file(stem, made[name])
 
 
 def band(song: Song) -> dict:
@@ -220,6 +242,8 @@ def band(song: Song) -> dict:
     if load_align(song.path(MAP)).mode == "none":
         if fit_needs(song):
             out.update(kind="stems", params={"only_drums": True}, why=NO_BED)
+        elif song.align_anchor() is None and written_out_from_this_stem(song):
+            out.update(why=BAR_ONE_UNHEARD)
         elif song.align_anchor() is None:
             out.update(kind="drums_transcribe", why=NO_BAR_ONE)
         else:

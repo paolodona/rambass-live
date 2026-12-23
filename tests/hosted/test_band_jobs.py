@@ -395,6 +395,9 @@ def test_the_page_says_how_close_the_original_lands_to_the_new_part(client, song
     assert "10 ms" in said and "31 ms" in said and "/" not in said
     # Out of how many: a hit with no drum of the original near it is not counted.
     assert "291" in said and "324" in said
+    # And how many were not, said outright (review of 0d4b6b3: on Tutti In Fila that is 315 of
+    # 1017, a third, which "of its 1017 hits" left for the reader to work out).
+    assert "33 were not measured" in said
 
 
 def test_when_only_the_original_drums_fell_behind_the_page_says_so(client, song, store, jobs):
@@ -426,3 +429,83 @@ def test_the_map_that_makes_a_plan_unusable_is_a_sentence(client, song, store, j
     assert jobs.wait_idle(30)
     [row] = [r for r in jobs.of_song(MANLIO) if r.kind == "align_warp"]
     assert row.state == "failed" and "beats" in row.message and "practice/" not in row.message
+
+
+def kit_bytes(at=0.4, bpm=117.0, bars=16) -> bytes:
+    """Kick on 1 and 3, snare on 2 and 4: a stem a transcription can place, bar 1 at *at*."""
+    beat, rate = 60.0 / bpm, 22050
+    out = np.zeros(int((at + bars * 4 * beat + 1.0) * rate), dtype=np.float32)
+    n = int(0.12 * rate)
+    t = np.arange(n) / rate
+    kick = np.sin(2 * np.pi * 60 * t) * np.exp(-t / 0.05) * 0.8
+    noise = np.random.default_rng(3).standard_normal(n)
+    snare = (noise * 0.4 + np.sin(2 * np.pi * 200 * t) * 0.4) * np.exp(-t / 0.04)
+    for k in range(bars * 4):
+        start = int(round((at + k * beat) * rate))
+        out[start:start + n] += kick if k % 2 == 0 else snare
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(np.repeat(np.clip(out, -1, 1) * 32767, 2).astype("<i2").tobytes())
+    return buffer.getvalue()
+
+
+def test_writing_out_the_drums_measures_bar_one_and_the_page_moves_on(client, song, store, jobs,
+                                                                       monkeypatch):
+    """Review of 0d4b6b3: the button the page offers for a missing bar 1 runs `drums transcribe`,
+    which only ever wrote bar 1 from part stems -- and nothing the site makes is a part stem. So
+    this runs the real command on a song with no parts, as Paolo's computer would."""
+    pytest.importorskip("librosa")
+    from rambass import audio
+    from rambass.cli import main
+
+    try:
+        audio.ffmpeg_path()
+    except Exception:  # noqa: BLE001 -- whatever says "no ffmpeg here"
+        pytest.skip("needs ffmpeg")
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, kit_bytes())
+    assert jobs.wait_idle(60)
+    assert band(client)[0]["kind"] == "drums_transcribe"
+    monkeypatch.chdir(song.dir.parents[2])
+    assert main(["drums", "transcribe", MANLIO]) == 0
+    written = song.path(MAP).read_bytes()
+    assert load_align(song.path(MAP)).offset == pytest.approx(0.4, abs=0.03)
+    assert band(client)[0]["kind"] != "drums_transcribe"
+    # And when it arrives on the site, as the worker sends it, the beats are found.
+    song.path(MAP).unlink()
+    put(store, MAP, written)
+    assert jobs.wait_idle(60)
+    assert load_align(store.path(MANLIO, MAP)).mode == "piecewise"
+
+
+def _written_out(song, stem):
+    """What `drums transcribe` leaves behind: the first take, stamped with the stem it came from."""
+    provenance.stamp(song, song.path("midi/drums-raw.mid"), step="drums transcribe",
+                     inputs=[song.path(stem)])
+
+
+def test_drums_written_out_without_finding_bar_one_are_not_offered_again(client, song, store,
+                                                                         jobs):
+    """The transcription ran on this very stem and still could not say where bar 1 is (the part
+    did not sit on beats). Running it again gives the same answer, so the page says who can."""
+    jobs.stop()
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    _written_out(store.song(*MANLIO.split("/")), DRUMS_STEM)
+    state, side = band(client)
+    assert (state["state"], state["kind"]) == ("missing", None)
+    assert "bar 1" in state["why"] and "Paolo" in state["why"] and "by ear" in state["why"]
+    assert "/" not in state["why"]
+
+
+def test_drums_written_out_from_another_stem_are_offered_again(client, song, store, jobs):
+    """The stem was split again since: a new transcription may well measure it."""
+    jobs.stop()
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes(at=0.5))
+    _written_out(store.song(*MANLIO.split("/")), DRUMS_STEM)
+    put(store, DRUMS_STEM, drums_bytes())
+    assert band(client)[0]["kind"] == "drums_transcribe"

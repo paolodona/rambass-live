@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DrumModel, key, cells, dueAt, sayBeat } from '../editors/drums-model.js';
+import { DrumModel, key, cells, dueAt, sayBeat, bandNotice } from '../editors/drums-model.js';
 import { audible, roundLength, onOneClock, DrumPlayer } from '../editors/drums-player.js';
 import { DRUMS, renderVoice, gainOf, drumName, inOrder, chokes, Kit } from '../lib/kit.js';
 
@@ -246,4 +246,18 @@ test('without the recordings the kit goes on with its own sounds', async (t) => 
   const kit = new Kit(new FakeContext(), {});
   assert.equal(await kit.load(), '');
   assert.ok(kit.play('kick', 0, 100).source.buffer.getChannelData);
+});
+
+test('the band notice: one button per job, and a sentence even when there is no button', () => {
+  const band = (kind, state = 'missing') => ({ state, kind, why: 'w', params: {} });
+  assert.equal(bandNotice({ start: 'recording', band: band(null, 'current') }), null);
+  assert.equal(bandNotice({ start: 'recording', band: band('align_warp', 'n/a') }), null);
+  assert.equal(bandNotice({ start: 'empty', band: band('align_fit') }), null);
+  assert.deepEqual(bandNotice({ start: 'recording', band: band('align_fit') }), { why: 'w', kind: 'align_fit', params: {} });
+  // The transcription measured bar 1 from this very stem and could not: nothing to press, but
+  // the page still says why the band is silent and who can put it right.
+  assert.deepEqual(bandNotice({ start: 'recording', band: band(null) }), { why: 'w', kind: null, params: {} });
+  // The tempo notice already offers to write the drums out again: not a second button for it.
+  assert.deepEqual(bandNotice({ start: 'recording', take_behind: true, band: band('drums_transcribe') }), { why: 'w', kind: null, params: {} });
+  assert.equal(bandNotice({ start: 'recording', take_behind: false, band: band('drums_transcribe') }).kind, 'drums_transcribe');
 });

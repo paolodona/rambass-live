@@ -264,3 +264,14 @@ export function loopSpan(section, a, b) {
   const to = edges.findIndex((x, i) => i > from && x >= hi - 0.001);
   return { from: edges[Math.min(from, edges.length - 2)] / section.duration, to: edges[to < 0 ? edges.length - 1 : to] / section.duration };
 }
+
+/** What the page says about the band under the new part, or null when it says nothing.
+ *  `kind` is the job its button starts, null for none: when the site cannot do anything (bar 1
+ *  could not be measured from this stem) the sentence still shows, and when the tempo notice
+ *  already offers to write the drums out again there is not a second button for the same job. */
+export function bandNotice(page) {
+  const band = page.band || {};
+  if (page.start !== 'recording' || !band.why || ['current', 'n/a'].includes(band.state)) return null;
+  const kind = band.kind === 'drums_transcribe' && page.take_behind ? null : (band.kind || null);
+  return { why: band.why, kind, params: band.params || {} };
+}
