@@ -715,6 +715,16 @@ def cmd_drums_clean(args: argparse.Namespace) -> int:
     return 0
 
 
+def _edited_map(song) -> bool:
+    """Was `practice/align.yaml` changed after `align fit` wrote it? Line endings do not count:
+    the site keeps text with LF, and a map written on Windows came out CRLF."""
+    from .provenance import read_stamps, same_file
+
+    path = song.path("practice", "align.yaml")
+    was = (read_stamps(song).get("practice/align.yaml") or {}).get("self")
+    return bool(path.is_file() and was and not same_file(path, was))
+
+
 def cmd_align(args: argparse.Namespace) -> int:
     """Fit ``practice/align.yaml`` from detected beats, and warp a reference.
 
@@ -737,11 +747,8 @@ def cmd_align(args: argparse.Namespace) -> int:
         residual_ms,
         save_align,
         smooth_anchors,
-        warp_plan,
-        warp_samples,
+        warp_bed,
     )
-    from .analyze import analyze_tempo
-    from .audio import load_audio, write_wav
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
@@ -750,6 +757,12 @@ def cmd_align(args: argparse.Namespace) -> int:
         bars = song.bars or song.total_bars()
         amap = load_align(target)
 
+        if args.fit and args.unless_edited and _edited_map(song):
+            # The site's "find the beats" job passes this. A map moved by ear is
+            # somebody's work, and a fit replaces every anchor but bar 1.
+            raise ProjectError(
+                "The beat map was changed by hand after it was measured, so it was "
+                "left as it is.")
         if args.fit:
             reference = song.stem_path("drums") or song.source_path()
             if not reference:
@@ -757,6 +770,8 @@ def cmd_align(args: argparse.Namespace) -> int:
                      f"or put the source mix in place first")
                 continue
             _say(f"── {song.title}: fitting anchors against {reference.name}")
+            from .analyze import analyze_tempo
+
             analysis = analyze_tempo(reference)
             # The stored anchor, when there is one, *starts the chain* rather
             # than being patched over bar 1 afterwards -- see fit_anchors for
@@ -841,23 +856,17 @@ def cmd_align(args: argparse.Namespace) -> int:
         if not source:
             _say(f"{song.slug}: no stems/{args.stem}.wav to warp")
             continue
-        plan = warp_plan(amap, timeline, bars=bars, lam=args.lam)
-        samples, sample_rate = load_audio(source)
-        # Both channels in one call: WSOLA picks its offset per frame, and
-        # picking it per channel would decorrelate the sides.
-        warped = warp_samples(samples, sample_rate, plan)
-        rates = [segment.rate for segment in plan]
-        step = max((abs(b - a) for a, b in zip(rates, rates[1:], strict=False)), default=0.0)
-        _say(f"── {song.title}: warped {source.name} over {len(plan)} segments, "
-             f"rate {min(rates):.3f}-{max(rates):.3f}, "
+        # The site's align_warp job runs the same function: one way to make it.
+        made = warp_bed(song, amap, stem=args.stem, lam=args.lam, write=not args.dry_run)
+        _say(f"── {song.title}: warped {source.name} over {made.segments} segments, "
+             f"rate {made.rate_min:.3f}-{made.rate_max:.3f}, "
              + (f"smoothed at lam {args.lam:g}" if args.lam > 0
                 else "NOT smoothed (lam 0)")
-             + f", worst step {step * 100:.1f}%")
+             + f", worst step {made.worst_step * 100:.1f}%")
         if args.dry_run:
             _say("   dry run — nothing written.")
             continue
-        out = song.path("practice", f"{args.stem}-aligned.wav")
-        write_wav(out, warped, sample_rate)
+        out = made.path
         _stamp(song, out, "align warp", [target, source])
         _say(f"→  {out}")
         _say("   Drop it on a track at the count-in and play the new drums "
@@ -2637,6 +2646,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="let the fit replace bar 1 as well")
     p.add_argument("--force", action="store_true",
                    help="write a fitted map even if it cannot be warped")
+    p.add_argument("--unless-edited", action="store_true",
+                   help="refuse to re-fit a map that was changed by hand after it "
+                        "was measured (what the site's job asks for)")
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(func=cmd_align)
 

@@ -22,6 +22,8 @@ const noteKey = (ref) => `${ref}.drums.note`;
 const FIRST = ['crash', 'ride', 'hihat_open', 'hihat_closed', 'tom_high', 'tom_mid', 'tom_low', 'snare', 'kick'];
 const BASIC = ['crash', 'hihat_open', 'hihat_closed', 'snare', 'kick'];
 const LEVELS = [['Soft', 60], ['Normal', 92], ['Loud', 118]];
+/** What the button says for each job that gets the band under the new part lined up. */
+const BAND_JOB = { align_warp: 'Line the band up', align_fit: 'Find the beats', stems: 'Split off the drums' };
 const WHAT = { 'missing-hit': 'Added', 'extra-hit': 'Taken out', 'swap-hit': 'Changed', 'wrong-instrument': 'Wrong drum', timing: 'Timing', velocity: 'Loudness', other: 'Remark' };
 const option = (value, label, now) => h('option', { value, selected: value === now }, label);
 const select = (label, options, now, onchange, more = {}) => h('label', { class: 'dr-field' }, h('span', {}, label), h('select', { ...more, onchange: (e) => onchange(e.currentTarget.value, e.currentTarget) }, options.map(([v, l]) => option(v, l, now))));
@@ -480,16 +482,25 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   }
   /** What the part rests on moved, in a way making the file again does not put right. */
   function behind() {
-    const { take_behind: take, not_evened: uneven } = st.page; const sign = `${take}|${uneven}`;
+    const { take_behind: take, not_evened: uneven } = st.page; const band = st.page.band || {};
+    const bandDue = band.kind && !['current', 'n/a'].includes(band.state);
+    const sign = `${take}|${uneven}|${bandDue && band.kind}|${band.why}`;
     if (box.behind.sign === sign) return;
     box.behind.sign = sign;
     if (take && !st.again) {
       st.again = jobWidget({ ref, kind: 'drums_transcribe', ctx, label: 'Write out the drums again', again: 'Write out the drums again', primary: false, onDone: () => load({ fresh: true }) });
       st.jobs.push(st.again);
     }
+    // The band under the new part: lined up by the site itself when it can be, so this mostly
+    // shows it happening; the button is for what has to come first, or a try that failed.
+    if (bandDue && st.bandJob?.kind !== band.kind) {
+      st.bandJob = { kind: band.kind, ...jobWidget({ ref, kind: band.kind, ctx, params: band.params || {}, label: BAND_JOB[band.kind] || 'Make it', again: BAND_JOB[band.kind] || 'Make it again', primary: false, onDone: () => load({ fresh: true }) }) };
+      st.jobs.push(st.bandJob);
+    }
     fill(box.behind, uneven && h('p', { class: 'notice' }, uneven),
       take && h('div', { class: 'notice' }, h('p', {}, 'The tempo was changed after the drums were written out from the recording. The hits are where they were played, but the bars have moved under them, so many may be on the wrong step.'),
-        h('p', {}, 'Write them out again at the new tempo. What you corrected on the grid stays in the song.'), st.again.el));
+        h('p', {}, 'Write them out again at the new tempo. What you corrected on the grid stays in the song.'), st.again.el),
+      bandDue && st.page.start === 'recording' && h('div', { class: 'notice' }, h('p', {}, band.why), st.bandJob.el));
   }
   function making() { if (!st.page.rebuild) return; if (st.page.by_hand) return; st.making = true; st.make.start().then((ok) => { if (!ok) { st.making = false; foot(); } }); }
 

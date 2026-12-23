@@ -607,6 +607,66 @@ def warp_samples(samples, sample_rate: int, plan, *,
     return out[:, 0] if mono else out
 
 
+@dataclass(frozen=True)
+class WarpResult:
+    """What :func:`warp_bed` wrote, and how hard it had to stretch to do it."""
+
+    path: Path
+    segments: int
+    rate_min: float
+    rate_max: float
+    #: The largest change of rate from one segment to the next, as a fraction.
+    worst_step: float
+
+
+def warp_bed(song, amap: AlignMap | None = None, *, stem: str = "no_drums",
+             lam: float = DEFAULT_LAM, load=None, write: bool = True) -> WarpResult:
+    """Stretch ``stems/<stem>.wav`` onto the grid as ``practice/<stem>-aligned.wav``.
+
+    The one way it is made: ``rambass align --warp`` and the site's ``align_warp``
+    job both call this, so the band a bandmate hears on the drums page is the
+    file Paolo would have made at his desk. Musical bar 1 lands on sample 0 and
+    there is no count-in, which is the clock the candidate render is on.
+
+    *load* decodes the stem (``audio.load_audio`` when not given, looked up when
+    called). The decoded recording is let go before the result is written, so
+    the most this holds at once is the input, the output and WSOLA's mono probe:
+    about 325 MB for a 6-minute stereo bed, measured, in a 768 MB container.
+    Raises ProjectError, in words a bandmate can act on, when there is nothing to
+    warp yet.
+    """
+    timeline = song.timeline()
+    bars = song.bars or song.total_bars()
+    amap = amap if amap is not None else load_align(song.path("practice", "align.yaml"))
+    if amap.mode == "none":
+        raise ProjectError(
+            "Nobody has found the beats of the recording yet, so the band cannot be "
+            "lined up with the click.")
+    source = song.stem_path(stem)
+    if not source:
+        raise ProjectError(
+            "The band without its drums is not here. Split off the drums first.")
+    plan = warp_plan(amap, timeline, bars=bars, lam=lam)
+    if load is None:
+        from .audio import load_audio as load
+    samples, sample_rate = load(source)
+    # Both channels in one call: WSOLA picks its offset per frame, and picking it
+    # per channel would decorrelate the sides.
+    warped = warp_samples(samples, sample_rate, plan)
+    del samples
+    rates = [segment.rate for segment in plan]
+    out = song.path("practice", f"{stem}-aligned.wav")
+    if write:
+        from .audio import write_wav
+
+        write_wav(out, warped, sample_rate)
+    return WarpResult(
+        path=out, segments=len(plan),
+        rate_min=min(rates, default=1.0), rate_max=max(rates, default=1.0),
+        worst_step=max((abs(b - a) for a, b in zip(rates, rates[1:], strict=False)),
+                       default=0.0))
+
+
 def load_align(path) -> AlignMap:
     """Read ``practice/align.yaml``. A missing file is no map, not an error.
 
@@ -668,4 +728,6 @@ def save_align(path, amap: AlignMap) -> None:
         "worst case is the number that matters -- 50 ms is the limit in "
         "docs/practice-tracks.md")
     lines.append(f'residual_ms: {{max: {worst}, mean: {mean}, note: "{note}"}}')
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # LF on every machine: the site keeps text with LF, and a CRLF map stamped on Windows read as
+    # "edited" on the server (provenance.same_file now forgives that, but the bytes should agree).
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")

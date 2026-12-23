@@ -14,6 +14,7 @@ import yaml
 from hosted_helpers import MANLIO, SUPERMAN, TONNO
 from test_drums_build import SCRATCH, make
 
+from rambass import provenance
 from rambass.align import AlignMap, Anchor, save_align
 from rambass.audio import ffmpeg_path
 from rambass.hosted.drum_edits import read_ledger
@@ -401,6 +402,15 @@ def line_up(song, at=1.5):
                AlignMap(source="take.mp3", anchors=[Anchor(bar=1, beat=1.0, at=at)]))
 
 
+def warped(song):
+    """A band lined up with the click, stamped as `align --warp` and the site's job stamp it: an
+    unstamped one is behind (review.warp_state) and does not play."""
+    tone(song.path("practice", "no_drums-aligned.wav"))
+    provenance.stamp(song, song.path("practice", "no_drums-aligned.wav"), step="align warp",
+                     inputs=[song.path("practice", "align.yaml"),
+                             song.path("stems", "no_drums.wav")])
+
+
 def test_each_take_has_its_own_band_or_none(client, song):
     tone(song.path("stems", "drums.wav"))
     tone(song.path("stems", "no_drums.wav"))
@@ -410,9 +420,11 @@ def test_each_take_has_its_own_band_or_none(client, song):
     line_up(song)
     audio = show(client)["audio"]
     assert {k for k, side in audio.items() if side["available"]} == {"ref", "ref-band"}
-    assert "drifts" in audio["cand-band"]["why"]  # never the recording's own band instead
+    assert "lined up" in audio["cand-band"]["why"]  # never the recording's own band instead
     assert client.get(f"{URL}/clip", params={"side": "cand-band", "bar": 1}).status_code == 404
     tone(song.path("practice", "no_drums-aligned.wav"))
+    assert not show(client)["audio"]["cand-band"]["available"]  # nothing says what it is
+    warped(song)
     assert show(client)["audio"]["cand-band"]["available"]
 
 
@@ -431,8 +443,9 @@ def test_the_base_of_the_song_is_not_its_drums(client, song):
 
 def test_a_clip_is_cut_on_the_clock_of_its_side(client, song, monkeypatch):
     tone(song.path("stems", "drums.wav"))
-    tone(song.path("practice", "no_drums-aligned.wav"))
+    tone(song.path("stems", "no_drums.wav"))
     line_up(song)
+    warped(song)
     cuts = []
 
     def cut(source, target, start, duration):

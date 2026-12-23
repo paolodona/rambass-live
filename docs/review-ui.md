@@ -290,7 +290,8 @@ Crossing them is the one thing this must never do. Manlio's own map has the band
 drums flams by a quarter second by the end of the song — and a reviewer hearing
 that would file it against the programmed part, which is the one thing this
 screen exists to judge. So `review.aligned_bed_path` has **no fallback**: with no
-warp yet the switch says so and names `rambass align <song> --fit --warp`, which
+warp yet the switch says so and names `rambass align <song> --fit --warp` (on the band site the
+warp is made, and made again, by the site itself: docs/hosted.md, Jobs), which
 is a better answer than a bed that drifts. The pairing lives in
 `review.CLOCK_OF` and is asserted from both ends — the server cuts each bed on
 its side's clock, and the page's `audible()` can only ever pair a take with its

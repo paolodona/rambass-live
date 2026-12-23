@@ -313,7 +313,18 @@ programmed drums flams by a quarter second by the end, and a reviewer hearing
 that files it against the part they are judging. So a song with no warp yet gets
 a switch that says so and names `rambass align <song> --fit --warp`; it does
 **not** get the album mix instead. The pairing is one table (`review.CLOCK_OF`)
-and the page cannot express any other (`audible()` in `console.html`). **The stack's zoom is a view and only a view.** The wheel zooms about the
+and the page cannot express any other (`audible()` in `console.html`).
+
+**On the band site the warp keeps itself current, and a stale one is not played.** Paolo: *"How would
+my bandmates that don't run it locally do this if a song is out of sync and the warp file is
+stale?"* `align_warp` is a server job (numpy and ffmpeg), queued by itself when the map, the bed or
+tempo/bars change and at start-up; "behind" is `review.warp_state`, the warp's own provenance
+**without** the cascade, because a re-split drum stem leaves the map describing the same recording.
+Finding the beats stays the PC's (`align_fit`, librosa), keeps bar 1 and refuses a hand-moved map.
+And **line endings are never a change** (`provenance.same_file`): Tutti In Fila's untouched map read
+as EDITED on the server only because Windows wrote it CRLF. See docs/hosted.md, Jobs.
+
+**The stack's zoom is a view and only a view.** The wheel zooms about the
 pointer (`viewX` out, `sectionAt` back, converted in those two places and
 nowhere else) and the peaks are re-measured over the visible window rather than
 stretched — but nothing about it touches what plays, what is audible or what

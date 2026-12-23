@@ -434,6 +434,35 @@ def test_raw_is_never_chosen_over_nothing(song):
 # remembered, which is precisely the thing this module exists to stop needing.
 
 
+def test_a_text_file_whose_line_endings_changed_is_not_edited(song):
+    """Measured 2026-12-23 on Tutti In Fila: `align.yaml` was written and stamped on Windows,
+    CRLF, fingerprint 32e6104b...; the site keeps text with LF, where the same map fingerprints
+    b1f56feb..., so the server's `rambass stale` called a map nobody touched EDITED -- and a
+    "find the beats" job would have refused it as hand work."""
+    path = song.directory / "practice" / "align.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"anchors:\r\n  - {bar: 1, at: 0.352}\r\n")
+    stamp(song, path, step="align fit", inputs=[])
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
+    entry = {s.artifact: s for s in stale_report(song)}["practice/align.yaml"]
+    assert entry.state != "edited"
+    path.write_bytes(b"anchors:\n  - {bar: 1, at: 0.400}\n")
+    entry = {s.artifact: s for s in stale_report(song)}["practice/align.yaml"]
+    assert entry.state == "edited"
+
+
+def test_an_input_whose_line_endings_changed_has_not_changed(song):
+    bed = _touch(song.directory / "stems" / "no_drums.wav")
+    amap = song.directory / "practice" / "align.yaml"
+    amap.parent.mkdir(parents=True, exist_ok=True)
+    amap.write_bytes(b"a: 1\r\nb: 2\r\n")
+    warped = _touch(song.directory / "practice" / "no_drums-aligned.wav")
+    stamp(song, warped, step="align warp", inputs=[amap, bed])
+    amap.write_bytes(b"a: 1\nb: 2\n")
+    entry = {s.artifact: s for s in stale_report(song)}["practice/no_drums-aligned.wav"]
+    assert not any("align.yaml" in reason for reason in entry.reasons)
+
+
 def test_the_align_map_and_the_warped_reference_are_tracked():
     from rambass.provenance import PIPELINE
 

@@ -55,6 +55,7 @@ A PC that is asleep does no work: the job starts when it wakes up.
 |---|---|---|
 | Split the recording | ffmpeg, `uv pip install -e ".[separate]"` | several minutes on the processor |
 | Write out the drums | ffmpeg, `.[audio]`, and the split recording | a few minutes |
+| Find the beats in the recording | ffmpeg, `.[audio]`, and the split recording | about a minute |
 | First draft of the words | ffmpeg, `.[lyrics]` | several minutes |
 | Play the drum part | `.[vst]` and EZdrummer 3 with a working licence | about a minute |
 | Make the video | ffmpeg | a few minutes |

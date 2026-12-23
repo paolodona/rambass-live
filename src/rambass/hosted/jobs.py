@@ -99,6 +99,10 @@ KINDS: dict[str, Kind] = {
     name: Kind(title=kind.title, place="worker", needs=kind.needs, fields=kind.fields)
     for name, kind in WORKER_KINDS.items()
 }
+#: `fn(jobs, row)` for every file the store writes: a kind that keeps itself current.
+WATCHERS: list[Callable[[Jobs, FileVersion], None]] = []
+#: `fn(jobs)` when the site starts: what fell behind while it was away, or under new code.
+AT_START: list[Callable[[Jobs], None]] = []
 
 
 def register(kind: str, fn: Callable[[JobRun], str | None], title: str = "", *,
@@ -305,7 +309,13 @@ class Jobs:
                    if path != MANIFEST_NAME)
 
     def on_change(self, row: FileVersion) -> None:
-        """Store listener: a new drum part is played on the studio kit without being asked."""
+        """Store listener: a new drum part is played on the studio kit without being asked, and
+        the kinds in WATCHERS look at every change."""
+        for watcher in WATCHERS:
+            try:
+                watcher(self, row)
+            except Exception:  # noqa: BLE001 -- one kind must not stop the others
+                log.exception("%s did not look at %s %s", watcher, row.ref, row.path)
         if row.removed or row.path not in DRUM_PARTS or row.ref not in self.store.refs():
             return
         song = self.store.song(*row.ref.split("/"))
@@ -365,6 +375,11 @@ class Jobs:
                 db.add(row)
             left = db.exec(select(Job.id).where(Job.place == "server",
                                                 Job.state == "waiting")).first()
+        for look in AT_START:
+            try:
+                look(self)
+            except Exception:  # noqa: BLE001 -- the site starts whatever one kind thinks
+                log.exception("%s did not look at the songs", look)
         if left:
             self._start()
 
@@ -762,9 +777,19 @@ def _drums(module: Any) -> None:
     register("drums_rebuild", module.rebuild, "Rebuild the drum part", needs=own_drums)
 
 
+def _align(module: Any) -> None:
+    register(module.KIND, module.make, "Line the band up with the click", needs=module.needs,
+             fields=module.FIELDS)
+    if module.on_change not in WATCHERS:
+        WATCHERS.append(module.on_change)
+    if module.at_start not in AT_START:
+        AT_START.append(module.at_start)
+
+
 #: Kinds other modules bring. A module may also call `register` itself when it is imported. One
 #: that is not there is left out.
-OTHERS: dict[str, Callable[[Any], None]] = {"drum_jobs": _drums, "pedal_jobs": _pedal}
+OTHERS: dict[str, Callable[[Any], None]] = {"drum_jobs": _drums, "pedal_jobs": _pedal,
+                                            "align_jobs": _align}
 
 
 def _load_the_others() -> None:

@@ -44,8 +44,10 @@ from ...review import (
     note_key,
     notes_payload,
     promote_notes,
+    warp_state,
 )
 from .. import media
+from ..align_jobs import band
 from ..deps import CurrentUser, StoreDep, require_same_origin
 from ..drum_edits import (
     Edit,
@@ -126,6 +128,8 @@ def _sources(store: Store, song: Song, lined_up: AlignMap | None) -> dict[str, d
     drifts against the drums would be heard as wrong drums, so no other bed stands in."""
     ref, out = ref_of(song), {}
     for side, source in clip_sources(song).items():
+        if side == "cand-band" and warp_state(song).state != "current":
+            continue  # a band that fell behind drifts too; align_jobs makes it again
         if source.available and (lined_up or side.startswith("cand")):
             path = source.path.relative_to(song.dir).as_posix()
             if not (side == "cand" and not path.startswith("qa/")):  # a base is not the drums
@@ -149,11 +153,9 @@ def _why_silent(song: Song, side: str, found: dict, lined_up: AlignMap | None) -
             return "The band is in this recording already."
         return "The band without its drums is not here. Split the recording into instruments."
     if side == "cand-band":
-        if lined_up is None:
-            return "The band can only play along when the site knows where bar 1 is."
-        return ("The band without drums, lined up with the click, is not here yet. Paolo makes it "
-                "on his computer. The band from the original does not stand in for it, because it "
-                "drifts away from the click.")
+        return band(song)["why"] or (
+            "The band without drums, lined up with the click, is not here yet. The band from the "
+            "original does not stand in for it, because it drifts away from the click.")
     return "Nobody has played this part through the studio drum kit yet."
 
 
@@ -254,6 +256,7 @@ def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger,
                          "why": "" if side in sources
                          else _why_silent(song, side, sources, lined_up)}
                   for side in ("ref", "ref-band", "cand", "cand-band")},
+        "band": band(song),
         "recording": recording.relative_to(song.dir).as_posix() if recording else None,
         "studio_kit": fresh,
         "rebuild": bool(built and built.files), "by_hand": built.by_hand if built else "",

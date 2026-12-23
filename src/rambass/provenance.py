@@ -302,6 +302,38 @@ def fingerprint(path) -> str:
     return digest.hexdigest()[:16]
 
 
+#: Files a person can open as text, whose line endings say only which machine wrote them.
+TEXT_SUFFIXES = frozenset((".yaml", ".yml", ".srt", ".vtt", ".lrc", ".ass", ".md", ".txt",
+                           ".json", ".rbs"))
+
+
+def same_file(path, recorded: str) -> bool:
+    """Is *path* still the file whose :func:`fingerprint` was *recorded*?
+
+    Line endings do not count. A map written on Windows is CRLF, the site keeps text with LF, and
+    comparing bytes called Tutti In Fila's untouched ``align.yaml`` "edited" on the server, which
+    reads as hand work that must not be measured over. So a text file matches when it, or it
+    with either ending, has the recorded fingerprint.
+    """
+    path = Path(path)
+    if fingerprint(path) == recorded:
+        return True
+    if path.suffix.lower() not in TEXT_SUFFIXES or not path.is_file():
+        return False
+    if path.stat().st_size > FULL_HASH_LIMIT:
+        return False
+    data = path.read_bytes()
+    lf = data.replace(b"\r\n", b"\n")
+    return recorded in {_fingerprint_bytes(lf), _fingerprint_bytes(lf.replace(b"\n", b"\r\n"))}
+
+
+def _fingerprint_bytes(data: bytes) -> str:
+    """:func:`fingerprint` of a whole file's bytes, for one below :data:`FULL_HASH_LIMIT`."""
+    digest = hashlib.sha256(str(len(data)).encode())
+    digest.update(data)
+    return digest.hexdigest()[:16]
+
+
 def code_hash(modules) -> str:
     """Hash the source of the named ``rambass`` modules.
 
@@ -478,64 +510,11 @@ def stale_report(song) -> list[Staleness]:
     for step in PIPELINE:
         if song.drums_origin in step.skip_origins:
             continue
-        artifact = step.artifact_for(song.slug)
-        path = Path(song.directory) / artifact
-        entry = Staleness(
-            artifact=artifact, step=step.name,
-            command=step.command.format(slug=song.slug), state="ok")
-
-        if not path.is_file():
-            entry.state = "missing"
-            entry.reasons.append("has never been built")
+        entry = _own_verdict(song, step, stamps)
+        if entry.state == "missing":
             out.append(entry)
             continue
-
-        recorded = stamps.get(artifact)
-        if not recorded:
-            entry.state = "unknown"
-            entry.reasons.append(
-                "no provenance recorded — built before this existed, or by hand")
-        else:
-            if recorded.get("self") and fingerprint(path) != recorded["self"]:
-                # Worth its own state. A hand edit in Reaper is *intentional* and
-                # the danger is losing it, which is the opposite of the danger
-                # with a stale file -- so it must not read as "re-run this".
-                entry.state = "edited"
-                entry.reasons.append(
-                    "changed since it was built — probably edited by hand. "
-                    "Re-running the step will discard that; put the edits in "
-                    "drums.additions / drums.removals so they survive")
-            if recorded.get("code") != code_hash(step.modules):
-                entry.reasons.append(
-                    f"the code that makes it changed "
-                    f"({', '.join(step.modules)}.py)")
-            was = recorded.get("manifest")
-            if step.fields and isinstance(was, dict):
-                now = manifest_hashes(song, step.fields)
-                moved = sorted(key for key, value in now.items()
-                               if was.get(key) != value)
-                if moved:
-                    entry.reasons.append(
-                        f"song.yaml changed in {', '.join(moved)}")
-            elif step.fields and was != manifest_hash(song, step.fields):
-                # Provenance from before per-field hashing. Cannot say which.
-                entry.reasons.append("song.yaml changed")
-            was_scalars = recorded.get("scalars") or {}
-            if step.scalars:
-                now = scalar_hashes(song, step.scalars)
-                for name, value in now.items():
-                    if was_scalars.get(name) != value:
-                        entry.reasons.append(
-                            "the bar-1 anchor in practice/align.yaml changed"
-                            if name == "align/bar1" else f"{name} changed")
-            for name, was in (recorded.get("inputs") or {}).items():
-                now = fingerprint(Path(song.directory) / name)
-                if not now:
-                    entry.reasons.append(f"{name} has gone")
-                elif now != was:
-                    entry.reasons.append(f"{name} changed")
-            if entry.reasons and entry.state != "edited":
-                entry.state = "stale"
+        artifact = entry.artifact
 
         upstream = sorted(
             name for name in step.inputs_for(song) if name in tainted)
@@ -556,3 +535,78 @@ def stale_report(song) -> list[Staleness]:
             tainted.add(artifact)
         out.append(entry)
     return out
+
+
+def verdict(song, artifact: str) -> Staleness | None:
+    """One artifact's verdict from its own stamp alone, without the cascade.
+
+    For a question :func:`stale_report` answers too broadly. The warped band rests on the map,
+    and the report calls the map stale when the drum stem is split again -- correctly, since a
+    fit would read the new stem -- and the warp stale with it. But warping again from that same
+    map makes the same file, so "is the band under the new drums current?" asks this instead.
+    """
+    step = step_for(artifact, slug=song.slug)
+    if step is None:
+        return None
+    return _own_verdict(song, step, read_stamps(song))
+
+
+def _own_verdict(song, step: Step, stamps: dict) -> Staleness:
+    artifact = step.artifact_for(song.slug)
+    path = Path(song.directory) / artifact
+    entry = Staleness(
+        artifact=artifact, step=step.name,
+        command=step.command.format(slug=song.slug), state="ok")
+
+    if not path.is_file():
+        entry.state = "missing"
+        entry.reasons.append("has never been built")
+        return entry
+
+    recorded = stamps.get(artifact)
+    if not recorded:
+        entry.state = "unknown"
+        entry.reasons.append(
+            "no provenance recorded — built before this existed, or by hand")
+        return entry
+    if recorded.get("self") and not same_file(path, recorded["self"]):
+        # Worth its own state. A hand edit in Reaper is *intentional* and
+        # the danger is losing it, which is the opposite of the danger
+        # with a stale file -- so it must not read as "re-run this".
+        entry.state = "edited"
+        entry.reasons.append(
+            "changed since it was built — probably edited by hand. "
+            "Re-running the step will discard that; put the edits in "
+            "drums.additions / drums.removals so they survive")
+    if recorded.get("code") != code_hash(step.modules):
+        entry.reasons.append(
+            f"the code that makes it changed "
+            f"({', '.join(step.modules)}.py)")
+    was = recorded.get("manifest")
+    if step.fields and isinstance(was, dict):
+        now = manifest_hashes(song, step.fields)
+        moved = sorted(key for key, value in now.items()
+                       if was.get(key) != value)
+        if moved:
+            entry.reasons.append(
+                f"song.yaml changed in {', '.join(moved)}")
+    elif step.fields and was != manifest_hash(song, step.fields):
+        # Provenance from before per-field hashing. Cannot say which.
+        entry.reasons.append("song.yaml changed")
+    was_scalars = recorded.get("scalars") or {}
+    if step.scalars:
+        now = scalar_hashes(song, step.scalars)
+        for name, value in now.items():
+            if was_scalars.get(name) != value:
+                entry.reasons.append(
+                    "the bar-1 anchor in practice/align.yaml changed"
+                    if name == "align/bar1" else f"{name} changed")
+    for name, was in (recorded.get("inputs") or {}).items():
+        source = Path(song.directory) / name
+        if not source.is_file():
+            entry.reasons.append(f"{name} has gone")
+        elif not same_file(source, was):
+            entry.reasons.append(f"{name} changed")
+    if entry.reasons and entry.state != "edited":
+        entry.state = "stale"
+    return entry

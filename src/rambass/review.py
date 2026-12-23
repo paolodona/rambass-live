@@ -902,6 +902,40 @@ def aligned_bed_path(song):
     return path
 
 
+ALIGNED_BED = "practice/no_drums-aligned.wav"
+
+
+@dataclass(frozen=True)
+class WarpState:
+    """Is the band under the candidate the one the song says now?
+
+    ``current``, ``behind`` (it exists but rests on something that moved), ``missing``, or
+    ``n/a`` for a song that is never warped.
+    """
+
+    state: str
+    reasons: tuple[str, ...] = ()
+
+
+def warp_state(song) -> WarpState:
+    """The warp's own provenance, without the cascade (:func:`provenance.verdict` says why).
+
+    Unstamped and changed-since-made both count as behind. A warp holds no hand work -- it is
+    a reference, made the same way every time -- so making it again risks nothing, while
+    playing one that drifts makes a reviewer file the band's lag against the new drums.
+    """
+    from .provenance import verdict
+
+    entry = verdict(song, ALIGNED_BED)
+    if entry is None or song.drums_origin in ("a-cappella", "backing-track"):
+        return WarpState("n/a")
+    if entry.state == "missing":
+        return WarpState("missing")
+    if entry.state == "ok":
+        return WarpState("current")
+    return WarpState("behind", tuple(entry.reasons))
+
+
 def recorded_bed_path(song):
     """The band under the **reference**: the album mix minus its drums.
 

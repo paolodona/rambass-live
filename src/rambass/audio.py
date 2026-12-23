@@ -312,7 +312,14 @@ def write_wav(
     *,
     bit_depth: int = 16,
 ) -> Path:
-    """Write a mono or stereo WAV with the stdlib — no soundfile needed."""
+    """Write a mono or stereo WAV with the stdlib — no soundfile needed.
+
+    A block at a time. Done on the whole array, the absolute value, the scaled
+    copy, the clipped copy and the integers were each as big as the song: 386 MB
+    on top of a 6-minute stereo bed, which is what the site's 768 MB container
+    cannot spare (tests/test_band_warp.py). A file louder than full scale is
+    still normalised to the peak of the *whole* file, so the bytes are the same.
+    """
     if bit_depth not in (16, 24):
         raise AudioError("bit_depth must be 16 or 24")
     data = np.asarray(samples, dtype=np.float32)
@@ -320,9 +327,11 @@ def write_wav(
         data = data[:, None]
     channels = data.shape[1]
 
-    peak = float(np.max(np.abs(data))) if data.size else 0.0
-    if peak > 1.0:
-        data = data / peak
+    peak = 0.0
+    for start in range(0, len(data), WRITE_BLOCK):
+        block = data[start:start + WRITE_BLOCK]
+        if block.size:
+            peak = max(peak, float(np.max(np.abs(block))))
 
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -330,16 +339,24 @@ def write_wav(
         handle.setnchannels(channels)
         handle.setsampwidth(bit_depth // 8)
         handle.setframerate(sample_rate)
-        if bit_depth == 16:
-            ints = np.clip(data * 32767.0, -32768, 32767).astype("<i2")
-            handle.writeframes(ints.tobytes())
-        else:
-            ints = np.clip(data * 8388607.0, -8388608, 8388607).astype("<i4")
-            packed = bytearray()
-            for value in ints.reshape(-1):
-                packed += struct.pack("<i", int(value))[:3]
-            handle.writeframes(bytes(packed))
+        for start in range(0, len(data), WRITE_BLOCK):
+            block = data[start:start + WRITE_BLOCK]
+            if peak > 1.0:
+                block = block / peak
+            if bit_depth == 16:
+                ints = np.clip(block * 32767.0, -32768, 32767).astype("<i2")
+                handle.writeframes(ints.tobytes())
+            else:
+                ints = np.clip(block * 8388607.0, -8388608, 8388607).astype("<i4")
+                packed = bytearray()
+                for value in ints.reshape(-1):
+                    packed += struct.pack("<i", int(value))[:3]
+                handle.writeframes(bytes(packed))
     return path
+
+
+#: Frames per block in :func:`write_wav`: half a megabyte of stereo float32.
+WRITE_BLOCK = 1 << 16
 
 
 def to_wav(

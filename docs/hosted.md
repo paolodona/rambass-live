@@ -301,7 +301,33 @@ One light job at a time. A job reads files at known versions and writes its outp
 | `count_in` | server | `render/sticks.wav`, `render/click.wav` |
 | `title_card` | server | `video/<slug>-card.png` |
 | `pedal_midi` | server | `midi/gx100.mid` |
-| `stems`, `drums_transcribe`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes |
+| `align_warp` | server | `practice/no_drums-aligned.wav`: the band without drums, stretched onto the click (`align.warp_bed`, as `rambass align --warp`) |
+| `stems`, `drums_transcribe`, `align_fit`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes |
+
+**The band under the new drums keeps itself current** (`hosted/align_jobs.py`). Paolo, 2026-12-23:
+*"How would my bandmates that don't run it locally do this if a song is out of sync and the warp
+file is stale?"* Tutti In Fila's warp was made at 12:41 on 2026-12-22, its stems were split again at
+12:46, and the band drifted under the new drums until somebody ran a command on the PC. So:
+
+* `align_warp` runs on the server, numpy and ffmpeg only. It is queued **by itself** (`jobs.WATCHERS`)
+  when `practice/align.yaml`, `stems/no_drums.wav` or `song.yaml` is written and the warp is behind
+  or missing, and at start-up (`jobs.AT_START`) for every song left behind, which is how new
+  warp code reaches existing songs after a deploy.
+* "Behind" is `review.warp_state`: the warp's **own** provenance (unstamped, the map, the bed, tempo,
+  bars, the code), without `rambass stale`'s cascade. A drum stem split again makes the map stale
+  there, but warping again from that same map makes the same file, so it does not count here.
+* A band that is behind is **not played**, the same rule as a missing one: it drifts. The drums
+  page (`band` in `GET .../drums`: `{state, kind, params, why}`) says why and offers the job that
+  comes first: `align_fit` with no map, `stems` (`only_drums`) with no `no_drums.wav`, else the warp.
+* `align_fit` is the PC's: finding the beats needs librosa, which stays off the server (768 MB, and
+  the image keeps the core tier). It runs `rambass align <ref> --fit --unless-edited`, keeps bar 1,
+  so the drum transcription, which reads only that anchor, does not move; a map changed by hand
+  is refused unless the job is started with `{"replace": true}`. The map it sends back is one more
+  change `align_warp` acts on.
+* Line endings never count as a change (`provenance.same_file`): a map written on Windows is CRLF,
+  the store keeps LF, and Tutti In Fila's untouched map read as "edited" on the server.
+* Memory, measured: a 6-minute stereo bed is 130 MB of float32; the warp peaks near 325 MB with
+  `write_wav` going a block at a time (it used to add 386 MB of whole-file copies).
 
 The worker ([worker.md](worker.md)) is `rambass worker` on Paolo's PC: it polls over https with a CLI token (nothing connects
 in to the PC), downloads inputs into its own work folder, never into the repo's `songs/`, runs the
@@ -338,8 +364,8 @@ Every write takes `base_version` and answers with the new one; 409 as everywhere
 Lyric times in the editor (`web/editors/lyrics*.js`) are always on the show clock. `recording.pairs` maps a
 recording onto it (`[recording seconds, show seconds]`), and `recording.how` says how far to trust that:
 `measured` from `practice/align.yaml`, `saved` when somebody set bar 1 by ear, `guess` otherwise. A bar 1 set by
-ear is kept in the note of the `lyrics.srt` version timed with it; the site never writes `align.yaml`, because
-the drum transcription reads it.
+ear is kept in the note of the `lyrics.srt` version timed with it; the site itself never writes `align.yaml`, because
+the drum transcription reads it. The PC's `align_fit` job does, keeping bar 1, which is the only part the transcription reads.
 
 `video.no_words: true` in `song.yaml` says nobody sings in the song: lyrics are complete and the video is only its title card
 (`title_only`, as for an a cappella song). Timed words win over it. PUT `/songs/{a}/{f}/no-words` `{base_version, no_words}` answers
@@ -354,7 +380,7 @@ with the `SongPage`.
 played (`backbeat`, `voicing`, `hats`) move along. `PUT .../pedal` takes `{base_version, changes:[{bar, memory, name}],
 not_needed}` and answers with the `SongPage`; GET `.../pedal` is `{version, not_needed, changes:[+ problem], sounds:[{memory,
 name}], map_problem}`. GET `.../arrangement` is `{recording: {source, anchors:[{bar, beat, at}]} | null, tempo_changes}`, read
-from `practice/align.yaml`. The site never writes that file: bar 1 marked by ear stays in the browser that marked it.
+from `practice/align.yaml`. Only the PC's `align_fit` job writes that file: bar 1 marked by ear stays in the browser that marked it.
 A pedal change can only be at the start of a bar, also where a section starts in the middle of one.
 
 ### Drums (`routers/drums.py`, `drum_edits.py`, `drum_jobs.py`, `web/editors/drums*.js`)
@@ -383,7 +409,8 @@ A pedal change can only be at the start of a bar, also where a section starts in
   bar, so the part is built from `drums-quantized.mid`, and `drums-consolidated.mid` stays where it is, unused.
 * `?bar1=<seconds>` on GET, `/preview`, `/edits`, `/notes/act` and `/clip` says where bar 1 is in the recording, as marked by
   ear in that browser. It is used only when there is no `practice/align.yaml`, and never saved.
-* The band under the new part is `practice/no_drums-aligned.wav` or nothing.
+* The band under the new part is `practice/no_drums-aligned.wav` when `review.warp_state` says it is current, or nothing.
+  The site makes it again by itself (see Jobs).
 
 ## The pitch of the recording
 
