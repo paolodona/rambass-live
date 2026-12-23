@@ -18,8 +18,9 @@ gig.** Nothing here writes to ``render/``, nothing here edits a musical field in
 ``song.yaml``, and no stage of it is in :data:`~rambass.manifest.STAGES`. A
 warped reference is allowed to be imperfect; the drums are not.
 
-Pure numpy, so it is testable without librosa, ffmpeg or an audio file. The beat
-detection that feeds :func:`fit_anchors` is ``analyze``'s problem.
+Pure numpy, so it is testable without librosa, ffmpeg or an audio file. The beats
+that become the anchors are found by :mod:`rambass.beats`, numpy too, so the site
+finds them itself.
 """
 
 from __future__ import annotations
@@ -665,6 +666,74 @@ def warp_bed(song, amap: AlignMap | None = None, *, stem: str = "no_drums",
         rate_min=min(rates, default=1.0), rate_max=max(rates, default=1.0),
         worst_step=max((abs(b - a) for a, b in zip(rates, rates[1:], strict=False)),
                        default=0.0))
+
+
+#: The stems stretched onto the grid, in the order they are made: the band first, because the
+#: band under the new part is what the drums page has always had, then the original drums.
+WARPED_STEMS = ("no_drums", "drums")
+
+
+@dataclass
+class WarpSet:
+    """What :func:`warp_song` made, and the gauge of the stretched drums (or None)."""
+
+    results: list
+    line_up: object = None
+    measured_against: str = ""
+
+
+def warp_song(song, amap: AlignMap | None = None, *, lam: float = DEFAULT_LAM, load=None,
+              load_mono=None, write: bool = True, progress=None) -> WarpSet:
+    """Both warps, with one map and one plan, one after the other; then the gauge.
+
+    ``practice/no_drums-aligned.wav`` (the band) and ``practice/drums-aligned.wav`` (the
+    original drums), so the drums page can put every side on the grid's clock: switching from
+    the new part to the original is then a mute that lands on the same beat, which on the
+    original's own clock it was not -- 380 ms apart inside one section of Tutti In Fila.
+
+    One after the other and never both at once: one six-minute stereo warp holds ~325 MB, in a
+    container capped at 768 MB. The drums are left out when there is no drum stem. Each file is
+    stamped as it is made (:mod:`~rambass.provenance`), and when the song has a drum part the
+    stretched drums are measured against its kick and snare
+    (:func:`~rambass.beats.measure_line_up`) into ``practice/align-check.yaml``.
+    """
+    from . import provenance
+
+    amap = amap if amap is not None else load_align(song.path("practice", "align.yaml"))
+    stems = [stem for stem in WARPED_STEMS if stem == "no_drums" or song.stem_path(stem)]
+    results = []
+    for index, stem in enumerate(stems):
+        if progress is not None:
+            progress(index / (len(stems) + 1), stem)
+        made = warp_bed(song, amap, stem=stem, lam=lam, load=load, write=write)
+        if write:
+            relative = made.path.relative_to(song.directory).as_posix()
+            known = provenance.step_for(relative)
+            provenance.stamp(song, made.path, step=known.name if known else "align warp",
+                             inputs=[song.path("practice", "align.yaml"), song.stem_path(stem)])
+        results.append(made)
+    out = WarpSet(results=results)
+    drums = song.path("practice", "drums-aligned.wav")
+    if write and "drums" in stems:
+        from .beats import measure_line_up, save_check
+
+        if progress is not None:
+            progress(len(stems) / (len(stems) + 1), "check")
+        measured = measure_line_up(song, drums, load=load_mono)
+        if measured is not None:
+            out.line_up, out.measured_against = measured
+            save_check(song, out.line_up, out.measured_against, drums)
+    return out
+
+
+def edited_by_hand(song) -> bool:
+    """Was ``practice/align.yaml`` changed after the fit wrote it? Line endings do not count:
+    the site keeps text with LF, and a map written on Windows came out CRLF."""
+    from .provenance import read_stamps, same_file
+
+    path = song.path("practice", "align.yaml")
+    was = (read_stamps(song).get("practice/align.yaml") or {}).get("self")
+    return bool(path.is_file() and was and not same_file(path, was))
 
 
 def load_align(path) -> AlignMap:

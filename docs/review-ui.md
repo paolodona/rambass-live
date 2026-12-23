@@ -297,6 +297,16 @@ is a better answer than a bed that drifts. The pairing lives in
 its side's clock, and the page's `audible()` can only ever pair a take with its
 own bed.
 
+**With both warps current the reference is on the grid's clock too**
+(2026-12-23). `practice/drums-aligned.wav` is the original drum stem stretched
+with the same map and plan as the band, so the reference becomes that file with
+the warped band under it, and every side is cut at the candidate's times
+(`review.GRID_CLOCK`, `review.on_the_grid`): same start, same length, and an `s`
+lands on the same beat — on its own clock the original sat up to 380 ms from the
+same beat of the new part inside one section of Tutti In Fila. The table above
+is the no-warp fallback. A reference clip cut on the grid has `~grid` in its
+file name, so the cache never serves one clock's cut for the other.
+
 Two smaller consequences worth not re-deriving:
 
 * **The side is read off the clip's file name, longest suffix first.** It used

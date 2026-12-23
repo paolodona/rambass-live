@@ -507,9 +507,29 @@ def test_the_practice_artifacts_never_block_the_drum_chain(song):
     for name in ("midi/drums-quantized.mid", "midi/drums-consolidated.mid",
                  "midi/drums-restored.mid"):
         assert not any("practice/" in given for given in step_for(name).inputs)
-    warp = step_for("practice/no_drums-aligned.wav")
-    assert not any("midi/" in given for given in warp.inputs)
-    assert [s.artifact for s in PIPELINE][-1] == "practice/no_drums-aligned.wav"
+    for warped in ("practice/no_drums-aligned.wav", "practice/drums-aligned.wav"):
+        assert not any("midi/" in given for given in step_for(warped).inputs)
+    assert [s.artifact for s in PIPELINE][-3:] == [
+        "practice/align.yaml", "practice/no_drums-aligned.wav", "practice/drums-aligned.wav"]
+
+
+def test_the_stretched_drums_rest_on_the_map_and_the_drum_stem():
+    """Made by the same job as the band, with the same map (`align.warp_song`)."""
+    from rambass.provenance import step_for
+
+    step = step_for("practice/drums-aligned.wav")
+    assert set(step.inputs) == {"practice/align.yaml", "stems/drums.wav"}
+    assert step.fields == step_for("practice/no_drums-aligned.wav").fields
+
+
+def test_the_map_is_found_from_both_stems_by_the_numpy_fitter():
+    """Where the drum stem is silent the band's stem gives the beats (`rambass.beats`), so a new
+    split of either is a reason to find them again. librosa is not part of it any more."""
+    from rambass.provenance import step_for
+
+    step = step_for("practice/align.yaml")
+    assert set(step.inputs) == {"stems/drums.wav", "stems/no_drums.wav"}
+    assert "beats" in step.modules and "analyze" not in step.modules
 
 
 # ── depend on the value you read, not the file it lives in ───────────────────

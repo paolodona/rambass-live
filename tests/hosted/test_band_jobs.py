@@ -6,8 +6,9 @@ bandmates that don't run it locally do this if a song is out of sync and the war
 Shouldn't there be a way to do this on the server and control via the UI or done automatically?"
 
 The warp is numpy and ffmpeg, both in the image, so the site makes it, and makes it again by
-itself when what it rests on changes. Finding the beats needs librosa, so that is a job for the PC
-like the other heavy ones.
+itself when what it rests on changes. Since 2026-12-23 finding the beats is numpy too
+(`rambass.beats`), so that is the site's job as well, and the original drums are stretched with the
+band.
 """
 
 from __future__ import annotations
@@ -23,14 +24,15 @@ from test_drums_build import make
 
 from rambass import audio as audio_module
 from rambass import provenance
-from rambass.align import AlignMap, Anchor
+from rambass.align import AlignMap, Anchor, load_align
+from rambass.beats import CHECK
 from rambass.hosted import align_jobs
-from rambass.review import ALIGNED_BED, warp_state
-from rambass.worker import WORKER_KINDS, abilities, check_params
+from rambass.review import ALIGNED_BED, WARPED_DRUMS, warp_state
+from rambass.worker import WORKER_KINDS, abilities
 
 API = "/api/v1"
 DRUMS = f"{API}/songs/{MANLIO}/drums"
-MAP, BED = "practice/align.yaml", "stems/no_drums.wav"
+MAP, BED, DRUMS_STEM = "practice/align.yaml", "stems/no_drums.wav", "stems/drums.wav"
 RATE = 8000
 
 
@@ -41,10 +43,16 @@ def _decode(path, sample_rate=48000, channels=2):
         return data, handle.getframerate()
 
 
+def _decode_mono(path, sample_rate=22050):
+    data, rate = _decode(path)
+    return data.mean(axis=1), rate
+
+
 @pytest.fixture(autouse=True)
 def no_ffmpeg_needed(monkeypatch):
-    """`warp_bed` decodes with ffmpeg; these files are WAVs this test wrote."""
+    """`warp_bed` and the beat finder decode with ffmpeg; these files are WAVs this test wrote."""
     monkeypatch.setattr(audio_module, "load_audio", _decode)
+    monkeypatch.setattr(audio_module, "load_mono", _decode_mono)
 
 
 @pytest.fixture
@@ -71,6 +79,26 @@ def bed_bytes(seconds=40.0, value=0.25) -> bytes:
         out.setsampwidth(2)
         out.setframerate(RATE)
         out.writeframes(np.repeat(level, 2).astype("<i2").tobytes())
+    return buffer.getvalue()
+
+
+def drums_bytes(at=0.4, bpm=117.0, bars=16) -> bytes:
+    """A drum stem with a hit on every beat, bar 1 at *at*."""
+    beat = 60.0 / bpm
+    seconds = at + bars * 4 * beat + 1.0
+    out = np.zeros(int(seconds * RATE), dtype=np.float32)
+    length = int(0.08 * RATE)
+    burst = (np.random.default_rng(5).standard_normal(length)
+             * np.exp(-np.arange(length) / (0.02 * RATE)) * 0.6)
+    for k in range(bars * 4):
+        start = int(round((at + k * beat) * RATE))
+        out[start:start + length] += burst
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes(np.repeat(np.clip(out, -1, 1) * 32767, 2).astype("<i2").tobytes())
     return buffer.getvalue()
 
 
@@ -173,11 +201,13 @@ def test_a_band_that_is_behind_is_not_played_under_the_new_drums(client, song, s
 
 
 # ── what has to come first, said on the page ─────────────────────────────
-def test_with_no_beats_found_the_page_offers_to_find_them(client, song, store):
+def test_with_no_beats_found_the_page_says_the_site_is_finding_them(client, song, store, jobs):
+    jobs.stop()  # so what the page says before the site has done it can be seen
     put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
     state, side = band(client)
     assert (state["state"], state["kind"]) == ("missing", "align_fit")
-    assert "beats" in side["why"] and "Paolo makes it" not in side["why"]
+    assert "beats" in side["why"] and "Paolo" not in side["why"]
 
 
 def test_with_no_band_without_drums_the_page_offers_to_split_them_off(client, song, store):
@@ -189,55 +219,126 @@ def test_with_no_band_without_drums_the_page_offers_to_split_them_off(client, so
 
 def test_a_song_with_its_own_base_has_no_band_to_line_up(client, store):
     assert "finished" in align_jobs.needs(store.song(*SUPERMAN.split("/")))
+    assert "finished" in align_jobs.fit_needs(store.song(*SUPERMAN.split("/")))
 
 
-# ── finding the beats: the PC's job ──────────────────────────────────────
-def test_finding_the_beats_is_a_pc_job_that_keeps_a_map_moved_by_ear():
-    kind = WORKER_KINDS["align_fit"]
-    assert kind.argv(None, check_params("align_fit", {}), MANLIO) == [
-        "align", MANLIO, "--fit", "--unless-edited"]
-    assert kind.argv(None, check_params("align_fit", {"replace": True}), MANLIO) == [
-        "align", MANLIO, "--fit"]
-    assert [o.path for o in kind.outputs(None, {})] == [MAP]
+# ── finding the beats: the site's job now ────────────────────────────────
+def test_finding_the_beats_is_the_sites_job_and_nobody_elses():
+    """One fitter, not two: librosa on the PC made the map that put the intro of Tutti In Fila
+    100 ms early, and `rambass.beats` does it in numpy on the server."""
+    from rambass.hosted.jobs import KINDS
+
+    assert "align_fit" not in WORKER_KINDS
+    assert KINDS["align_fit"].place == "server"
 
 
-def test_finding_the_beats_needs_the_drums_on_their_own(client, song, store):
-    assert "Split" in WORKER_KINDS["align_fit"].needs(store.song(*MANLIO.split("/")))
-    put(store, "stems/drums.wav", bed_bytes())
-    assert WORKER_KINDS["align_fit"].needs(store.song(*MANLIO.split("/"))) == ""
-    assert WORKER_KINDS["align_fit"].needs(store.song(*SUPERMAN.split("/")))
-
-
-def test_the_pc_says_it_cannot_find_beats_without_librosa(tmp_path, monkeypatch):
+def test_the_pc_is_not_asked_whether_it_can_find_beats(tmp_path, monkeypatch):
     from rambass import worker
 
     monkeypatch.setattr(worker, "ffmpeg_path", lambda: "ffmpeg")
-    monkeypatch.setattr(worker, "_has", lambda *names: "librosa" not in names)
-    said = abilities(tmp_path, probe=lambda *_a: "")
-    assert "not installed" in said["align_fit"]
+    assert "align_fit" not in abilities(tmp_path, probe=lambda *_a: "")
 
 
-def test_a_map_that_arrives_from_the_pc_is_lined_up_by_the_site(client, song, store, jobs):
-    """The two halves meet: the PC's fit lands as a new align.yaml, and that is a change the
-    site acts on. Stamped as the PC stamps it, with Windows line endings in its fingerprint."""
+def test_a_new_drum_stem_finds_the_beats_and_lines_everything_up(client, song, store, jobs):
+    """Nobody presses anything: the stems arrive, the site finds the beats, and the new map lines
+    up the band and the original drums."""
     put(store, BED, bed_bytes())
-    data = map_bytes()
-    song.path("practice").mkdir(exist_ok=True)
-    song.path(MAP).write_bytes(data.replace(b"\n", b"\r\n"))
-    provenance.stamp(song, song.path(MAP), step="align fit", inputs=[])
-    stamps = provenance.read_stamps(song)
-    song.path(MAP).unlink()
-    put(store, "provenance.yaml", yaml.safe_dump(stamps).encode())
-    put(store, MAP, data)  # the site keeps text with LF
-    assert jobs.wait_idle(30)
-    assert ("align_warp", "done") in kinds_of(jobs)
-    assert provenance.verdict(store.song(*MANLIO.split("/")), MAP).state != "edited"
+    put(store, DRUMS_STEM, drums_bytes(), author="Ada")
+    assert jobs.wait_idle(60)
+    rows = {r.kind: r for r in jobs.of_song(MANLIO)}
+    assert (rows["align_fit"].state, rows["align_fit"].place) == ("done", "server")
+    assert rows["align_warp"].state == "done"
+    made = load_align(store.path(MANLIO, MAP))
+    assert len(made.anchors) > 16 * 4 * 0.9 and made.offset == pytest.approx(0.4, abs=0.01)
+    stamps = provenance.read_stamps(store.song(*MANLIO.split("/")))
+    assert stamps[MAP]["step"] == "align fit"
+    assert set(stamps[MAP]["inputs"]) == {DRUMS_STEM, BED}
+    assert store.path(MANLIO, WARPED_DRUMS).is_file()
+    assert warp_state(store.song(*MANLIO.split("/"))).state == "current"
+
+
+def test_bar_one_of_the_map_is_kept_when_the_beats_are_found(client, song, store, jobs):
+    """The drum transcription writes a map with bar 1 alone; that is a measurement."""
+    put(store, MAP, b"anchors:\n  - {bar: 1, at: 0.412}\n")
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    made = load_align(store.path(MANLIO, MAP))
+    assert made.mode == "piecewise" and made.offset == 0.412
+
+
+def edited_map(store, jobs):
+    """A map the site made, then moved by ear."""
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    put(store, MAP, map_bytes(at=0.45))
+
+
+def fits(jobs):
+    return [r for r in jobs.of_song(MANLIO) if r.kind == "align_fit"]
+
+
+def test_a_map_moved_by_ear_is_not_measured_over(client, song, store, jobs):
+    edited_map(store, jobs)
+    first = fits(jobs)[0].id
+    put(store, DRUMS_STEM, drums_bytes(at=0.41))  # the drums split again
+    assert jobs.wait_idle(60)
+    assert fits(jobs)[0].id == first
+    assert load_align(store.path(MANLIO, MAP)).offset == 0.45
+    jobs.enqueue(MANLIO, "align_fit", {}, "Ada")
+    assert jobs.wait_idle(60)
+    [row] = fits(jobs)
+    assert row.state == "failed" and "changed by hand" in row.message
+    assert load_align(store.path(MANLIO, MAP)).offset == 0.45
+
+
+def test_asked_to_replace_it_the_site_measures_a_map_moved_by_ear(client, song, store, jobs):
+    edited_map(store, jobs)
+    jobs.enqueue(MANLIO, "align_fit", {"replace": True}, "Ada")
+    assert jobs.wait_idle(60)
+    [row] = fits(jobs)
+    assert row.state == "done"
+    made = load_align(store.path(MANLIO, MAP))
+    assert len(made.anchors) > 16 * 4 * 0.9 and made.offset == 0.45  # bar 1 is still kept
+
+
+def test_a_pc_job_to_find_beats_left_waiting_is_taken_over_by_the_site(client, song, store,
+                                                                      jobs):
+    """Rows from before the move: the PC no longer asks for that kind, so they would wait for
+    ever and block the site's own."""
+    from rambass.hosted.db.models import Job
+
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    with jobs._change() as db:
+        db.add(Job(ref=MANLIO, kind="align_fit", place="worker", author="Old",
+                   params='{"replace": false}'))
+    jobs.start()  # what the site does when it starts
+    assert jobs.wait_idle(60)
+    newest = next(r for r in jobs.of_song(MANLIO) if r.kind == "align_fit")
+    assert (newest.place, newest.state) == ("server", "done")
+
+
+def test_the_page_says_how_close_the_original_lands_to_the_new_part(client, song, store, jobs):
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    page = client.get(DRUMS).json()
+    assert page["band"]["lined_up"] == ""  # no part on the kit's grid yet to measure against
+    store.path(MANLIO, CHECK).write_text(yaml.safe_dump({
+        "warp": provenance.fingerprint(store.path(MANLIO, WARPED_DRUMS)),
+        "measured_against": "midi/drums-restored.mid", "hits": 324, "matched": 291,
+        "median_ms": 10.2, "p90_ms": 31.0, "signed_median_ms": -0.3}), encoding="utf-8")
+    said = client.get(DRUMS).json()["band"]["lined_up"]
+    assert "10 ms" in said and "31 ms" in said and "/" not in said
 
 
 def test_the_kinds_are_offered_with_the_others(client, song):
     kinds = client.get(f"{API}/songs/{MANLIO}/jobs").json()["kinds"]
     assert kinds["align_warp"]["where"] == "server"
-    assert kinds["align_fit"]["where"] == "worker"
+    assert kinds["align_fit"]["where"] == "server"
 
 
 def test_the_map_that_makes_a_plan_unusable_is_a_sentence(client, song, store, jobs):

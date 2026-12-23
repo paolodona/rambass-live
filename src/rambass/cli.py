@@ -722,18 +722,8 @@ def cmd_drums_clean(args: argparse.Namespace) -> int:
     return 0
 
 
-def _edited_map(song) -> bool:
-    """Was `practice/align.yaml` changed after `align fit` wrote it? Line endings do not count:
-    the site keeps text with LF, and a map written on Windows came out CRLF."""
-    from .provenance import read_stamps, same_file
-
-    path = song.path("practice", "align.yaml")
-    was = (read_stamps(song).get("practice/align.yaml") or {}).get("self")
-    return bool(path.is_file() and was and not same_file(path, was))
-
-
 def cmd_align(args: argparse.Namespace) -> int:
-    """Fit ``practice/align.yaml`` from detected beats, and warp a reference.
+    """Fit ``practice/align.yaml`` from the stems, and warp the band and the original drums.
 
     Paolo: "I would like to rebuild the drums... until I have them over the
     original time warped track (minus the original drums), so I can hear them in
@@ -741,21 +731,24 @@ def cmd_align(args: argparse.Namespace) -> int:
     that the band drifts -88 to +258 ms across the song, so a reference laid at
     one offset flams by a quarter second by the end.
 
+    The fit is :mod:`rambass.beats`, the same numpy code the site's ``align_fit``
+    job runs: one fitter, not one here and another there. The warp is
+    :func:`rambass.align.warp_song`, the site's ``align_warp``.
+
     Practice scope (CLAUDE.md, docs/practice-tracks.md): this writes only under
     the song's `practice/` folder, touches no musical field in `song.yaml`, and is
     not a pipeline stage. It must never gate the gig.
     """
     from .align import (
-        AlignMap,
-        fit_anchors,
+        edited_by_hand,
         load_align,
         plan_problem,
-        residual_holdout_ms,
-        residual_ms,
         save_align,
         smooth_anchors,
         warp_bed,
+        warp_song,
     )
+    from .beats import fit_song
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
@@ -764,92 +757,60 @@ def cmd_align(args: argparse.Namespace) -> int:
         bars = song.bars or song.total_bars()
         amap = load_align(target)
 
-        if args.fit and args.unless_edited and _edited_map(song):
-            # The site's "find the beats" job passes this. A map moved by ear is
-            # somebody's work, and a fit replaces every anchor but bar 1.
+        if args.fit and args.unless_edited and edited_by_hand(song):
+            # A map moved by ear is somebody's work, and a fit replaces every
+            # anchor but bar 1.
             raise ProjectError(
                 "The beat map was changed by hand after it was measured, so it was "
                 "left as it is.")
         if args.fit:
-            reference = song.stem_path("drums") or song.source_path()
-            if not reference:
+            if not (song.stem_path("drums") or song.source_path()):
                 _say(f"{song.slug}: nothing to fit against — separate the stems "
                      f"or put the source mix in place first")
                 continue
-            _say(f"── {song.title}: fitting anchors against {reference.name}")
-            from .analyze import analyze_tempo
-
-            analysis = analyze_tempo(reference)
-            # The stored anchor, when there is one, *starts the chain* rather
-            # than being patched over bar 1 afterwards -- see fit_anchors for
-            # what patching it afterwards produced.
-            anchors = fit_anchors(
-                analysis.beat_times, timeline, bars=bars,
-                every_beats=args.every_beats,
-                start_at=amap.offset if (amap.anchors and args.keep_bar_one)
-                else None)
-            if not anchors:
-                _say("   no beat landed near a bar line — the anchor is probably "
-                     "wrong, or this is the wrong reference file")
+            _say(f"── {song.title}: finding the beats")
+            found = fit_song(song, keep_bar_one=args.keep_bar_one, lam=args.lam)
+            fitted = found.amap
+            if args.every_beats > 1:
+                per = timeline.time_signature[0]
+                fitted.anchors = [a for a in fitted.anchors if a.position == (1, 1.0) or (
+                    ((a.bar - 1) * per + int(a.beat) - 1) % args.every_beats == 0)]
+            if len(fitted.anchors) < 2:
+                _say("   no beat found near where the tempo puts it — bar 1 is "
+                     "probably wrong, or the tempo is")
                 continue
-            fitted = AlignMap(
-                anchors=anchors,
-                source=(song.source_audio or reference.name),
-                detected_bpm=song.bpm,
-            )
-            # Leave-one-out, not "fit against the beats it was fitted from":
-            # at one anchor per beat the latter is circular and reports 0 ms
-            # however bad the map is. See align.residual_holdout_ms.
-            worst, mean = residual_holdout_ms(fitted, timeline)
-            if worst is None:
-                worst, mean = residual_ms(fitted, analysis.beat_times, timeline)
-                fitted.note = "residual against the beats it was fitted from"
-            else:
-                fitted.note = ("leave-one-out over the anchors -- the gap "
-                               "between them is the only thing interpolation "
-                               "can get wrong")
-            fitted.residual_max_ms, fitted.residual_mean_ms = worst, mean
-            _say(f"   {len(fitted.anchors)} anchors every "
-                 f"{args.every_beats} beat(s), residual {worst:.0f} ms worst / "
-                 f"{mean:.0f} ms mean")
-            if worst > 50.0:
-                # The residual is measured against librosa's own beat times, so
-                # part of it is the beat tracker rather than the map. With an
-                # anchor on every bar the map passes exactly through every bar
-                # line and what is left is the swing inside the bar, which a
-                # linear segment cannot follow and a reference track does not
-                # need it to.
-                _say("   ^ worst case is over the 50 ms in "
-                     "docs/practice-tracks.md."
-                     + (" Try --every-beats 1." if args.every_beats > 1 else
-                        " With an anchor on every beat this is the beat "
-                        "tracker's own jitter, not a bad fit — fine for a "
-                        "reference, which is all this is."))
-            # What the render will actually do, which the leave-one-out figure
-            # above no longer describes: the path is smoothed before it warps,
-            # so it does not pass through these anchors. See align.smooth_anchors
-            # -- the gap it leaves is rejected noise, not error, and measurably
-            # lands closer to where the band played than interpolation does.
+            worst, mean = fitted.residual_max_ms, fitted.residual_mean_ms
+            _say(f"   {len(fitted.anchors)} anchors ({found.from_band} heard in the band "
+                 f"where the drums are silent), {len(found.rejected)} rejected"
+                 + ("" if worst is None else
+                    f", leave-one-out residual {worst:.0f} ms worst / {mean:.0f} ms mean")
+                 + (" — bar 1 GUESSED at the first hit" if found.bar_one_guessed else ""))
+            for gone in found.rejected[:10]:
+                _say(f"   rejected bar {gone.bar} beat {gone.beat:g}: {gone.off_ms:+.0f} ms "
+                     f"off the smooth path")
+            # What the render will actually do: the path is smoothed before it
+            # warps, so it does not pass through these anchors. See
+            # align.smooth_anchors -- the gap is rejected noise, not error.
             if args.lam > 0 and len(fitted.anchors) >= 3:
-                moved = [abs(new.at - old.at) * 1000.0 for old, new in zip(
+                moved = sorted(abs(new.at - old.at) * 1000.0 for old, new in zip(
                     sorted(fitted.anchors, key=lambda a: a.position),
                     smooth_anchors(fitted.anchors, timeline, lam=args.lam),
-                    strict=False)]
-                moved.sort()
+                    strict=False))
                 _say(f"   smoothed at lam {args.lam:g}: the render will sit "
                      f"{moved[len(moved) // 2]:.0f} ms from these anchors at the "
                      f"median, {moved[-1]:.0f} ms at the worst")
             problem = plan_problem(fitted, timeline, bars=bars, lam=args.lam)
             if problem and not args.force:
                 _say(f"   ! {problem}")
-                _say("     NOT written — the map you have still works. Try a "
-                     "finer --every-beats, or --force to write it anyway.")
+                _say("     NOT written — the map you have still works. Check the "
+                     "tempo and bar 1, or --force to write it anyway.")
                 continue
             if args.dry_run:
                 _say("   dry run — nothing written.")
             else:
                 save_align(target, fitted)
-                _stamp(song, target, "align fit", [song.stem_path("drums")])
+                _stamp(song, target, "align fit",
+                       [song.stem_path("drums"), song.stem_path("no_drums")])
                 _say(f"→  {target}")
             amap = fitted
 
@@ -859,25 +820,41 @@ def cmd_align(args: argparse.Namespace) -> int:
             _say(f"{song.slug}: no anchors yet — run `rambass align {song.slug} "
                  f"--fit` first")
             continue
-        source = song.stem_path(args.stem)
-        if not source:
-            _say(f"{song.slug}: no stems/{args.stem}.wav to warp")
-            continue
-        # The site's align_warp job runs the same function: one way to make it.
-        made = warp_bed(song, amap, stem=args.stem, lam=args.lam, write=not args.dry_run)
-        _say(f"── {song.title}: warped {source.name} over {made.segments} segments, "
-             f"rate {made.rate_min:.3f}-{made.rate_max:.3f}, "
-             + (f"smoothed at lam {args.lam:g}" if args.lam > 0
-                else "NOT smoothed (lam 0)")
-             + f", worst step {made.worst_step * 100:.1f}%")
+        if args.stem:
+            source = song.stem_path(args.stem)
+            if not source:
+                _say(f"{song.slug}: no stems/{args.stem}.wav to warp")
+                continue
+            made = [warp_bed(song, amap, stem=args.stem, lam=args.lam,
+                             write=not args.dry_run)]
+            if not args.dry_run:
+                _stamp(song, made[0].path, "align warp", [target, source])
+            lined = None
+        else:
+            # The site's align_warp job runs the same function: one way to make them.
+            if not song.stem_path("no_drums"):
+                _say(f"{song.slug}: no stems/no_drums.wav to warp")
+                continue
+            done = warp_song(song, amap, lam=args.lam, write=not args.dry_run)
+            made, lined = done.results, done.line_up
+        for result in made:
+            _say(f"── {song.title}: warped {result.path.name} over {result.segments} "
+                 f"segments, rate {result.rate_min:.3f}-{result.rate_max:.3f}, "
+                 + (f"smoothed at lam {args.lam:g}" if args.lam > 0
+                    else "NOT smoothed (lam 0)")
+                 + f", worst step {result.worst_step * 100:.1f}%")
+            if not args.dry_run:
+                _say(f"→  {result.path}")
+        if lined is not None:
+            _say(f"   the stretched drums land {lined.median_ms:.0f} ms from the part's kick "
+                 f"and snare at the median, {lined.p90_ms:.0f} ms at p90 "
+                 f"({lined.signed_median_ms:+.0f} ms signed, {lined.count} of {lined.hits} "
+                 f"hits)")
         if args.dry_run:
             _say("   dry run — nothing written.")
             continue
-        out = made.path
-        _stamp(song, out, "align warp", [target, source])
-        _say(f"→  {out}")
-        _say("   Drop it on a track at the count-in and play the new drums "
-             "against it. It is a reference, not a deliverable.")
+        _say("   Drop them on tracks at the count-in and play the new drums "
+             "against them. They are a reference, not a deliverable.")
     _say()
     return 0
 
@@ -1030,7 +1007,8 @@ def cmd_review_clips(args: argparse.Namespace) -> int:
     """Cut the A/B clips: one candidate/reference pair per section.
 
     The candidate is on the fixed grid (the Stage 9 bounce starts at musical
-    bar 1); the reference breathes, so its positions come from
+    bar 1). With both warps current the reference is the stretched drum stem and
+    is cut on that grid too; otherwise it breathes, so its positions come from
     practice/align.yaml — the same map the practice warp uses. Wavs land under
     qa/clips/, which the global *.wav ignore already keeps out of git.
     """
@@ -1042,18 +1020,22 @@ def cmd_review_clips(args: argparse.Namespace) -> int:
         clip_sources,
         clip_spans,
         cut_clip,
+        on_the_grid,
         reference_path,
     )
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
         candidate = candidate_path(song, args.candidate)
-        reference = reference_path(song)
+        # Warped, the reference is the stretched drums and every side is cut on the
+        # grid's clock (review.GRID_CLOCK); otherwise each take keeps its own.
+        grid = on_the_grid(song)
+        sources = clip_sources(song, args.candidate, warped=grid)
+        reference = sources["ref"].path if grid else reference_path(song)
         # The band beds are optional here, unlike the two drum sides: a song
         # with no warped bed yet is still perfectly reviewable, and raising
         # would take the A/B away over the layer under it.
-        beds = {side: source for side, source in
-                clip_sources(song, args.candidate).items()
+        beds = {side: source for side, source in sources.items()
                 if side.endswith("-band") and source.available}
         amap = load_align(song.path("practice", "align.yaml"))
         spans = clip_spans(song, amap)
@@ -1061,12 +1043,12 @@ def cmd_review_clips(args: argparse.Namespace) -> int:
         for span in spans:
             cut_clip(candidate, target_dir / clip_name(span, "cand"),
                      start=span.candidate_start, duration=span.duration)
-            cut_clip(reference, target_dir / clip_name(span, "ref"),
-                     start=span.reference_start,
-                     duration=span.reference_duration)
+            start, duration = clip_offsets(span, "ref", warped=grid)
+            cut_clip(reference, target_dir / clip_name(span, "ref", warped=grid),
+                     start=start, duration=duration)
             for side, source in beds.items():
-                start, duration = clip_offsets(span, side)
-                cut_clip(source.path, target_dir / clip_name(span, side),
+                start, duration = clip_offsets(span, side, warped=grid)
+                cut_clip(source.path, target_dir / clip_name(span, side, warped=grid),
                          start=start, duration=duration)
         for side in ("cand-band", "ref-band"):
             if side not in beds:
@@ -1074,9 +1056,10 @@ def cmd_review_clips(args: argparse.Namespace) -> int:
                      + clip_sources(song, args.candidate)[side].hint
                        .splitlines()[-1].strip())
         _say(f"{song.title}: {len(spans)} section pairs -> {target_dir}"
+             + ("  (all on the grid's clock)" if grid else "")
              + ("  (reference timing is offset-only — fit "
                 "`rambass align --fit` for exact positions)"
-                if spans and spans[0].approximate else ""))
+                if spans and spans[0].approximate and not grid else ""))
     return 0
 
 
@@ -2626,14 +2609,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_song_args(p)
     p.add_argument("--fit", action="store_true",
-                   help="re-fit the anchors from detected beats")
+                   help="find the beats again from the stems (numpy; the drum stem, "
+                        "and the band's where the drums are silent)")
     p.add_argument("--warp", action="store_true",
-                   help="render practice/<stem>-aligned.wav on the fixed grid")
-    p.add_argument("--stem", default="no_drums",
-                   help="which stem to warp (default: no_drums, the "
-                        "band-minus-drums bed)")
+                   help="render practice/no_drums-aligned.wav and "
+                        "practice/drums-aligned.wav on the fixed grid, and check the "
+                        "drums against the part")
+    p.add_argument("--stem", default="",
+                   help="warp only this stem (default: the band without drums and "
+                        "the original drums, as the site does)")
     p.add_argument("--every-beats", type=int, default=1,
-                   help="anchor every N beats when fitting. 1 is per beat and "
+                   help="keep an anchor every N beats when fitting. 1 is per beat and "
                         "is the default because it measurably wins: on Manlio "
                         "the warped backbeats land within 38 ms at p90 against "
                         "58 ms per bar and 107 ms for a single offset")
@@ -2650,7 +2636,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="keep an existing bar-1 anchor, which may have been "
                         "corrected by ear")
     p.add_argument("--refit-bar-one", dest="keep_bar_one", action="store_false",
-                   help="let the fit replace bar 1 as well")
+                   help="let the fit guess bar 1 as well, at the first strong hit")
     p.add_argument("--force", action="store_true",
                    help="write a fitted map even if it cannot be warped")
     p.add_argument("--unless-edited", action="store_true",

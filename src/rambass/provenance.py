@@ -242,8 +242,8 @@ PIPELINE: tuple[Step, ...] = (
         skip_origins=("a-cappella",),
     ),
     # Practice, and last on purpose. CLAUDE.md: practice must never gate the gig,
-    # so nothing in the drum chain above takes an input from `practice/` and this
-    # pair takes none from `midi/`. They are here because staleness is a
+    # so nothing in the drum chain above takes an input from `practice/` and these
+    # take none from `midi/`. They are here because staleness is a
     # different question from gig-readiness -- found the hard way, when
     # `rambass stems --drums-only` rewrote no_drums.wav, `stale` correctly
     # flagged the whole drum chain, and said nothing at all about the warped
@@ -252,8 +252,9 @@ PIPELINE: tuple[Step, ...] = (
         name="align fit",
         artifact="practice/align.yaml",
         command="rambass align {slug} --fit",
-        inputs=("stems/drums.wav",),
-        modules=("align", "analyze"),
+        # The band's stem too: where the drums are silent (an intro) its beats are the anchors.
+        inputs=("stems/drums.wav", "stems/no_drums.wav"),
+        modules=("align", "beats"),
         fields=("tempo", "bars"),
         skip_origins=("a-cappella", "backing-track"),
     ),
@@ -262,6 +263,17 @@ PIPELINE: tuple[Step, ...] = (
         artifact="practice/no_drums-aligned.wav",
         command="rambass align {slug} --warp",
         inputs=("practice/align.yaml", "stems/no_drums.wav"),
+        modules=("align", "audio"),
+        fields=("tempo", "bars"),
+        skip_origins=("a-cappella", "backing-track"),
+    ),
+    # The original drums, stretched with the same map by the same command, so the drums page
+    # can play the original on the grid's clock (review.clip_offsets).
+    Step(
+        name="align warp drums",
+        artifact="practice/drums-aligned.wav",
+        command="rambass align {slug} --warp",
+        inputs=("practice/align.yaml", "stems/drums.wav"),
         modules=("align", "audio"),
         fields=("tempo", "bars"),
         skip_origins=("a-cappella", "backing-track"),

@@ -81,6 +81,27 @@ asking whether the new drums sit where it played is a question with no content
 left in it). `--lam 0` restores the old behaviour.
 See `docs/practice-tracks.md`.
 
+A sixth is settled: **the beats are found in numpy (`beats.py`), by one fitter,
+and an anchor the smooth path cannot explain is rejected, not followed.**
+librosa's beat tracker on the PC made the old maps, and on Tutti In Fila it had
+bar 1 and then nothing until bar 9 beat 2 (drums enter at bar 7), where one
+anchor said 466 ms behind the grid against neighbours of 390, 361, 355, 349; the
+path bent to it and the warped intro came out ~100 ms early, the rest 35-55 ms
+ahead of the part. The fitter seeds with the song's fixed tempo and bar 1 (kept
+exactly), looks for each beat within ±0.2 beat of where the **median offset of
+the last 8 beats found** puts it (no fitted rate: a slope across a silent stretch
+walked the first version a whole beat off), uses the **band stem's envelope where
+the drum stem is silent** (so intros get beats), and rejects the worst anchor at
+a time by its **leave-one-out** distance from the smoothed path (`r / (1 - H_ii)`;
+the plain residual never caught that anchor, because next to a gap the path bends
+to it: 35 ms through it, 78 ms without it), 3.5 robust sd with a 30 ms floor. Its
+beats are ~28 ms earlier than librosa's on both songs, and the gauge below moved
+accordingly: stretched original drums against the part's kick and snare, median
+/ p90 / signed 39/81/-31 -> 13/57/-6 ms on Tutti In Fila and 27/47/-27 ->
+10/27/+1 ms on Manlio, confirmed by a time-domain attack detector that shares
+nothing with the flux envelope. Do not bring librosa back into the fit, and do
+not give the tracker a fitted rate.
+
 **Bar numbers spoken out loud are Reaper ruler readings; bar numbers in
 `song.yaml` are musical.** Paolo works from Reaper's ruler, where bar 1 is the
 first count-in bar, so when he says a section starts at `22.3` he means Reaper
@@ -127,6 +148,7 @@ Layered so the cheap deterministic parts have no heavy dependencies:
 | `console.py` | the console's local HTTP server (`rambass review serve`), thin over `review.py` | stdlib |
 | `ezrender.py` | drum MIDI → audio through a VST3 instrument, headless | **pedalboard** |
 | `align.py` | bars ↔ seconds *in the recording*, and warping onto the grid | numpy |
+| `beats.py` | the beats of the stems (onset envelope, tracking, rejection), and the lined-up gauge | numpy |
 | `audio.py` | ffmpeg decode/encode, WAV write, loudness | numpy |
 | `analyze.py` | tempo/beat/drift detection | **librosa** |
 | `transcribe.py` | drum stem → hits | **librosa** |
@@ -304,24 +326,39 @@ so no guitar reconstruction and no time-warping happen on that album at all; and
 for those songs will be new drums plus guitar layers Paolo re-records. Don't
 reintroduce guitar-layer preservation as a problem to solve.
 
-**The console's band layer pairs each take with its own bed, and there is no
-fallback.** `b` on the review screen lays the rest of the band under whichever
-side is audible: `practice/no_drums-aligned.wav` under the candidate (both put
-musical bar 1 at sample 0) and `stems/no_drums.wav` under the reference (both
-are the recording, as played). Crossing them is the whole bug it avoids —
-Manlio sits -88..+258 ms off the fixed grid, so the *unwarped* mix under
-programmed drums flams by a quarter second by the end, and a reviewer hearing
-that files it against the part they are judging. So a song with no warp yet gets
-a switch that says so and names `rambass align <song> --fit --warp`; it does
-**not** get the album mix instead. The pairing is one table (`review.CLOCK_OF`)
-and the page cannot express any other (`audible()` in `console.html`).
+**The band layer pairs each take with a bed on its own clock, and when the song
+is warped everything is on the grid's clock.** `b` lays the rest of the band
+under whichever side is audible, on the console and on the site's drums page.
+With both warps current (`review.on_the_grid`) the reference is
+`practice/drums-aligned.wav` — the original drums stretched with the same map
+and plan as the band — over `practice/no_drums-aligned.wav`, and all four sides
+are cut at the grid times the candidate is (`review.GRID_CLOCK`), so they start
+and last the same and switching sides is a pure mute that lands on the same
+beat. On the recording's own clock it did not: inside verse-1 of Tutti In Fila
+the original sat up to 380 ms from the same beat of the new part (200 ms on
+Manlio). Only as the **no-warp fallback** does the reference keep the
+recording's clock, with `stems/no_drums.wav` under it (`review.CLOCK_OF`); the
+candidate's bed is still `practice/no_drums-aligned.wav` or nothing. Crossing
+them is the whole bug — Manlio sits -88..+258 ms off the fixed grid, so the
+*unwarped* mix under programmed drums flams by a quarter second by the end, and
+a reviewer files that against the part they are judging. So a song with no warp
+gets a switch that says so; it does **not** get the album mix under the
+candidate. A clip cut on the grid's clock for a side that has a clock of its own
+has `~grid` in its name (`review.GRID_MARK`), so a cached cut from one clock is
+never served as the other. The stretched drums are drums: the pitch switch never
+moves them (`hosted/pitch.recorded`).
 
 **On the band site the warp keeps itself current, and a stale one is not played.** Paolo: *"How would
 my bandmates that don't run it locally do this if a song is out of sync and the warp file is
-stale?"* `align_warp` is a server job (numpy and ffmpeg), queued by itself when the map, the bed or
-tempo/bars change and at start-up; "behind" is `review.warp_state`, the warp's own provenance
-**without** the cascade, because a re-split drum stem leaves the map describing the same recording.
-Finding the beats stays the PC's (`align_fit`, librosa), keeps bar 1 and refuses a hand-moved map.
+stale?"* `align_warp` is a server job (numpy and ffmpeg) that makes both warps one after the other
+(768 MB container; measured peak 355 MB working set on Tutti In Fila) and the gauge, queued by
+itself when the map, a stem or tempo/bars change and at start-up; "behind" is `review.warp_state`,
+both warps' own provenance **without** the cascade, because a re-split drum stem leaves the map
+describing the same recording. **Finding the beats is the server's too** (`align_fit`, numpy, see
+above; 111 MB peak): queued by itself when a stem is split again or the tempo/bars change and the
+map is missing or behind — never over a map changed by hand, nor an unstamped one with more than
+bar 1 — before the warp, so the warp runs once with the new map. It keeps bar 1; `{"replace":
+true}` measures over a hand-moved map on request. There is no PC `align_fit` any more.
 And **line endings are never a change** (`provenance.same_file`): Tutti In Fila's untouched map read
 as EDITED on the server only because Windows wrote it CRLF. See docs/hosted.md, Jobs.
 

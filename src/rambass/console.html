@@ -409,8 +409,9 @@
       &mdash; or click a lane's own <b>name</b> to pin it to that side. Never
       stops the audio, and the band layer stays as it is</td></tr>
     <tr><td><span class="kbd">b</span></td><td>lay the rest of the band under it &mdash; the warped
-      bed under the candidate, the album mix under the reference, following
-      whichever one is audible. Never stops the audio</td></tr>
+      bed under the candidate, and under the reference the warped bed too once the
+      original drums are stretched onto the grid (the album mix only until then),
+      following whichever one is audible. Never stops the audio</td></tr>
     <tr><td><span class="kbd">wheel</span></td><td>zoom the stack in and out about the
       pointer, the way Reaper does &mdash; the waveforms, the ruler, the grid and
       the hits stretch together.
@@ -2261,7 +2262,10 @@ class ReviewView {
   /* The one rule, in one place: you hear one take's drums, and under them
      that same take's own band or nothing. Never the other take's band --
      which would drift against the drums by up to a quarter second, and read
-     as a fault in the part this screen exists to judge. */
+     as a fault in the part this screen exists to judge. With the song warped
+     (`one_clock`) the server cuts the reference from the stretched drums and
+     both beds from the warped band, all on the grid's clock, so this pairing
+     still holds and an `s` lands on the same beat. */
   audible() {
     return {cand: this.active === "cand", ref: this.active === "ref",
             candBand: this.band && this.active === "cand",
@@ -2296,7 +2300,7 @@ class ReviewView {
        in the tooltip and, when there is nothing to play, in the log. */
     control.textContent = !this.band ? "band: off"
       : source.available
-        ? (this.active === "cand" ? "band: warped" : "band: album mix")
+        ? (this.active === "cand" || this.data.one_clock ? "band: warped" : "band: album mix")
         : "band: none yet";
     control.classList.toggle("primary", this.band && source.available);
     control.title = source.available

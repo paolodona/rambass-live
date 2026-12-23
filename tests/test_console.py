@@ -1952,6 +1952,35 @@ def test_each_bed_clip_is_cut_from_its_own_file_on_its_own_clock(with_beds):
         round(span.reference_start, 3), round(span.reference_duration, 3))
 
 
+def test_with_both_warps_current_the_reference_is_cut_on_the_grid(with_beds):
+    """The same rule as the site's drums page (review.GRID_CLOCK): the original drums stretched
+    with the band's map, so the reference and its band start and last what the candidate does,
+    and an `s` lands on the same beat. Its clips have a name of their own (review.GRID_MARK)."""
+    from rambass import provenance
+    from rambass.align import load_align
+    from rambass.review import clip_spans
+
+    base, song, cut = with_beds
+    warped = song.path("practice", "drums-aligned.wav")
+    warped.write_text("stretched", encoding="utf-8")
+    for artifact, stem in ((warped, "drums.wav"),
+                           (song.path("practice", "no_drums-aligned.wav"), "no_drums.wav")):
+        provenance.stamp(song, artifact, step="align warp",
+                         inputs=[song.path("practice", "align.yaml"), song.path("stems", stem)])
+    data = _get(base, f"/api/review/{song.slug}")
+    assert data["one_clock"] is True
+    verse = next(s for s in data["sections"] if s["name"] == "verse")
+    assert "~grid" in verse["ref_url"] and "~grid" in verse["ref_band_url"]
+    for url in (verse["ref_url"], verse["ref_band_url"], verse["cand_band_url"]):
+        with urllib.request.urlopen(base + url) as response:
+            assert response.status == 200
+    span = next(s for s in clip_spans(song, load_align(song.path("practice", "align.yaml")))
+                if s.name == "verse")
+    grid = (round(span.candidate_start, 3), round(span.duration, 3))
+    assert {name: (start, long) for name, start, long in cut} == {
+        "drums-aligned.wav": grid, "no_drums-aligned.wav": grid}
+
+
 def test_a_bed_that_has_not_been_warped_yet_is_409_naming_the_warp(reviewable):
     """409, not 404: the clip exists and its source does not. Same distinction
     the candidate bounce already makes, and the message is the one the CLI

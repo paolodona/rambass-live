@@ -466,6 +466,60 @@ def test_a_clip_is_cut_on_the_clock_of_its_side(client, song, monkeypatch):
     assert gone.status_code == 404
 
 
+def warped_both(song):
+    """The band and the original drums, both stretched with the map, as the site's job does."""
+    warped(song)
+    tone(song.path("practice", "drums-aligned.wav"), seconds=41)
+    provenance.stamp(song, song.path("practice", "drums-aligned.wav"), step="align warp",
+                     inputs=[song.path("practice", "align.yaml"), song.path("stems", "drums.wav")])
+
+
+def test_with_the_drums_stretched_too_every_side_is_on_the_grid(client, song, monkeypatch):
+    """Tutti In Fila, 2026-12-23: within verse-1 the original drums on their own clock drifted up
+    to 380 ms from the same beat of the new part, so switching sides did not land on the same
+    moment. With both warps current, all four sides start and last the same, and the original is
+    the stretched drum stem with the stretched band under it."""
+    tone(song.path("stems", "drums.wav"))
+    tone(song.path("stems", "no_drums.wav"))
+    tone(song.path("qa", "candidate.wav"), seconds=42)
+    line_up(song)
+    warped_both(song)
+    cuts = []
+
+    def cut(source, target, start, duration):
+        cuts.append((source.name, round(start, 3), round(duration, 3)))
+        target.write_bytes(b"fLaC")
+
+    monkeypatch.setattr(routes, "cut_flac", cut)
+    page = show(client)
+    assert all(page["audio"][side]["available"] for side in ("ref", "ref-band", "cand",
+                                                              "cand-band"))
+    verse = page["sections"][1]
+    assert verse["original"] == {"start": verse["start"], "duration": verse["duration"],
+                                 "approximate": False, "clock": "grid"}
+    for side in ("ref", "ref-band", "cand", "cand-band"):
+        answer = client.get(f"{URL}/clip", params={"side": side, "bar": 5, "beat": 3,
+                                                   "v": verse["clips"][side]})
+        assert answer.status_code == 200, side
+    start, long = round(verse["start"], 3), round(verse["duration"], 3)
+    # The band under either side is one file cut at one place: one clip, cut once.
+    assert cuts == [("drums-aligned.wav", start, long), ("no_drums-aligned.wav", start, long),
+                    ("candidate.wav", start, long)]
+    assert verse["clips"]["ref-band"] == verse["clips"]["cand-band"]
+
+
+def test_while_the_stretched_drums_are_behind_the_original_keeps_its_own_clock(client, song):
+    """The fallback is today's pairing: the recording on its own clock, with its own band."""
+    tone(song.path("stems", "drums.wav"))
+    tone(song.path("stems", "no_drums.wav"))
+    line_up(song)
+    warped_both(song)
+    tone(song.path("stems", "drums.wav"), seconds=43)  # split again: that warp is behind
+    verse = show(client)["sections"][1]
+    assert verse["original"]["start"] == round(verse["start"] + 1.5, 4)
+    assert "clock" not in verse["original"]
+
+
 def test_a_real_cut_is_exact_even_before_the_recording_starts(tmp_path):
     try:
         ffmpeg = ffmpeg_path()

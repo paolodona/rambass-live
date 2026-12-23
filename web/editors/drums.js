@@ -14,7 +14,7 @@ import { songPath } from '../api.js';
 import { markedBar1 } from '../lib/clock.js';
 import { DRUMS, drumName, inOrder } from '../lib/kit.js';
 import { BATCH, DrumModel, HATS, dueAt, sayBeat, loopSpan } from './drums-model.js';
-import { DrumPlayer, SPEEDS } from './drums-player.js';
+import { DrumPlayer, SPEEDS, onOneClock } from './drums-player.js';
 import { drumLevels } from './drums-levels.js';
 import { drumGrid, loudness, outlineOf, GRIDS } from './drums-grid.js';
 
@@ -293,12 +293,15 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
           : 'This is the part for the gig, on a stand-in kit. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid. Drag a hit sideways to move it in time, or up and down to another drum.';
     const rough = st.side === 'original' && s().original?.approximate ? 'The recording is lined up by bar 1 alone, as it was marked by ear. The band moves around the click, so later in the song it may be a little off the grid.' : '';
     const why = !can(bandSide) && can('ref') ? a[bandSide].why : '';
+    // How close the original, stretched onto the click, lands to the new part: measured by the
+    // site when it lined the song up, said next to the switches it is about.
+    const lined = can('ref') && onOneClock(s()) ? st.page.band?.lined_up || '' : '';
     const long = st.page.bars ? '' : st.page.start === 'recording' ? 'Nobody has said yet how long this song is, so the grid goes on to the last hit that was found. Fill in the bars under Song facts, and what comes after the end goes away.'
       : 'The site does not know yet how long this song is, so there are only a few bars here. Fill in the bars and the sections under Song facts first, or start here and go on later.';
-    const sign = `${text}|${why}|${long}|${rough}|${rec}|${st.credit}`;
+    const sign = `${text}|${why}|${lined}|${long}|${rough}|${rec}|${st.credit}`;
     if (box.help.sign === sign) return;
     box.help.sign = sign;
-    fill(box.help, h('p', {}, text), rough && h('p', { class: 'quiet' }, rough), why && h('p', { class: 'quiet' }, why), long && h('p', { class: 'quiet' }, long), rec && recording(),
+    fill(box.help, h('p', {}, text), rough && h('p', { class: 'quiet' }, rough), why && h('p', { class: 'quiet' }, why), lined && h('p', { class: 'quiet' }, lined), long && h('p', { class: 'quiet' }, long), rec && recording(),
       st.credit && h('p', { class: 'quiet' }, st.credit, ' ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Licence')));
   }
   /** A recording nobody lined up with the grid still helps: on its own, with its own controls. */

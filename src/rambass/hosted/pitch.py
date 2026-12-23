@@ -1,9 +1,9 @@
 """Which files the pitch switch moves, and by how much. The one place the site decides it.
 
 Only the recording and what was taken from it: the backing track is made at the pitch of the
-gig, and drums have none -- the drum stem, its parts, the studio kit's take and the kit's own
-samples are never shifted. Everything that plays asks here: the song page's outputs and the drum
-page's clips. The browser only says "gig" or "original".
+gig, and drums have none -- the drum stem, its parts, the drum stem stretched onto the grid, the
+studio kit's take and the kit's own samples are never shifted. Everything that plays asks here:
+the song page's outputs and the drum page's clips. The browser only says "gig" or "original".
 """
 
 from __future__ import annotations
@@ -15,8 +15,9 @@ from ..songfiles import AUDIO, suffix
 def recorded(path: str) -> bool:
     """Is this file the recording, or taken from it?"""
     head = path.partition("/")[0]
-    taken = (head in ("source", "practice") or path == "qa/in-context.wav"
-             or (head == "stems" and not path.startswith(("stems/drums.", "stems/parts/"))))
+    drums = path.startswith(("stems/drums.", "stems/parts/", "practice/drums-"))
+    taken = not drums and (head in ("source", "practice", "stems")
+                           or path == "qa/in-context.wav")
     return taken and suffix(path) in AUDIO
 
 

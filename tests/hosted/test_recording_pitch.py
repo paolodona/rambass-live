@@ -171,7 +171,9 @@ def test_what_can_be_shifted_is_decided_in_one_place():
     for path in ("source/x.wav", "source/x.mp3", "practice/no_drums-aligned.wav",
                  "qa/in-context.wav", "stems/no_drums.wav", "stems/vocals.wav"):
         assert recorded(path), path
+    # The original drums stretched onto the grid are still drums: no pitch to move.
     for path in ("stems/drums.wav", "stems/parts/kick.wav", "qa/candidate.wav",
+                 "practice/drums-aligned.wav",
                  "render/base.wav", "source/notes.txt", "video/x.mp4"):
         assert not recorded(path), path
 

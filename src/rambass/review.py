@@ -718,29 +718,51 @@ def promote_notes(song, notes) -> tuple[int, int]:
 
 # ── the four sides of one section ────────────────────────────────────────────
 #
-# Two takes, and under each of them the rest of the band as *that* take heard
-# it. Paolo: "a switch that layers all the other instruments on top ... using
-# the most appropriate version (ref aligned or original)". Which bed is
-# appropriate is not a preference, it is the clock: the candidate is on the
-# fixed grid, so its bed is the warped one; the reference is the take that
-# breathes, so its bed is the album mix, untouched. Crossing them puts a band
-# under the drums that drifts away from them by up to a quarter second on
-# Manlio -- and a reviewer hearing that flam would file it against the
-# programmed part, which is the one thing this screen exists to judge.
+# Two takes, and under each of them the rest of the band. Paolo: "a switch that
+# layers all the other instruments on top ... using the most appropriate version
+# (ref aligned or original)". Which bed is appropriate is not a preference, it is
+# the clock: a bed under drums on another clock drifts away from them by up to a
+# quarter second on Manlio, and a reviewer hearing that flam would file it
+# against the programmed part, which is the one thing this screen exists to judge.
+#
+# **Everything on the grid's clock when the song is warped.** The site stretches
+# the original drums with the same map and plan as the band
+# (`align.warp_song`), so when `warp_state` says both are current the original
+# is `practice/drums-aligned.wav` over `practice/no_drums-aligned.wav`, cut at
+# exactly the grid times the new part is cut at. All four sides then start and
+# last the same, and switching sides is a pure mute that lands on the same beat.
+# On its own clock it did not: within verse-1 of Tutti In Fila the original sat
+# up to 380 ms from the same beat of the new part (200 ms on Manlio).
+#
+# **The unwarped pairing only as the fallback**, for a song with no current warp:
+# the original take on the recording's clock with `stems/no_drums.wav`, the
+# album mix minus its drums, under it -- never a bed from the other clock.
 
 #: Every side of one section, and the bed that belongs to each take.
 SIDES = ("cand", "ref", "cand-band", "ref-band")
 BAND_OF = {"cand": "cand-band", "ref": "ref-band"}
-#: Whose clock a side is cut on. A band layer never gets a clock of its own.
+#: Whose clock a side is cut on when the song has no current warp: the fallback. A band layer
+#: never gets a clock of its own.
 CLOCK_OF = {"cand": "cand", "ref": "ref", "cand-band": "cand", "ref-band": "ref"}
+#: ... and when it has one: every side on the grid's.
+GRID_CLOCK = {side: "cand" for side in SIDES}
 
 
-def clip_name(span: ClipSpan, side: str) -> str:
-    """A filename for one cut clip: position-sorted, readable, ascii-safe."""
+def clip_name(span: ClipSpan, side: str, *, warped: bool = False) -> str:
+    """A filename for one cut clip: position-sorted, readable, ascii-safe.
+
+    A side that is cut on another clock when the song is warped gets :data:`GRID_MARK` in its
+    name, so a cached cut from one clock is never served for the other. A tilde, because a
+    section slug cannot contain one and "grid" is a fine name for a section."""
     from .project import slugify
 
+    clock = GRID_MARK if warped and CLOCK_OF.get(side) != "cand" else ""
     return (f"{span.start_bar:03d}-{int(span.start_beat)}-"
-            f"{slugify(span.name) or 'span'}-{side}.wav")
+            f"{slugify(span.name) or 'span'}{clock}-{side}.wav")
+
+
+#: In a clip's name: cut on the grid's clock though its side has a clock of its own.
+GRID_MARK = "~grid"
 
 
 def side_of_clip(name: str) -> str | None:
@@ -758,9 +780,10 @@ def side_of_clip(name: str) -> str | None:
     return None
 
 
-def clip_offsets(span: ClipSpan, side: str) -> tuple[float, float]:
-    """``(start, duration)`` for one side of *span*, on that side's own clock."""
-    if CLOCK_OF.get(side, "cand") == "cand":
+def clip_offsets(span: ClipSpan, side: str, *, warped: bool = False) -> tuple[float, float]:
+    """``(start, duration)`` for one side of *span*, on that side's clock: the grid's for every
+    side when *warped* (:data:`GRID_CLOCK`), else :data:`CLOCK_OF`'s."""
+    if (GRID_CLOCK if warped else CLOCK_OF).get(side, "cand") == "cand":
         return (span.candidate_start, span.duration)
     return (span.reference_start, span.reference_duration)
 
@@ -835,8 +858,12 @@ class ClipSource:
                 "command": self.command}
 
 
-def clip_sources(song, candidate_override=None) -> dict[str, ClipSource]:
+def clip_sources(song, candidate_override=None, *,
+                 warped: bool = False) -> dict[str, ClipSource]:
     """Every clip source, resolved independently and without raising.
+
+    *warped* (the song's warp is current, :func:`on_the_grid`): the original is the stretched
+    drum stem, with the stretched band under it -- both on the grid's clock.
 
     The hints are :func:`candidate_path`/:func:`reference_path`/
     :func:`aligned_bed_path`/:func:`recorded_bed_path`'s own messages rather
@@ -859,6 +886,13 @@ def clip_sources(song, candidate_override=None) -> dict[str, ClipSource]:
     # anything else would be refused by the console. It makes both of these
     # files, which is why the recorded bed carries it too.
     stems = f"rambass stems {song.slug} --drums-only"
+    if warped:
+        return {
+            "cand": candidate,
+            "ref": resolve("ref", "reference, stretched onto the grid", warped_drums_path),
+            "cand-band": resolve("cand-band", "band, warped onto the grid", aligned_bed_path),
+            "ref-band": resolve("ref-band", "band, warped onto the grid", aligned_bed_path),
+        }
     return {
         "cand": candidate,
         "ref": resolve("ref", "reference", reference_path, stems),
@@ -903,11 +937,24 @@ def aligned_bed_path(song):
 
 
 ALIGNED_BED = "practice/no_drums-aligned.wav"
+#: The original drums, stretched onto the grid with the same map as the band.
+WARPED_DRUMS = "practice/drums-aligned.wav"
+
+
+def warped_drums_path(song):
+    """The **original** drums on the grid's clock: ``stems/drums.wav`` stretched like the bed."""
+    path = song.path(*WARPED_DRUMS.split("/"))
+    if not path.is_file():
+        raise ProjectError(
+            f"{song.slug}: no {WARPED_DRUMS} -- the original drums have to be stretched onto "
+            f"the grid with the band.\n"
+            f"  make it with:  rambass align {song.slug} --warp")
+    return path
 
 
 @dataclass(frozen=True)
 class WarpState:
-    """Is the band under the candidate the one the song says now?
+    """Is what plays on the grid's clock the one the song says now?
 
     ``current``, ``behind`` (it exists but rests on something that moved), ``missing``, or
     ``n/a`` for a song that is never warped.
@@ -917,8 +964,12 @@ class WarpState:
     reasons: tuple[str, ...] = ()
 
 
-def warp_state(song) -> WarpState:
-    """The warp's own provenance, without the cascade (:func:`provenance.verdict` says why).
+def warp_state(song, artifact: str | None = None) -> WarpState:
+    """The warps' own provenance, without the cascade (:func:`provenance.verdict` says why).
+
+    Both of them by default -- the band, and the original drums when there is a drum stem to
+    stretch -- since the drums page plays them together on one clock: missing when either is,
+    else behind when either is. *artifact* asks about one of them alone.
 
     Unstamped and changed-since-made both count as behind. A warp holds no hand work -- it is
     a reference, made the same way every time -- so making it again risks nothing, while
@@ -926,14 +977,35 @@ def warp_state(song) -> WarpState:
     """
     from .provenance import verdict
 
-    entry = verdict(song, ALIGNED_BED)
-    if entry is None or song.drums_origin in ("a-cappella", "backing-track"):
+    if song.drums_origin in ("a-cappella", "backing-track"):
         return WarpState("n/a")
-    if entry.state == "missing":
-        return WarpState("missing")
-    if entry.state == "ok":
-        return WarpState("current")
-    return WarpState("behind", tuple(entry.reasons))
+    if artifact is None:
+        wanted = [ALIGNED_BED] + ([WARPED_DRUMS] if song.stem_path("drums") else [])
+    else:
+        wanted = [artifact]
+    states = []
+    for name in wanted:
+        entry = verdict(song, name)
+        if entry is None:
+            return WarpState("n/a")
+        if entry.state == "missing":
+            states.append(("missing", ()))
+        elif entry.state == "ok":
+            states.append(("current", ()))
+        else:
+            reasons = tuple(f"{name}: {reason}" if len(wanted) > 1 else reason
+                            for reason in entry.reasons)
+            states.append(("behind", reasons))
+    for state in ("missing", "behind"):
+        if any(found == state for found, _ in states):
+            return WarpState(state, tuple(r for found, rs in states if found == state
+                                          for r in rs))
+    return WarpState("current")
+
+
+def on_the_grid(song) -> bool:
+    """Does the original play on the grid's clock? Only with both warps current."""
+    return song.stem_path("drums") is not None and warp_state(song).state == "current"
 
 
 def recorded_bed_path(song):

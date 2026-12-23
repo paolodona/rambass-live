@@ -15,17 +15,22 @@ Deliverable 1 is a **QA instrument first and a practice track second.** A
 programmed part soloed against `stems/no_drums.wav` (drums-rebuild.md Stage 10).
 
 **Deliverable 0, and it is built.** `rambass align <song> --fit --warp` fits
-`practice/align.yaml` from detected beats and writes
+`practice/align.yaml` from the beats of the stems and writes
 `practice/no_drums-aligned.wav` — the band minus drums, time-stretched onto the
-fixed grid at its own pitch so the new drums can be judged against it. `reaper build` puts it on a muted
+fixed grid at its own pitch so the new drums can be judged against it — and
+`practice/drums-aligned.wav`, the original drums stretched with the same map,
+so the original can be played on the grid's clock too. `reaper build` puts it on a muted
 **REF aligned** track at the count-in with no anchor shift, because the file is
 already on the grid.
 
-It has a second consumer now: the console's review screen lays it under the
-candidate drums on `b` (docs/review-ui.md, "Hearing it in context"). Same file,
-same reason, and the same rule — it goes under the *candidate* only, because it
-is the only bed on the candidate's clock; the reference gets `stems/no_drums.wav`
-untouched. That makes a re-warp visible in a second place, so `--lam` changes
+It has a second consumer now: the console's review screen and the site's drums
+page lay it under the candidate drums on `b` (docs/review-ui.md, "Hearing it in
+context"). Same file, same reason, and the same rule — a bed goes under drums on
+its own clock. With both warps current **every side is on the grid's clock**: the
+reference is `practice/drums-aligned.wav` and its bed this same warped band, cut
+at the candidate's times, so switching sides lands on the same beat. Without
+them the reference keeps the recording's clock and gets `stems/no_drums.wav`
+untouched (`review.CLOCK_OF`, the fallback). That makes a re-warp visible in a second place, so `--lam` changes
 what the review tool plays: `review.py` cuts a bed clip again whenever the file
 under it moves.
 
@@ -75,9 +80,10 @@ Three things that were measured rather than assumed, so nobody re-litigates them
   rather than `offset`, and its leave-one-out residual is 77 ms worst / 10 ms
   mean, in line with Manlio's 70/13.
 
-  Both fits skip the beats the tracker never saw rather than inventing anchors —
-  Tutti in Fila has no drums until bar 9 beat 2, so the intro is one interpolated
-  segment at rate 1.007, which is an offset, correctly.
+  Both fits skip the beats the tracker never saw rather than inventing anchors.
+  That was librosa's map, and it was wrong in a way worth recording: Tutti in
+  Fila had bar 1 and then nothing until bar 9 beat 2, and that one anchor was an
+  outlier the smoothing followed — see "The beats are found in numpy" below.
 
 * **The warp path is smoothed, and interpolating every anchor was measurably
   worse.** Paolo, listening: *"the warped track is jarring as it speeds up and
@@ -137,11 +143,60 @@ Three things that were measured rather than assumed, so nobody re-litigates them
   Anchor *density* is untouched by all this — per beat still beats per bar by
   25× on the same fixture. `--lam 0` restores the old interpolation.
 
-  Known and not fixed here: Manlio's bar 1 → beat 2 gap is 1.142 s against a
-  nominal 1.000, a bad detection rather than a tempo event, and pinning bar 1
-  means smoothing damps it to 1.095 rather than removing it. Away from the head
-  the map settles to 0.948–1.041. Dropping that outlier is **robust fitting**,
-  a separate change.
+  Manlio's bar 1 → beat 2 gap was 1.142 s against a nominal 1.000 in librosa's
+  map, a bad detection rather than a tempo event, and pinning bar 1 meant
+  smoothing damped it to 1.095 rather than removing it. The robust fitting
+  below drops that anchor (left out, it is 68 ms off the path).
+
+* **The beats are found in numpy, on the server, with outliers rejected**
+  (`rambass.beats`, 2026-12-23). librosa's beat tracker made the old maps on the
+  PC, and on Tutti in Fila (116.03 BPM, 147 bars) the server measured what that
+  cost: the drums enter at bar 7, the map had bar 1 and then nothing until bar 9
+  beat 2, and that anchor said **466 ms** behind the grid where its neighbours
+  said 390, 361, 355, 349. The smooth path bent to it, so the interpolated intro
+  sat at 407 ms (bar 5) and 449 ms (bar 8) — the warped intro ~100 ms early —
+  and through the rest of the song the stretched drums sat 35-55 ms ahead of the
+  part. The fitter now:
+
+  1. takes the **onset envelope** of each stem (log spectral flux, numpy FFT,
+     decoded mono at 22.05 kHz, 23 ms frames every 2.9 ms; a frame is stamped
+     where a hit sits when its flux peaks, 0.84 of the frame, measured on
+     synthetic hits — stamped at its middle every hit read 8 ms early);
+  2. **seeds with the song's fixed tempo and the bar-1 anchor** (kept exactly,
+     as everywhere), and looks for every beat of the grid within ±0.2 beat of
+     where the median offset of the last 8 beats found puts it — so it follows
+     drift. No fitted rate: a slope through a few beats either side of a silent
+     stretch walked the first version off the beat by a whole beat in Tutti in
+     Fila's intro. A beat counts only with a clear peak (confidence
+     `1 - median/peak` at least 0.5); others are skipped, never guessed;
+  3. listens to the **band's stem where the drum stem is silent** (under -30 dB
+     of its loud level), which is how an intro gets beats: Tutti in Fila now has
+     10 anchors before bar 9 beat 2, 8 of them from the band;
+  4. **rejects** anchors the smooth path cannot explain, one at a time, worst
+     first, by their distance from the path fitted **without them** (the
+     smoothing spline is a linear smoother, so that is the plain residual over
+     `1 - H_ii`). Leaving out matters exactly at a gap: librosa's bar 9 beat 2
+     is 35 ms off the path fitted through it and 78 ms off the path fitted
+     without it, and the plain residual never rejected it. Limit: 3.5 robust
+     standard deviations and never under 30 ms, the drummer's own timing; bar 1
+     is never dropped, and at most a quarter of the anchors go.
+
+  Measured on the server's own stems, the new map against librosa's, per beat:
+  Tutti in Fila **-29 ms** signed median (|d| median 30, p90 44, 507 beats in
+  common), Manlio **-27 ms** (27 / 40, 303 beats): librosa's beats were late,
+  which is exactly the 35-55 ms the stretched drums were early. Rejected: 11 of
+  527 on Tutti in Fila, 4 of 307 on Manlio. Leave-one-out residual 39 ms worst /
+  9 ms mean on Tutti in Fila (librosa's: 77 / 10), 58 / 14 on Manlio (70 / 13).
+  The bar 9 beat 2 anchor is now 323 ms behind the grid, with 331 and 338 either
+  side; the smoothed intro sits at 309 ms at bar 8 instead of 449.
+
+  The gauge that says whether it worked is the stretched original drums against
+  the part's kick and snare (`beats.line_up`, in `practice/align-check.yaml`):
+  median / p90 / signed **39 / 81 / -31 ms -> 13 / 57 / -6 ms** on Tutti in Fila,
+  **27 / 47 / -27 -> 10 / 27 / +1 ms** on Manlio. A time-domain attack detector
+  that shares nothing with the flux envelope agrees (signed -34 -> -9 and
+  -28 -> 0 ms), so the gauge is not the fitter agreeing with itself. The ~6-9 ms
+  left on Tutti in Fila is where the old transcription placed the part.
 
 Only the **source** side is stored, per CLAUDE.md: the target side comes from
 `Timeline` at build time, so a BPM edit re-warps instead of silently stopping.
@@ -158,7 +213,9 @@ Deliverable 2 is the one the band will use every day.
 **Nothing in this document may become a prerequisite for the show.** Concretely:
 
 * No `rambass practice` command writes to `render/`, or edits any musical field
-  in `song.yaml`. Its only tracked output is `practice/align.yaml`.
+  in `song.yaml`. Its only tracked output is `practice/align.yaml`
+  (`practice/align-check.yaml`, the gauge, is written next to it; it describes a
+  warp and is rewritten with every one).
 * Practice stages are **not** added to `manifest.STAGES`. The status board's
   denominators measure the gig, and diluting them with side work makes the
   project look further from playable than it is. `rambass practice status` reads

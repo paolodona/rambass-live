@@ -121,13 +121,6 @@ def _transcribe_needs(song: Song) -> str:
                                 "Split the recording into instruments first.")
 
 
-def _fit_needs(song: Song) -> str:
-    """Finding the beats listens to the drums on their own; `align --fit` falls back to the whole
-    recording, but a beat tracker on the mix is what the stem exists to avoid."""
-    return own_drums(song) or ("" if song.stem_path("drums") else
-                                "Split the recording into instruments first.")
-
-
 def _part_stems(song: Song) -> list[Path]:
     return sorted(p for p in song.path("stems", "parts").glob("*")
                   if p.suffix.lower() in (".wav", ".flac", ".mp3"))
@@ -207,21 +200,6 @@ WORKER_KINDS: dict[str, WorkerKind] = {
         argv=lambda _song, _params, ref: ["drums", "transcribe", ref],
         fields=("tempo", "count_in", "bars", "drums/origin", "drums/map", "drums/subdivision"),
     ),
-    # The beats of the recording, so the site can line the band up with the click (it does that
-    # part itself: hosted/align_jobs.py). Bar 1 is kept, so the drum transcription, which reads
-    # only that anchor, is not moved by it; a map moved by hand is left alone unless asked.
-    "align_fit": WorkerKind(
-        title="Find the beats in the recording",
-        doing="Finding the beats in the recording",
-        needs=_fit_needs,
-        inputs=lambda song: _there(song, song.stem_path("drums"),
-                                   song.path("practice", "align.yaml")),
-        outputs=lambda _song, _params: [Output("practice/align.yaml")],
-        argv=lambda _song, params, ref: ["align", ref, "--fit",
-                                         *([] if params["replace"] else ["--unless-edited"])],
-        fields=("tempo", "bars"),
-        params={"replace": (False, True)},
-    ),
     "drums_render": WorkerKind(
         title="Play the drum part so it can be heard",
         doing="Playing the drum part through the drum kit",
@@ -282,8 +260,6 @@ def abilities(folder: Path, config: Path | None = None,
                                                                      "recordings")),
         "drums_transcribe": ffmpeg or ("" if _has("librosa") else missing.format(
             "program that writes out drums")),
-        "align_fit": ffmpeg or ("" if _has("librosa") else missing.format(
-            "program that finds the beats")),
         "drums_render": (probe or play_a_bar)(folder, config),
         "lyrics_draft": ffmpeg or ("" if _has("faster_whisper", "whisper") else missing.format(
             "program that listens for words")),

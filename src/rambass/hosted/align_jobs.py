@@ -1,17 +1,23 @@
-"""The band under the new drums, lined up with the click on the server (docs/hosted.md, "Jobs").
+"""The beats of the recording, and everything lined up with the click, on the server
+(docs/hosted.md, "Jobs").
 
-`practice/no_drums-aligned.wav` is the recording's band without its drums, stretched onto the
-fixed grid, so new drums can be judged against it. It used to be made only by `rambass align
---warp` on Paolo's PC, and nothing on the site noticed when it fell behind: Tutti In Fila's was
-made at 12:41 on 2026-12-22, the stems were split again at 12:46, and the band drifted under the
-new drums until somebody asked why. Paolo: "How would my bandmates that don't run it locally do
-this?"
+Two light jobs, both started by the site itself:
 
-So the warp is a light job here (`warp_bed` is numpy and ffmpeg, both in the image), and the site
-starts it by itself: when the map, the drumless band or the song's tempo or length changes, and
-at start-up for any song left behind -- which is how new code reaches the warps. Finding the
-beats in the first place needs librosa, which stays off the server: that is the PC's
-`align_fit` job (`worker.py`), and the map it sends back is one more change this one acts on.
+* `align_fit` finds the beats (`practice/align.yaml`) with `rambass.beats`, which is numpy. It used
+  to be the PC's job, because only librosa could find a beat; that map put the intro of Tutti In
+  Fila about 100 ms early and the rest of the song 35-55 ms ahead of the new part. There is one
+  fitter now, and the site runs it whenever a stem is split again and the map was not moved by
+  hand -- and when it is asked to, `replace` included, which is how a map moved by ear is measured
+  over on purpose.
+* `align_warp` stretches the band without its drums *and* the original drums onto the grid with
+  that map (`align.warp_song`), one after the other, and measures how close the stretched drums
+  land to the new part (`practice/align-check.yaml`). It used to be made only by `rambass align
+  --warp` on Paolo's PC, and nothing on the site noticed when it fell behind: Paolo, "How would my
+  bandmates that don't run it locally do this?"
+
+Both start when what they rest on changes, and at start-up for any song left behind -- which is
+how new code reaches the maps and the warps. The fit comes first: it is queued before the warp,
+the jobs run in order, and the map it writes is one more change the warp acts on.
 """
 
 from __future__ import annotations
@@ -21,7 +27,8 @@ import logging
 from typing import TYPE_CHECKING
 
 from .. import provenance
-from ..align import load_align, warp_bed
+from ..align import edited_by_hand, load_align, plan_problem, save_align, warp_song
+from ..beats import fit_song, load_check
 from ..manifest import MANIFEST_NAME, Song
 from ..project import ProjectError
 from ..review import ALIGNED_BED, warp_state
@@ -33,18 +40,22 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("live.align")
 
-KIND = "align_warp"
-MAP, BED = "practice/align.yaml", "stems/no_drums.wav"
-#: What the warp rests on: a change to one of these is when it may have fallen behind.
-WATCHED = frozenset({MANIFEST_NAME, MAP, BED})
-#: `provenance`'s own list for the step, so a running job starts over on the same changes.
+KIND, FIT = "align_warp", "align_fit"
+MAP, BED, DRUMS = "practice/align.yaml", "stems/no_drums.wav", "stems/drums.wav"
+WARPED_DRUMS, CHECK = "practice/drums-aligned.wav", "practice/align-check.yaml"
+#: What the warps rest on: a change to one of these is when they may have fallen behind.
+WATCHED = frozenset({MANIFEST_NAME, MAP, BED, DRUMS})
+#: What the map rests on.
+FIT_WATCHED = frozenset({MANIFEST_NAME, BED, DRUMS})
+#: `provenance`'s own lists for the steps, so a running job starts over on the same changes.
 FIELDS = provenance.step_for(ALIGNED_BED).fields
+FIT_FIELDS = provenance.step_for(MAP).fields
 SITE = "The site"
 
-LINED_UP = "The band is lined up with the click."
-NO_BEATS = ("Nobody has found the beats of the recording yet, so the band cannot be lined up "
-            "with the click. Paolo's computer finds them, and then the site lines the band up by "
-            "itself.")
+LINED_UP = "The band and the original drums are lined up with the click."
+BAND_LINED_UP = "The band is lined up with the click."
+NO_BEATS = ("The site has not found the beats of the recording yet, so the band cannot be lined "
+            "up with the click. It finds them by itself once the drums are split off.")
 NO_BED = ("The band without its drums is not here yet. Split off the drums, and the site lines "
           "the band up by itself after.")
 BEHIND = ("The band was lined up for an older version of this song, so it would drift against "
@@ -52,12 +63,22 @@ BEHIND = ("The band was lined up for an older version of this song, so it would 
 MAKING = "The band is being lined up with the click."
 UNUSABLE = ("Somewhere in the song the beats found in the recording are too far apart to line "
             "the band up. Find the beats again.")
+EDITED = ("The beat map was changed by hand after it was measured, so it was left as it is. "
+          "Find the beats again and replace it to measure over it.")
+NO_FIT = ("The beats found in the recording do not fit the song's tempo, so the map was not "
+          "changed. Check the tempo and where bar 1 is.")
+
+
+def _own(song: Song) -> str:
+    if song.drums_origin in ("a-cappella", "backing-track"):
+        return "This song's drums are finished already, so there is no band to line up."
+    return ""
 
 
 def needs(song: Song) -> str:
     """What has to happen before the band can be lined up, as a sentence, or ""."""
-    if song.drums_origin in ("a-cappella", "backing-track"):
-        return "This song's drums are finished already, so there is no band to line up."
+    if why := _own(song):
+        return why
     if load_align(song.path(MAP)).mode == "none":
         return NO_BEATS
     if not song.stem_path("no_drums"):
@@ -65,37 +86,130 @@ def needs(song: Song) -> str:
     return ""
 
 
-def make(run: JobRun) -> str:
-    """`practice/no_drums-aligned.wav`, exactly as `rambass align <song> --warp` makes it."""
-    song = run.work(MAP, BED)
-    try:
-        made = warp_bed(song)
-    except ProjectError as exc:
-        from .jobs import JobFailed
+def fit_needs(song: Song) -> str:
+    """What has to happen before the beats can be found, as a sentence, or ""."""
+    if why := _own(song):
+        return why
+    if not song.stem_path("drums"):
+        return "Split the recording into instruments first."
+    return ""
 
+
+# ── finding the beats ────────────────────────────────────────────────────
+def fit(run: JobRun) -> str:
+    """`practice/align.yaml`, exactly as `rambass align <song> --fit` makes it. Bar 1 is kept."""
+    from .jobs import JobFailed
+
+    song = run.work(MAP, DRUMS, BED)
+    if not run.params.get("replace") and edited_by_hand(song):
+        raise JobFailed(EDITED)
+    run.progress(0.1, "Listening to the drums and the band.")
+    try:
+        found = fit_song(song)
+    except ProjectError as exc:
+        raise JobFailed(str(exc)) from exc
+    timeline, bars = song.timeline(), song.bars or song.total_bars()
+    if len(found.amap.anchors) < 2:
+        raise JobFailed(NO_FIT)
+    if problem := plan_problem(found.amap, timeline, bars=bars):
+        log.warning("%s: %s", run.ref, problem)
+        raise JobFailed(NO_FIT)
+    save_align(song.path(MAP), found.amap)
+    provenance.stamp(song, song.path(MAP), step="align fit",
+                     inputs=[song.stem_path("drums"), song.stem_path("no_drums")])
+    run.save(song, MAP)
+    log.info("%s: %d beats, %d from the band, %d rejected, holdout %s ms", run.ref,
+             len(found.beats), found.from_band, len(found.rejected), found.amap.residual_max_ms)
+    return f"Found {len(found.amap.anchors)} beats in the recording."
+
+
+def fit_due(song: Song) -> bool:
+    """Should the site find the beats again by itself? Never over a map moved by hand."""
+    if fit_needs(song):
+        return False
+    entry = provenance.verdict(song, MAP)
+    if entry is None or entry.state in ("ok", "edited"):
+        return False
+    if entry.state == "unknown":
+        # Not stamped: bar 1 alone is what the drum transcription writes, and is a measurement
+        # the fit keeps. A whole map nobody stamped may be somebody's work.
+        return load_align(song.path(MAP)).mode in ("none", "offset")
+    return True  # missing, or stale: a stem split again, the tempo, the code
+
+
+def keep_fit_current(jobs: Jobs, ref: str, author: str) -> bool:
+    """Find the beats if the map is missing or behind and was not moved by hand. Never raises."""
+    try:
+        song = jobs.store.song(*ref.split("/"))
+        if not fit_due(song):
+            return False
+        jobs.enqueue(ref, FIT, {}, author or SITE)
+        return True
+    except (ApiError, ProjectError, OSError, ValueError):
+        log.exception("%s: the beats were not found again", ref)
+        return False
+
+
+# ── lining up ────────────────────────────────────────────────────────────
+def make(run: JobRun) -> str:
+    """Both warps and the check, exactly as `rambass align <song> --warp` makes them."""
+    from .jobs import JobFailed
+
+    song = run.work(MAP, BED, DRUMS)
+    said = {"no_drums": "Lining up the band.", "drums": "Lining up the original drums.",
+            "check": "Checking the original drums against the new part."}
+
+    def progress(fraction: float, what: str) -> None:
+        run.progress(fraction, said.get(what, ""))
+
+    try:
+        made = warp_song(song, progress=progress)
+    except ProjectError as exc:
         # warp_bed's own refusals are sentences for the band; warp_plan's name a file and a
         # factor, which is for whoever reads the log.
         if "practice/" not in str(exc):
             raise JobFailed(str(exc)) from exc
         log.warning("%s: %s", run.ref, exc)
         raise JobFailed(UNUSABLE) from exc
-    provenance.stamp(song, made.path, step="align warp",
-                     inputs=[song.path(MAP), song.stem_path("no_drums")])
-    run.save(song, ALIGNED_BED)
-    return LINED_UP
+    paths = [r.path.relative_to(song.directory).as_posix() for r in made.results]
+    if made.line_up is not None:
+        paths.append(CHECK)
+    run.save(song, *paths)
+    return LINED_UP if WARPED_DRUMS in paths else BAND_LINED_UP
+
+
+def lined_up(song: Song) -> str:
+    """The gauge as a sentence for the drums page, or "" when there is none for this warp."""
+    check = load_check(song)
+    if not check or not check.get("matched"):
+        return ""
+    median = round(float(check.get("median_ms", 0)))
+    p90 = round(float(check.get("p90_ms", 0)))
+    signed = round(float(check.get("signed_median_ms", 0)))
+    out = (f"The original drums, lined up with the click, land within {median} ms of the new "
+           f"part's kick and snare for half of the hits, and within {p90} ms for nine in ten.")
+    if abs(signed) >= 15:
+        way = "after" if signed > 0 else "before"
+        out += f" Most of them come {abs(signed)} ms {way} the new part."
+    return out
 
 
 def band(song: Song) -> dict:
     """What the drums page says about the band under the new part, and which job puts it right.
 
-    `{state, kind, params, why}`: state is `warp_state`'s; kind is the job that comes next (None
-    when there is nothing to do); why is the sentence for the page when the band cannot play."""
+    `{state, kind, params, why, lined_up}`: state is `warp_state`'s; kind is the job that comes
+    next (None when there is nothing to do); why is the sentence for the page when the band
+    cannot play; lined_up is the gauge of the stretched original drums, or ""."""
     state = warp_state(song)
-    out = {"state": state.state, "kind": None, "params": {}, "why": ""}
+    out = {"state": state.state, "kind": None, "params": {}, "why": "",
+           "lined_up": lined_up(song) if state.state == "current" else ""}
     if state.state in ("current", "n/a"):
         return out
     if load_align(song.path(MAP)).mode == "none":
-        out.update(kind="align_fit", why=NO_BEATS)
+        if fit_needs(song):
+            out.update(kind="stems", params={"only_drums": True}, why=NO_BED)
+        else:
+            out.update(kind=FIT, why=NO_BEATS)
     elif not song.stem_path("no_drums"):
         out.update(kind="stems", params={"only_drums": True}, why=NO_BED)
     else:
@@ -117,17 +231,21 @@ def keep_current(jobs: Jobs, ref: str, author: str) -> bool:
 
 
 def on_change(jobs: Jobs, row: FileVersion) -> None:
-    """Store listener: the map, the drumless band or `song.yaml` changed."""
+    """Store listener: a stem, the map or `song.yaml` changed. The fit is queued first."""
     if row.removed or row.path not in WATCHED or row.ref not in jobs.store.refs():
         return
+    if row.path in FIT_WATCHED:
+        keep_fit_current(jobs, row.ref, row.author)
     keep_current(jobs, row.ref, row.author)
 
 
 def at_start(jobs: Jobs) -> None:
-    """Every song whose band fell behind while the site was away, or under code that changed."""
+    """Every song whose map or warps fell behind while the site was away, or under new code."""
     for ref in jobs.store.refs():
         with contextlib.suppress(Exception):
+            keep_fit_current(jobs, ref, SITE)
             keep_current(jobs, ref, SITE)
 
 
-__all__ = ["KIND", "at_start", "band", "keep_current", "make", "needs", "on_change"]
+__all__ = ["FIT", "KIND", "at_start", "band", "fit", "fit_needs", "keep_current",
+           "keep_fit_current", "lined_up", "make", "needs", "on_change"]

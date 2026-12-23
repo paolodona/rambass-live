@@ -367,6 +367,15 @@ class Jobs:
     def start(self) -> None:
         """At the start of the site: what a restart cut off is made again."""
         with self._change() as db:
+            # A kind that moved from the PC to the site (`align_fit`, 2026-12-23): the PC no
+            # longer asks for it, so a row left open for it would wait for ever and stand in
+            # the way of the site's own.
+            for row in db.exec(select(Job).where(Job.place == "worker",
+                                                 col(Job.state).in_(OPEN))).all():
+                if row.kind not in WORKER_KINDS and row.kind in KINDS:
+                    row.place, row.state, row.worker, row.progress = "server", "waiting", None, 0
+                    row.attempts, row.params = 0, "{}"
+                    db.add(row)
             for row in db.exec(select(Job).where(Job.place == "server", Job.state == "running")):
                 if row.attempts >= MAX_ATTEMPTS:
                     _end(row, "failed", ODD)
@@ -778,6 +787,8 @@ def _drums(module: Any) -> None:
 
 
 def _align(module: Any) -> None:
+    register(module.FIT, module.fit, "Find the beats in the recording", needs=module.fit_needs,
+             fields=module.FIT_FIELDS)
     register(module.KIND, module.make, "Line the band up with the click", needs=module.needs,
              fields=module.FIELDS)
     if module.on_change not in WATCHERS:

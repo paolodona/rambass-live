@@ -31,6 +31,7 @@ from ...midiio import split_by_drum
 from ...pieces import applicable
 from ...project import ProjectError
 from ...review import (
+    ALIGNED_BED,
     NOTE_KINDS,
     PROMOTABLE,
     ClipSpan,
@@ -43,6 +44,7 @@ from ...review import (
     merge_notes,
     note_key,
     notes_payload,
+    on_the_grid,
     promote_notes,
     warp_state,
 )
@@ -124,12 +126,21 @@ def _clip_key(sha: str, start: float, duration: float) -> str:
     return hashlib.sha256(f"{sha} {start:.4f} {duration:.4f}".encode()).hexdigest()
 
 
-def _sources(store: Store, song: Song, lined_up: AlignMap | None) -> dict[str, dict]:
+def _on_grid(song: Song, lined_up: AlignMap | None) -> bool:
+    """Does every side play on the grid's clock? With the band and the original drums both
+    stretched with a current map (`review.on_the_grid`), and only then."""
+    return lined_up is not None and on_the_grid(song)
+
+
+def _sources(store: Store, song: Song, lined_up: AlignMap | None,
+             grid: bool = False) -> dict[str, dict]:
     """`{side: {path, sha, whole}}`: each side with its own bed, or without one. A band that
-    drifts against the drums would be heard as wrong drums, so no other bed stands in."""
+    drifts against the drums would be heard as wrong drums, so no other bed stands in. On the
+    grid (`grid`), the original is the stretched drum stem over the stretched band."""
     ref, out = ref_of(song), {}
-    for side, source in clip_sources(song).items():
-        if side == "cand-band" and warp_state(song).state != "current":
+    for side, source in clip_sources(song, warped=grid).items():
+        if side.endswith("-band") and (grid or side == "cand-band") and warp_state(
+                song, ALIGNED_BED).state != "current":
             continue  # a band that fell behind drifts too; align_jobs makes it again
         if source.available and (lined_up or side.startswith("cand")):
             path = source.path.relative_to(song.dir).as_posix()
@@ -160,8 +171,19 @@ def _why_silent(song: Song, side: str, found: dict, lined_up: AlignMap | None) -
     return "Nobody has played this part through the studio drum kit yet."
 
 
+def _original(span: ClipSpan, lined_up: AlignMap | None, grid: bool) -> dict | None:
+    """Where the original plays this section: on the grid's clock, or on its own."""
+    if not lined_up:
+        return None
+    if grid:
+        return {"start": round(span.candidate_start, 5), "duration": round(span.duration, 5),
+                "approximate": False, "clock": "grid"}
+    return {"start": round(span.reference_start, 4),
+            "duration": round(span.reference_duration, 4), "approximate": span.approximate}
+
+
 def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: dict,
-              done: list[dict], lined_up: AlignMap | None) -> list[dict]:
+              done: list[dict], lined_up: AlignMap | None, grid: bool = False) -> list[dict]:
     timeline = song.timeline()
     marked = {s.position: s for s in song.sections}
     declared = {(a.bar, round(a.beat, 2), a.instrument) for a in song.drum_additions}
@@ -182,10 +204,8 @@ def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: d
                       "beat_seconds": round(timeline.bar_beat_to_seconds(bar, 2)
                                             - timeline.bar_beat_to_seconds(bar), 6)}
                      for bar in range(lo[0], last + 1)],
-            "original": {"start": round(span.reference_start, 4),
-                         "duration": round(span.reference_duration, 4),
-                         "approximate": span.approximate} if lined_up else None,
-            "clips": {side: _clip_key(found["sha"], *clip_offsets(span, side))[:16]
+            "original": _original(span, lined_up, grid),
+            "clips": {side: _clip_key(found["sha"], *clip_offsets(span, side, warped=grid))[:16]
                       for side, found in sources.items()},
             "done": is_done(done, *lo),
             "hits": [[*hit, 1] if (hit[0], round(hit[1], 2), hit[2]) in declared else list(hit)
@@ -236,7 +256,8 @@ def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger,
              bar1: float | None = None) -> dict:
     ref = ref_of(song)
     lined_up = _map(song, bar1)
-    sources = _sources(store, song, lined_up)
+    grid = _on_grid(song, lined_up)
+    sources = _sources(store, song, lined_up, grid)
     spans = _spans(song, lined_up, built)
     recording = song.source_path() or song.stem_path("drums")
     midi, candidate = song.path(RESTORED), song.path("qa", "candidate.wav")
@@ -249,7 +270,7 @@ def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger,
         "count_in_bars": song.count_in_bars, "bars": song.bars, "bpm": song.bpm,
         "subdivision": song.drum_subdivision,
         "instruments": list(CANONICAL),
-        "sections": _sections(song, built, spans, sources, ledger.done, lined_up),
+        "sections": _sections(song, built, spans, sources, ledger.done, lined_up, grid),
         "notes": notes_payload(ledger.notes),
         "keeps_notes": song.drums_origin == "extracted",
         "audio": {side: {"available": side in sources,
@@ -548,17 +569,19 @@ def get_by_drum(store: StoreDep, song: Song = OwnPart) -> Response:
 def get_clip(request: Request, side: Side, bar: int, store: StoreDep, song: Song = OwnPart,
              beat: float = 1.0, v: str = "", bar1: Bar1 = None,
              speed: int = 100, shift: Annotated[int, Query(ge=-12, le=12)] = 0) -> Response:
-    """One section of one side, on that side's own clock (`review.clip_offsets`). `shift` not 0
-    asks for the pitch of the gig: only a side taken from the recording moves (`pitch.py`)."""
+    """One section of one side, on that side's clock (`review.clip_offsets`): the grid's for all
+    four when the song is warped. `shift` not 0 asks for the pitch of the gig: only a side taken
+    from the recording moves (`pitch.py`)."""
     if speed not in (100, 75, 50):
         raise ApiError(422, "bad_speed", "It plays at 100, 75 or 50 percent.")
     lined_up = _map(song, bar1)
-    found = _sources(store, song, lined_up).get(side)
+    grid = _on_grid(song, lined_up)
+    found = _sources(store, song, lined_up, grid).get(side)
     span = next((s for s in _spans(song, lined_up, _built_if_open(store, song))
                  if s.start_bar == bar and abs(s.start_beat - beat) < 1e-6), None)
     if found is None or span is None:
         raise ApiError(404, "not_found", "This is not here to listen to.")
-    start, duration = clip_offsets(span, side)
+    start, duration = clip_offsets(span, side, warped=grid)
     key = _clip_key(found["sha"], start, duration)
     if v and v != key[:16]:
         raise ApiError(404, "gone", "This was replaced by a newer one. Load the page again.")

@@ -1,8 +1,10 @@
 // Four recordings and a kit, all of them running, and switches that only mute. A sound that was
 // stopped and started again comes back late, and in a tool for judging hits that is a wrong hit.
 //
-// The new part keeps to the click, the original breathes. Each has its own band: the one lined up
-// with the click, and the one from the recording. `audible` is the only place that pairs them.
+// The new part keeps to the click. Once the site has lined the song up, the original does too: its
+// drums and its band are stretched onto the click with one map, and the server cuts all four sides
+// at the same place and length, so a switch lands on the same beat. Before that the original
+// breathes, with the band from the recording under it. `audible` is the only place that pairs them.
 import { Kit } from '../lib/kit.js';
 import { rawFetch, songPath, ApiError } from '../api.js';
 import { shiftFor, onPitch } from '../lib/pitch.js';
@@ -18,6 +20,8 @@ export function audible({ side, band = false, studio = false, click = false }) {
 }
 /** How long one time round is: as long as the section lasts on the side that is heard. */
 export const roundLength = (s, side) => (side === 'original' && s.original ? s.original.duration : s.duration);
+/** Is the original of this section on the click's clock (`original.clock` from the server)? */
+export const onOneClock = (s) => !s.original || s.original.clock === 'grid';
 const AHEAD = 0.18; const EVERY = 40;
 
 export const SPEEDS = [100, 75, 50];

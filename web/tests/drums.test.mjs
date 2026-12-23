@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DrumModel, key, cells, dueAt, sayBeat } from '../editors/drums-model.js';
-import { audible, roundLength, DrumPlayer } from '../editors/drums-player.js';
+import { audible, roundLength, onOneClock, DrumPlayer } from '../editors/drums-player.js';
 import { DRUMS, renderVoice, gainOf, drumName, inOrder, chokes, Kit } from '../lib/kit.js';
 
 const bars = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({ bar: from + i, start: (from + i - 1) * 2, beats: 4, beat_seconds: 0.5 }));
@@ -144,6 +144,14 @@ class FakeContext {
   async decodeAudioData() { return { clip: true }; }
   async resume() {} async close() {}
 }
+test('lined up with the click, the original goes round as long as the new part', () => {
+  // The server cuts the stretched original at the grid's times (review.GRID_CLOCK): one length.
+  const s = { duration: 8, original: { start: 4, duration: 8, approximate: false, clock: 'grid' } };
+  assert.equal(roundLength(s, 'original'), roundLength(s, 'new'));
+  assert.ok(onOneClock(s));
+  assert.ok(!onOneClock({ duration: 8, original: { duration: 8.2 } }));
+});
+
 test('switching sides mutes and starts nothing again; a new hit is heard the next time round', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array(4)));
   const s = section('x', 1, 1, 2, 1, [], { clips: { ref: 'a', 'ref-band': 'b', 'cand-band': 'c' }, original: { duration: 2.1 } });

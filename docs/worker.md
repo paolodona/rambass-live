@@ -55,13 +55,18 @@ A PC that is asleep does no work: the job starts when it wakes up.
 |---|---|---|
 | Split the recording | ffmpeg, `uv pip install -e ".[separate]"` | several minutes on the processor |
 | Write out the drums | ffmpeg, `.[audio]`, and the split recording | a few minutes |
-| Find the beats in the recording | ffmpeg, `.[audio]`, and the split recording | about a minute |
 | First draft of the words | ffmpeg, `.[lyrics]` | several minutes |
 | Play the drum part | `.[vst]` and EZdrummer 3 with a working licence | about a minute |
 | Make the video | ffmpeg | a few minutes |
 
 The times are guesses for this kind of PC, not measurements. The first split and the first draft
 also download their models.
+
+**Finding the beats is not a job for the PC any more** (2026-12-23). It needed librosa, which is why
+it was here; `rambass.beats` does it in numpy, so the site does it itself whenever the drums are
+split off, and lines up the band and the original drums after it (docs/hosted.md, Jobs). An old
+worker that still offers it is not asked for it, and a job of that kind left waiting from before is
+taken over by the site when it starts. `rambass align <song> --fit` on this PC runs the same code.
 
 **EZdrummer without a licence starts normally and plays silence.** So a silent result counts as a
 failure, here and at the start-up check. Once the licence works again, start the worker again.

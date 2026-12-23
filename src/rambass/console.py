@@ -260,6 +260,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             load_done,
             load_review,
             notes_payload,
+            on_the_grid,
         )
 
         song = _find_song(self.project, slug)
@@ -268,6 +269,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             return
         amap = load_align(song.path("practice", "align.yaml"))
         spans = clip_spans(song, amap)
+        # With both warps current every side is cut on the grid's clock, the original
+        # included (review.GRID_CLOCK); otherwise each take keeps its own.
+        grid_clock = on_the_grid(song)
 
         grid: dict = {}
         midi_path = song.best_drum_midi()
@@ -282,7 +286,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         self._json({
             "slug": song.slug,
             "title": song.title,
-            "approximate": bool(spans and spans[0].approximate),
+            "approximate": bool(spans and spans[0].approximate) and not grid_clock,
+            "one_clock": grid_clock,
             "beats_per_bar": song.timeline().time_signature[0],
             "subdivision": song.drum_subdivision,
             # The ruler is read next to Reaper's, and `qa/review.md` already
@@ -305,14 +310,15 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 "start_bar": span.start_bar, "start_beat": span.start_beat,
                 "end_bar": span.end_bar, "end_beat": span.end_beat,
                 "cand_url": f"/clips/{song.slug}/{clip_name(span, 'cand')}",
-                "ref_url": f"/clips/{song.slug}/{clip_name(span, 'ref')}",
+                "ref_url":
+                    f"/clips/{song.slug}/{clip_name(span, 'ref', warped=grid_clock)}",
                 # The rest of the band under each take, so the screen can lay
                 # one over the other without asking the server again -- and
                 # each side gets the bed on its own clock. See review.BAND_OF.
                 "cand_band_url":
                     f"/clips/{song.slug}/{clip_name(span, 'cand-band')}",
-                "ref_band_url":
-                    f"/clips/{song.slug}/{clip_name(span, 'ref-band')}",
+                "ref_band_url": f"/clips/{song.slug}/"
+                                f"{clip_name(span, 'ref-band', warped=grid_clock)}",
                 # Ticked off by position, so a repeated section name cannot
                 # tick a section nobody listened to. See review.load_done.
                 "done": is_done(done, span.start_bar, span.start_beat),
@@ -321,8 +327,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             "grid": grid,
             # Per side, so a blank canvas names its own missing file instead
             # of one string listing both of them.
-            "sources": {side: source.to_dict()
-                        for side, source in clip_sources(song).items()},
+            "sources": {side: source.to_dict() for side, source
+                        in clip_sources(song, warped=grid_clock).items()},
         })
 
     def _sections(self, slug: str) -> None:
@@ -357,10 +363,12 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         from . import review as review_module
         from .align import load_align
         from .review import (
+            GRID_MARK,
             clip_name,
             clip_offsets,
             clip_sources,
             clip_spans,
+            on_the_grid,
             side_of_clip,
         )
 
@@ -374,11 +382,17 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if side is None:
             self._error(404, f"no such clip: {rest}")
             return
-        if self._clip_is_stale(song, target, side):
+        # The clock is in the name (review.clip_name), so a cut from one clock is never
+        # served as the other.
+        grid_clock = GRID_MARK in name and on_the_grid(song)
+        if GRID_MARK in name and not grid_clock:
+            self._error(404, f"no such clip: {name} -- the warp is behind; load the song again")
+            return
+        if self._clip_is_stale(song, target, side, grid_clock):
             amap = load_align(song.path("practice", "align.yaml"))
             wanted = None
             for span in clip_spans(song, amap):
-                if clip_name(span, side) == name:
+                if clip_name(span, side, warped=grid_clock) == name:
                     wanted = span
             if wanted is None:
                 self._error(404, f"no such clip: {name}")
@@ -387,19 +401,19 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             # Resolved here and per side: building both sources up front meant
             # a missing candidate raised for a *reference* request too, and
             # blanked a canvas whose stem was already on disk.
-            source = clip_sources(song)[side]
+            source = clip_sources(song, warped=grid_clock)[side]
             if not source.available:
                 # 404 is "no such clip"; this one exists and has no source
                 # yet, which is a different thing to tell the reader.
                 self._error(409, source.hint)
                 return
-            start, duration = clip_offsets(span, side)
+            start, duration = clip_offsets(span, side, warped=grid_clock)
             review_module.cut_clip(source.path, target,
                                    start=start, duration=duration)
         self._send_file(target, "audio/wav")
 
     @staticmethod
-    def _clip_is_stale(song, target: Path, side: str) -> bool:
+    def _clip_is_stale(song, target: Path, side: str, grid_clock: bool = False) -> bool:
         """Whether *target* has to be cut again before it is served.
 
         Clips were cut on first request and kept forever, so a re-rendered
@@ -419,7 +433,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if not target.is_file():
             return True
         cut_at = target.stat().st_mtime
-        source = clip_sources(song).get(side)
+        source = clip_sources(song, warped=grid_clock).get(side)
         watched = [song.directory / "song.yaml"]
         if source is not None and source.available:
             watched.append(Path(source.path))

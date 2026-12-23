@@ -1176,6 +1176,48 @@ def test_a_band_clip_is_cut_on_the_clock_of_the_side_it_layers(song):
                                          span.reference_duration)
 
 
+def test_with_a_current_warp_every_side_is_cut_on_the_grid(song):
+    """Paolo's drums page, 2026-12-23: the original drums on their own clock drifted up to 380 ms
+    (Tutti In Fila verse-1) from the same beat of the new part within one section, so switching
+    sides did not land on the same moment. Warped with the same map as the band, the original
+    is on the grid too, and all four sides start and stop together."""
+    from rambass.review import clip_offsets, clip_spans
+
+    span = clip_spans(song, _FakeMap())[1]
+    on_grid = {side: clip_offsets(span, side, warped=True)
+               for side in ("cand", "ref", "cand-band", "ref-band")}
+    assert set(on_grid.values()) == {(span.candidate_start, span.duration)}
+    # Without one, the take keeps its own clock and its own band: the fallback.
+    assert clip_offsets(span, "ref") == (span.reference_start, span.reference_duration)
+
+
+def test_with_a_current_warp_the_original_is_its_stretched_drums(cwd_song):
+    from rambass.review import ALIGNED_BED, WARPED_DRUMS, clip_sources
+
+    for path in (WARPED_DRUMS, ALIGNED_BED, "stems/drums.wav", "stems/no_drums.wav"):
+        cwd_song.path(path).parent.mkdir(parents=True, exist_ok=True)
+        cwd_song.path(path).write_bytes(b"RIFF")
+    warped = clip_sources(cwd_song, warped=True)
+    assert warped["ref"].path == cwd_song.path(WARPED_DRUMS)
+    assert warped["ref-band"].path == cwd_song.path(ALIGNED_BED)
+    assert warped["cand-band"].path == cwd_song.path(ALIGNED_BED)
+    unwarped = clip_sources(cwd_song)
+    assert unwarped["ref"].path == cwd_song.path("stems", "drums.wav")
+    assert unwarped["ref-band"].path == cwd_song.path("stems", "no_drums.wav")
+
+
+def test_a_clip_cut_on_the_grid_has_a_name_of_its_own(song):
+    """The console caches clips by name. The same section of the original on two clocks is two
+    different files, or a stale cut is served for the wrong one."""
+    from rambass.review import clip_name, clip_spans, side_of_clip
+
+    span = clip_spans(song, _FakeMap())[0]
+    assert clip_name(span, "ref", warped=True) != clip_name(span, "ref")
+    assert clip_name(span, "cand", warped=True) == clip_name(span, "cand")
+    for side in ("ref", "ref-band"):
+        assert side_of_clip(clip_name(span, side, warped=True)) == side
+
+
 def test_a_clip_name_says_which_side_cut_it(song):
     """The route reads the side back off the file name, and it used to do it
     with `endswith("-cand.wav") else ref` -- which calls every band clip a
