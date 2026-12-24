@@ -5,6 +5,12 @@ in seconds of the recording, after the per-stem passes and with side-sticks name
 (`transcribe.place_heard`) and the merged clean-up (`clean_merged_hits`) are pure, so the site
 redoes them without librosa (`rambass drums place`, the `drums_place` job) whenever
 `practice/align.yaml` moves -- and the MIDI is stale in `rambass stale` until it has.
+
+**Placing by the map is opt-in per song** (`drums.placement: map`). On the one song with a
+reviewed part it scored worse than the transcription's own placement (Manlio, 170 -> 211
+consolidated errors against `drums-restored.mid`), and that answer key was made from the old
+placement, so the question stays open until a part placed by the map has been reviewed. Until
+then a usable map must not change anybody's drums by itself being there.
 """
 
 from __future__ import annotations
@@ -69,8 +75,18 @@ def write_map(song, amap):
     return path
 
 
+def by_the_map(song):
+    """Declare ``drums.placement: map`` in song.yaml, as Paolo would."""
+    from rambass.manifest import save_song
+
+    song.drum_placement = "map"
+    save_song(song)
+    return load_song(song.directory)
+
+
 def test_the_transcription_keeps_what_it_heard_and_rests_on_the_map(parts, cwd_song,
                                                                      monkeypatch):
+    cwd_song = by_the_map(cwd_song)
     amap = beat_map(cwd_song)
     write_map(cwd_song, amap)
     heard = heard_on_beats(cwd_song, amap)
@@ -116,6 +132,7 @@ def test_with_no_map_to_place_by_the_old_way_is_used_and_a_new_map_is_not_an_inp
 
 
 def test_no_map_asks_for_the_old_placement_on_purpose(parts, cwd_song, monkeypatch):
+    cwd_song = by_the_map(cwd_song)
     amap = beat_map(cwd_song)
     write_map(cwd_song, amap)
     calls = []
@@ -126,6 +143,7 @@ def test_no_map_asks_for_the_old_placement_on_purpose(parts, cwd_song, monkeypat
 
 
 def test_placing_again_follows_the_new_map_without_listening(parts, cwd_song, monkeypatch):
+    cwd_song = by_the_map(cwd_song)
     first = beat_map(cwd_song)
     write_map(cwd_song, first)
     heard = heard_on_beats(cwd_song, first)
@@ -161,6 +179,8 @@ def test_placing_again_follows_the_new_map_without_listening(parts, cwd_song, mo
 def test_placing_says_what_is_missing_in_a_sentence(cwd_song):
     from rambass.drummap import GENERAL_MIDI
 
+    cwd_song = by_the_map(cwd_song)
+
     with pytest.raises(ProjectError) as nothing:
         place_song(cwd_song, GENERAL_MIDI)
     assert "Write out the drums" in str(nothing.value)
@@ -169,3 +189,56 @@ def test_placing_says_what_is_missing_in_a_sentence(cwd_song):
     with pytest.raises(ProjectError) as no_map:
         place_song(cwd_song, GENERAL_MIDI)
     assert "Find the beats" in str(no_map.value) and "/" not in str(no_map.value)
+
+
+# ── opt-in (review of d88bff0) ───────────────────────────────────────────
+def test_a_usable_map_alone_does_not_change_how_the_drums_are_placed(parts, cwd_song,
+                                                                    monkeypatch):
+    """The blocker of the review: with the map placing by default, Manlio's next
+    re-transcription would have gone from 3 errors after Paolo's edits to 47."""
+    amap = beat_map(cwd_song)
+    write_map(cwd_song, amap)
+    calls = []
+    monkeypatch.setattr(transcribe, "transcribe_parts",
+                        fake_parts(heard_on_beats(cwd_song, amap), calls))
+    assert main(["drums", "transcribe", cwd_song.slug]) == 0
+    assert calls == [None]
+    stamps = provenance.read_stamps(load_song(cwd_song.directory))
+    assert "practice/align.yaml" not in stamps["midi/drums-raw.mid"]["inputs"]
+    # What was heard is still kept, so switching the song to the map later needs no listening.
+    assert load_heard(cwd_song.path(*HEARD_PATH.split("/"))) is not None
+
+
+def test_one_run_can_ask_for_the_map_without_declaring_it(parts, cwd_song, monkeypatch):
+    amap = beat_map(cwd_song)
+    write_map(cwd_song, amap)
+    calls = []
+    monkeypatch.setattr(transcribe, "transcribe_parts",
+                        fake_parts(heard_on_beats(cwd_song, amap), calls))
+    assert main(["drums", "transcribe", cwd_song.slug, "--map"]) == 0
+    assert calls and calls[0] is not None
+
+
+def test_a_song_placed_its_own_way_is_not_placed_by_the_map_again(cwd_song):
+    from rambass.drummap import GENERAL_MIDI
+
+    write_map(cwd_song, beat_map(cwd_song))
+    transcribe.save_heard(cwd_song.path(*HEARD_PATH.split("/")),
+                          transcribe.Heard(hits=[Hit("kick", 1.0, 100)]))
+    with pytest.raises(ProjectError) as own_way:
+        place_song(cwd_song, GENERAL_MIDI)
+    assert str(own_way.value) == transcribe.NOT_BY_MAP and "/" not in str(own_way.value)
+
+
+def test_placing_again_does_not_report_what_it_never_listened_for(parts, cwd_song, monkeypatch):
+    """`drums place` printed "rejected: 61 too quiet" on Manlio -- only the merged clean-up's
+    bleed drops, against 108 in the transcription's own report of the same take."""
+    from rambass.drummap import GENERAL_MIDI
+
+    cwd_song = by_the_map(cwd_song)
+    amap = beat_map(cwd_song)
+    write_map(cwd_song, amap)
+    transcribe.save_heard(cwd_song.path(*HEARD_PATH.split("/")),
+                          transcribe.Heard(hits=heard_on_beats(cwd_song, amap), merged=True))
+    _target, report = place_song(cwd_song, GENERAL_MIDI)
+    assert "rejected" not in report.summary()

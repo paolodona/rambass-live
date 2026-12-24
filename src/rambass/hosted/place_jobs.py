@@ -2,13 +2,18 @@
 (docs/hosted.md, "Jobs").
 
 `rambass drums transcribe` on Paolo's PC listens (librosa) and then places what it heard on the
-grid. Since 2026-12-24 it places through `practice/align.yaml`, the map the warp stretches the
-original by, so the new part and the stretched original cannot disagree about where the beats
-are -- and it keeps what it heard, in seconds of the recording, as `midi/drums-detected.yaml`.
-Placing that again is numpy and a fraction of a second, so the site does it whenever the map,
-what was heard or the tempo changes (`drums_place`): the map is fitted on the site, by itself,
-whenever a stem is split again, and a part placed by an older map would sit off the warp by
-exactly the difference between the two.
+grid, and it keeps what it heard, in seconds of the recording, as `midi/drums-detected.yaml`.
+For a song that declares `drums.placement: map` it places through `practice/align.yaml`, the map
+the warp stretches the original by, so the new part and the stretched original cannot disagree
+about where the beats are. Placing that again is numpy and a fraction of a second, so for those
+songs the site does it whenever the map, what was heard or the tempo changes (`drums_place`):
+the map is fitted on the site, by itself, whenever a stem is split again, and a part placed by
+an older map would sit off the warp by exactly the difference between the two. Declaring it on
+a song whose take was placed the transcription's own way places it by the map straight away.
+
+Opt-in because on Manlio, the one song with a reviewed part, the map's placement scored worse
+than the transcription's own (docs/transcription-lessons.md) against an answer key made from
+the old placement; a usable map alone changes nobody's drums.
 
 Never over a take changed by hand or one nothing says how it was made, and new code alone is
 no reason (the same rule as `drum_jobs._outdated`): a deploy must not change parts nobody touched.
@@ -21,11 +26,19 @@ import logging
 from typing import TYPE_CHECKING
 
 from .. import provenance
-from ..align import grid_clock, load_align
+from ..align import load_align
 from ..drummap import load_drum_map
 from ..manifest import MANIFEST_NAME, Song
+from ..placement import grid_clock
 from ..project import Project, ProjectError
-from ..transcribe import HEARD_PATH, NO_CLOCK, NO_HEARD, load_heard, place_song
+from ..transcribe import (
+    HEARD_PATH,
+    NO_CLOCK,
+    NO_HEARD,
+    NOT_BY_MAP,
+    load_heard,
+    place_song,
+)
 from .errors import ApiError
 
 if TYPE_CHECKING:
@@ -49,6 +62,8 @@ def needs(song: Song) -> str:
     """What has to happen before the drums can be placed by the beats, as a sentence, or ""."""
     if song.drums_origin in ("a-cappella", "backing-track"):
         return "This song's drums are finished already, so there is nothing to place."
+    if song.drum_placement != "map":
+        return NOT_BY_MAP
     if load_heard(song.path(HEARD_PATH)) is None:
         return NO_HEARD
     if grid_clock(load_align(song.path(MAP)), song.timeline(),
@@ -77,8 +92,8 @@ def due(song: Song) -> bool:
            for name in (MAP, HEARD_PATH)):
         return True
     was = stamp.get("manifest")
-    return isinstance(was, dict) and any(
-        was.get(name) != now for name, now in provenance.manifest_hashes(song, FIELDS).items())
+    return isinstance(was, dict) and bool(
+        provenance.fields_moved(was, provenance.manifest_hashes(song, FIELDS)))
 
 
 def place(run: JobRun) -> str:

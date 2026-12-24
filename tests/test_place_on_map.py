@@ -21,11 +21,11 @@ from rambass.align import (
     AlignMap,
     Anchor,
     _source_clock,
-    grid_clock,
     smooth_anchors,
     warp_plan,
 )
 from rambass.midiio import Hit
+from rambass.placement import grid_clock
 from rambass.timeline import Timeline
 from rambass.transcribe import (
     Heard,
@@ -236,7 +236,8 @@ def test_the_lead_is_where_a_centred_frame_hears_an_attack():
 def test_a_detection_is_moved_to_the_attack_the_map_would_hear():
     """Frame times jitter by a hop (11.6 ms) around the lead; the attack is found on the map's
     own onset envelope of the same stem, so the hit and the map's beat are one measurement."""
-    from rambass.beats import attacks, onset_envelope
+    from rambass.beats import onset_envelope
+    from rambass.placement import attacks
 
     rng = np.random.default_rng(4)
     truth = np.arange(0.5, 11.0, 0.37)
@@ -247,7 +248,8 @@ def test_a_detection_is_moved_to_the_attack_the_map_would_hear():
 
 
 def test_with_nothing_to_find_the_attack_is_the_lead_alone():
-    from rambass.beats import attacks, onset_envelope
+    from rambass.beats import onset_envelope
+    from rambass.placement import attacks
 
     env = onset_envelope(np.zeros(22050 * 3, dtype=np.float32), 22050)
     assert attacks(env, [1.0], lead=0.03, search=0.02) == pytest.approx([1.03])

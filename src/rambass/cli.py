@@ -481,10 +481,19 @@ def _write_align(song, anchor: float, report: dict) -> None:
 
 
 def _grid_clock(song, args):
-    """The beat map's ``recording -> grid`` clock when it can place the hits, else None."""
-    from .align import grid_clock, load_align
+    """The beat map's ``recording -> grid`` clock when it is to place the hits, else None.
+
+    Only when asked: ``drums.placement: map`` in song.yaml, or ``--map`` for one run. A usable
+    map being there is not enough -- on Manlio it scored worse than the transcription's own
+    placement against the reviewed part (docs/transcription-lessons.md), so it stays opt-in
+    until a part placed by it has been reviewed. ``--no-map`` overrides the song for one run.
+    """
+    from .align import load_align
+    from .placement import grid_clock
 
     if getattr(args, "no_map", False) or getattr(args, "file", None):
+        return None
+    if not (getattr(args, "map", False) or song.drum_placement == "map"):
         return None
     return grid_clock(load_align(song.path("practice", "align.yaml")), song.timeline(),
                       bars=song.bars or song.total_bars())
@@ -2588,9 +2597,13 @@ def build_parser() -> argparse.ArgumentParser:
                         "strokes. 0.12 is the default, 0.07 is about as low as "
                         "pays on Tutti in Fila and below that the extra hits "
                         "are noise (see transcribe.bands_with_hat_delta)")
-    p.add_argument("--no-map", action="store_true",
-                   help="place the hits the old way (bar 1, the wander, the nudge) even "
-                        "when practice/align.yaml could place them -- for comparing")
+    placing = p.add_mutually_exclusive_group()
+    placing.add_argument("--map", action="store_true",
+                         help="place the hits through practice/align.yaml for this run, as "
+                              "drums.placement: map in song.yaml does for every run")
+    placing.add_argument("--no-map", action="store_true",
+                         help="place the hits the transcription's own way (bar 1, the wander, "
+                              "the nudge) even when song.yaml says drums.placement: map")
     p.set_defaults(func=cmd_drums_transcribe)
 
     p = drums_sub.add_parser(

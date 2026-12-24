@@ -256,3 +256,30 @@ def test_an_accent_naming_a_non_drum_instrument_is_refused():
 def test_an_accent_velocity_outside_the_midi_range_is_refused(value):
     item = Song(slug="x", title="X", bpm=60.0, drum_accents={"kick": value})
     assert any("accents" in problem for problem in item.problems())
+
+
+# ── drums.placement ──────────────────────────────────────────────────────────
+#
+# Placing the transcribed hits by the beat map is a per-song decision, declared here so that
+# the next re-transcription and the site's `drums_place` job both follow it (review of
+# d88bff0): on Manlio, the one song with a reviewed part, it scored worse than the
+# transcription's own placement, so a usable map alone must not switch it on.
+
+
+def test_placement_defaults_to_the_transcriptions_own_and_is_not_written(project):
+    directory = project.songs_dir / "a" / "01-a"
+    save_song(Song(slug="a", title="A", bpm=60.0, directory=directory), directory)
+    assert load_song(directory).drum_placement == ""
+    assert "placement" not in (directory / "song.yaml").read_text(encoding="utf-8")
+
+
+def test_placement_by_the_map_round_trips(project):
+    directory = project.songs_dir / "a" / "01-a"
+    save_song(Song(slug="a", title="A", bpm=60.0, directory=directory, drum_placement="map"),
+              directory)
+    assert load_song(directory).drum_placement == "map"
+
+
+def test_an_unknown_placement_is_a_problem(project):
+    item = Song(slug="a", title="A", bpm=60.0, drum_placement="beats")
+    assert any("drums.placement" in problem for problem in item.problems())

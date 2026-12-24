@@ -102,55 +102,96 @@ accordingly: stretched original drums against the part's kick and snare, median
 nothing with the flux envelope. Do not bring librosa back into the fit, and do
 not give the tracker a fitted rate.
 
-A seventh is settled: **the transcribed hits go on the grid through the same
-map, so the new part and the stretched original cannot disagree.** The
-transcriber used to place hits with a reading of its own -- bar 1, `dewander`
-(the pulse over 10 s windows), `best_anchor_shift`, `parity_advice` -- and that
-second reading sat a steady ~30 ms from the map. Now `align.grid_clock`, the
-exact inverse of the warp's own clock (same plan, same smoothing), places every
-hit when the map is usable (piecewise, at least an anchor a bar, a plan the warp
-accepts), and none of the old corrections is applied on top; without one the old
-path runs unchanged, byte for byte. Two things were found doing it. **The
-detector fires 31.6 ms before the attack**, by geometry, not tuning: a centred
-2048-sample STFT frame hears an attack as it enters the window, at
-`beats.ONSET_POINT` of the frame, so (0.84 - 0.5) x 2048 / 22050
-(`transcribe.ATTACK_LEAD`); measured on the real part stems against the map's
-detector, kick 32.3 / 29.0 ms, snare 28.6 / 29.4, hat 29.9 / 25.1 (Manlio / Tutti
-In Fila). It is what the old anchor nudge (+27 / +24 ms) kept absorbing. So each
-detection is moved to its attack on the **map's own onset envelope** of the same
-part stem (`beats.attacks`), and that is what is placed and kept; side-stick
-evidence is still measured where the detector fired, which is what its constants
-were measured against. Result, stretched original vs the part's kick and snare,
-median / p90: the unquantised part **6.8 / 11.8 ms on Manlio and 7.8 / 11.0 on
-Tutti In Fila** (old placement 20.8 / 52.5 and 19.9 / 61.0); the finished part
-9.6 / 25.0 and 10.5 / 26.0 (old 9.9 / 26.9 and 12.8 / 55.8). The finished part
-cannot go under ~25 ms p90 because the warp keeps the groove (lam 1) and
-quantising takes it out: every grid beat against the stretched original is 9.5 /
-25.1 (Manlio) and 8.9 / 22.3 (Tutti In Fila) -- the floor for any on-grid part,
-not a placement error. **Manlio's review score got worse by the repo's scorer**
-(consolidated 170 -> 211 errors, quantised 315 -> 332), and the control says what
-that number can see: moving the *old* placement by -10 ms costs 32 of those errors
-(170 -> 202) and +10 ms costs 9, because the ground truth is the old placement's
-own output plus Paolo's edits, and consolidate's votes amplify coin-flip hits
-near the middle of a triplet slot. Six of the 17 quantised errors are bar 78,
-where the map has no beat after 77.1 (the closing fill rallentandos 84 -> 172 ms
-late into the stop) and both the warp and the placement extrapolate. See
-docs/transcription-lessons.md. Do not put the old corrections back on top of the
-map, and do not replace `ATTACK_LEAD` with a tuned number.
+The fitter has a **second centre**, and it is not a rate. Manlio's last two bars
+rallentando into the stop (offsets .70, .76, .77, .80, .84 s a beat apart) under
+a sextuplet fill, and the median of the last eight offsets lags that by several
+beats of slowing; the search, favouring its centre, then took the quieter note
+one sextuplet *before* each beat -- 77.4 at 307.640 instead of 307.795, 78.1 at
+308.656 instead of 308.837, 78.2 at 309.647 (a fill kick) instead of the final
+accented snare at 309.823, which the map then placed on 78.2.333. So a peak is
+favoured by the nearest of two centres: the median prediction, and the offset
+of the beat **right before**, when it was found (never across a gap -- that
+would be the extrapolation the median exists to avoid). Measured on both songs
+(map-placed part, quantised, against the stem's kick+snare through each map,
+median / p90): Manlio 6.7/22.2 -> 6.4/19.6 ms with the flux detector and
+8.3/28.1 -> 8.1/25.7 with a time-domain one; Tutti In Fila 7.1/23.0 -> 6.8/22.3
+and 9.4/26.3 -> 9.2/25.6. Five anchors move on Manlio, seven on Tutti In Fila
+(which gains five). The `MEMORY` knob is **not** the fix: 3 and 4 also repair
+bar 78, but 5 loses Tutti In Fila by ~140 ms for seventy bars, so the tracker's
+sensitivity to it is chaotic and a number there would be tuned to one song.
 
-**What was heard is kept, and the site places it again.** The listening half of
-`drums transcribe` (librosa) writes `midi/drums-detected.yaml`: every hit in
-seconds of the recording, at its attack, names and velocities final. It is the
-**third** seconds exception, with align.yaml's reason -- the seconds name
-moments of an immutable recording. The placing half (`transcribe.place_heard`,
-then `clean_merged_hits`, all pure) is `rambass drums place` and the site's
-`drums_place` job (`hosted/place_jobs.py`), queued by itself when the map, what
-was heard or the tempo changes -- never over a take changed by hand or one
-nothing stamped, and new code alone is no reason. `drums-raw.mid` records
-`practice/align.yaml` as an input when the map placed it, so `rambass stale`
-says so when the map moves; placed the old way it still records only bar 1.
-This is the one place the drum chain reads `practice/`, and it does not gate the
-gig: no usable map, and the old placement runs as it always did.
+A seventh is **open, not settled**: **placing the transcribed hits on the grid
+through the same map** (`drums.placement: map`, per song, off by default). The
+transcriber places hits with a reading of its own -- bar 1, `dewander` (the pulse
+over 10 s windows), `best_anchor_shift`, `parity_advice` -- and that second
+reading sits a steady ~30 ms from the map the warp uses. With `placement: map`,
+`placement.grid_clock`, the exact inverse of the warp's own clock (same plan, same
+smoothing), places every hit instead, with none of the old corrections on top.
+One fault found doing it is settled: **the detector fires 31.6 ms before the
+attack**, by geometry, not tuning: a centred 2048-sample STFT frame hears an
+attack as it enters the window, at `beats.ONSET_POINT` of the frame, so (0.84 -
+0.5) x 2048 / 22050 (`transcribe.ATTACK_LEAD`); measured on the real part stems
+against the map's detector, kick 32.3 / 29.0 ms, snare 28.6 / 29.4, hat 29.9 /
+25.1 (Manlio / Tutti In Fila). It is what the old anchor nudge (+27 / +24 ms)
+kept absorbing. So each detection is moved to its attack on the map's own onset
+envelope (`placement.attacks`), and that is what a map places and what is kept;
+side-stick evidence is still measured where the detector fired. Do not replace
+`ATTACK_LEAD` with a tuned number.
+
+**Why it is opt-in: it made Manlio's review score worse, and that is unresolved.**
+Against `drums-restored.mid`, by the class-at-slot scorer of
+`tests/test_manlio_regression.py` through the site's own chain: old placement
+313 / 168 / 3 errors (quantised / consolidated / restored), by the map 332 / 211
+/ 47 -- and 331 / 210 / 47 after the fitter fix above, so bar 78 was not the
+cause. The answer key is the old placement's own output plus Paolo's edits, and
+the control says the scorer can see that: moving the *old* placement by -10 ms
+with no new information cost 32 consolidated errors (170 -> 202 in that run,
+whose baseline read 170 where the review's re-run reads 168), +10 ms cost 9. At the quantised level the two placements differ in 12-15 slots out of
+~1,100 and consolidate's vote spreads those coin flips across repeated bars (tom
+against hat at 2.667 in bars 67-77, kick 1.667 against tom 2.333 in 34-40). That
+is a reason to doubt the score, not a result: it needs Manlio reviewed against a
+part placed by the map. Until then a usable map alone changes nobody's drums,
+and the next plain re-transcription of Manlio must keep its reviewed result
+(byte-identical to the old placement). `--map` asks for it for one run.
+
+Gauge, stretched original vs the part's kick and snare, median / p90 (flux
+detector, through the rendered warp): unquantised part 6.8 / 11.8 ms on Manlio
+and 7.8 / 11.0 on Tutti In Fila (own placement 20.8 / 52.5 and 19.9 / 61.0) --
+but that flux detector is the family `placement.attacks` snapped to, and the
+review's independent time-domain detector reads Manlio **7.2 / 23.0** (over the
+15 ms target) and Tutti In Fila 7.3 / 13.2. A second time-domain detector
+(steepest 5 ms rise of a 2 ms peak envelope), through the map's clock instead of
+the rendered warp so WSOLA's own transient shift is out of it, agrees: Manlio
+3.6 / 15.9, Tutti In Fila 3.5 / 5.7 -- Manlio's tail is the detector's, not
+flux's, and Manlio does not meet the target. The **finished part misses 15 ms on both
+songs**: 9.6 / 25.0 on Manlio and 10.5 / 26.0 on Tutti In Fila (own placement
+9.9 / 26.9 and 12.8 / 55.8). Every grid beat against the stretched original is
+already 9.5 / 25.1 and 8.9 / 22.3, because the warp keeps the groove (lam 1) and
+quantising takes it out, so ~25 ms p90 is the floor for any on-grid part -- a
+reason, not a pass. "On the grid" means within `drums clean`'s tolerance: a hit
+more than 0.35 of a step from a line stays where it was played (Manlio's
+quantised part: 83 of 1,109 hits off the triplet grid by over 1 ms placed its
+own way, 88 of 1,110 by the map; Tutti In Fila 267 of 1,829 -> 36 of 1,826).
+
+**What was heard is kept, and for a song placed by the map the site places it
+again.** The listening half of `drums transcribe` (librosa) writes
+`midi/drums-detected.yaml` for every song: every hit in seconds of the
+recording, at its attack, names and velocities final. It is the **third**
+seconds exception, with align.yaml's reason -- the seconds name moments of an
+immutable recording. The placing half (`transcribe.place_heard`, then
+`clean_merged_hits`, all pure) is `rambass drums place` and the site's
+`drums_place` job (`hosted/place_jobs.py`), and both refuse a song that does not
+declare `placement: map`. For one that does, the job is queued by itself when
+the map, what was heard or the tempo changes (and when the declaration is made)
+-- never over a take changed by hand or one nothing stamped, and new code alone
+is no reason. `drums-raw.mid` records `practice/align.yaml` as an input when the
+map placed it, so `rambass stale` says so when the map moves; placed the
+transcription's own way it still records only bar 1. `placement.py` holds the
+clock and the attack snap rather than `align.py`/`beats.py` on purpose: those
+are in the code fingerprint of the site's `align fit` and `align warp` steps,
+and code added there for the transcription would refit and re-warp every song on
+deploy for output that had not changed. This does not gate the gig: no
+declaration or no usable map, and the old placement runs as it always did.
 
 **Bar numbers spoken out loud are Reaper ruler readings; bar numbers in
 `song.yaml` are musical.** Paolo works from Reaper's ruler, where bar 1 is the
@@ -202,6 +243,7 @@ Layered so the cheap deterministic parts have no heavy dependencies:
 | `audio.py` | ffmpeg decode/encode, WAV write, loudness | numpy |
 | `analyze.py` | tempo/beat/drift detection | **librosa** |
 | `transcribe.py` | drum stem → hits; placing what was heard on the grid (`place_heard`, `place_song`: pure, the site runs them) | **librosa** (listening only) |
+| `placement.py` | recording → grid seconds through the beat map (`grid_clock`), and a detection's attack (`attacks`) | numpy |
 | `stems.py` | demucs wrapper | **demucs** |
 
 Keep it that way: never import librosa, scipy, demucs or pedalboard at module

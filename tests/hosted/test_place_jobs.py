@@ -16,11 +16,12 @@ from hosted_helpers import MANLIO
 from test_drums_build import make
 
 from rambass import provenance
-from rambass.align import grid_clock, load_align
+from rambass.align import load_align
 from rambass.drummap import load_drum_map
 from rambass.hosted import place_jobs
 from rambass.hosted.drum_jobs import take_behind
 from rambass.midiio import Hit, read_drum_midi
+from rambass.placement import grid_clock
 from rambass.transcribe import HEARD_PATH, Heard, save_heard
 from rambass.worker import WORKER_KINDS
 
@@ -31,7 +32,7 @@ BEAT = 60.0 / BPM
 
 @pytest.fixture
 def song(client, data_dir):
-    return make(data_dir, raw=False)
+    return make(data_dir, raw=False, drum_placement="map")
 
 
 @pytest.fixture
@@ -138,7 +139,7 @@ def test_a_take_changed_by_hand_is_not_placed_over(client, song, store, jobs, tm
 def test_a_take_nothing_says_how_it_was_made_is_not_placed_over(client, data_dir, store, jobs,
                                                                 tmp_path):
     """Written before what was heard was kept, or by hand: it may be somebody's work."""
-    make(data_dir)  # drums-raw.mid with no stamp
+    make(data_dir, drum_placement="map")  # drums-raw.mid with no stamp
     before = store.path(MANLIO, RAW).read_bytes()
     put(store, HEARD_PATH, heard_bytes(tmp_path))
     put(store, MAP, map_bytes())
@@ -205,3 +206,25 @@ def test_a_take_placed_again_still_says_which_stem_it_was_heard_in(client, song,
     now = store.song(*MANLIO.split("/"))
     assert "stems/drums.wav" not in provenance.read_stamps(now)[RAW]["inputs"]
     assert align_jobs.written_out_from_this_stem(now)
+
+
+# ── opt-in (review of d88bff0) ───────────────────────────────────────────
+def test_a_song_placed_its_own_way_is_left_alone_until_it_says_map(client, data_dir, store, jobs,
+                                                                    tmp_path):
+    """A usable map and what was heard are not enough: the map's placement scored worse on
+    Manlio than the transcription's own, so it waits for the song to ask -- and then places the
+    take by the map straight away, with nothing listened to again."""
+    from rambass.transcribe import NOT_BY_MAP
+
+    make(data_dir, raw=False)
+    put(store, HEARD_PATH, heard_bytes(tmp_path))
+    put(store, MAP, map_bytes())
+    assert jobs.wait_idle(30)
+    assert not rows(jobs) and not store.path(MANLIO, RAW).exists()
+    assert place_jobs.needs(store.song(*MANLIO.split("/"))) == NOT_BY_MAP
+
+    store.edit_song(MANLIO, lambda s: setattr(s, "drum_placement", "map"), author="Ada",
+                    base_version=store.version(MANLIO, "song.yaml"))
+    assert jobs.wait_idle(30)
+    assert [r.state for r in rows(jobs)] == ["done"]
+    assert len(hits_of(store)) == 64

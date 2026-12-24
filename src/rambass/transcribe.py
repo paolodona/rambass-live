@@ -156,6 +156,9 @@ class TranscriptionReport:
     #: How many anchors of ``practice/align.yaml`` placed the hits; 0 when they were placed the
     #: old way (bar 1, the wander, the nudge and the parity check).
     placed_by_map: int = 0
+    #: False when nothing was listened to (``rambass drums place``): then there is nothing to
+    #: say about what the detectors rejected, and a count would be the clean-up's alone.
+    listened: bool = True
 
     def summary(self) -> str:
         lines = [f"duration {self.duration:.2f} s"]
@@ -201,8 +204,9 @@ class TranscriptionReport:
         for instrument, count in sorted(self.per_instrument.items(), key=lambda kv: -kv[1]):
             per_minute = count / max(self.duration / 60.0, 1e-9)
             lines.append(f"  {instrument:<16} {count:6d}   ({per_minute:6.1f}/min)")
-        lines.append(f"rejected: {self.dropped_quiet} too quiet, "
-                     f"{self.dropped_not_dominant} not dominant in band")
+        if self.listened:
+            lines.append(f"rejected: {self.dropped_quiet} too quiet, "
+                         f"{self.dropped_not_dominant} not dominant in band")
         if not self.per_instrument:
             lines.append("  nothing found — is this really a drum stem?")
         return "\n".join(lines)
@@ -243,7 +247,7 @@ def transcribe_drums(
 ) -> tuple[DrumPerformance, TranscriptionReport]:
     """Transcribe a drum stem into a :class:`DrumPerformance`.
 
-    *clock* is :func:`~rambass.align.grid_clock` of the song's beat map: recording seconds to
+    *clock* is :func:`~rambass.placement.grid_clock` of the song's beat map: recording seconds to
     grid seconds. Given, every hit is placed through it and *offset*, *follow* and
     *snap_anchor* do not apply -- see :func:`place_heard`. ``report.heard`` keeps the hits in
     seconds of the recording either way.
@@ -374,7 +378,8 @@ def transcribe_drums(
     hits = scale_velocities(hits, levels, floor=velocity_floor, ceiling=velocity_ceiling)
 
     timeline = timeline or Timeline(bpm=120.0)
-    from .beats import attacks, onset_envelope
+    from .beats import onset_envelope
+    from .placement import attacks
 
     # Where the map would hear each hit (see ATTACK_LEAD): what a map places, and what is kept.
     # The old placement goes on taking the detections as they fired, so it is unchanged.
@@ -469,7 +474,7 @@ def transcribe_parts(
     and nothing to fit a pulse to. So the correction comes from the mixture,
     which always has the most onsets, and every part gets the same one.
 
-    *clock* (:func:`~rambass.align.grid_clock`) replaces that correction with the beat map the
+    *clock* (:func:`~rambass.placement.grid_clock`) replaces that correction with the beat map the
     warp uses, which is one reading of the recording for every part by construction -- see
     :func:`place_heard`. ``reports["kit"].heard`` is every part's hits in seconds of the
     recording, side-sticks named: what the site places again when the map changes.
@@ -558,7 +563,7 @@ def place_heard(
 ) -> tuple[list[Hit], TranscriptionReport]:
     """Put hits heard in the recording (*heard*, seconds into the file) on the grid.
 
-    **Through the beat map when there is one** (*clock*, :func:`~rambass.align.grid_clock`):
+    **Through the beat map when there is one** (*clock*, :func:`~rambass.placement.grid_clock`):
     each moment goes to the grid position the warp puts that moment at, and nothing else is
     applied. So a hit exactly on a beat of the recording lands exactly on that beat of the grid,
     the new part and the stretched original agree by construction, and a drummer sitting behind
@@ -711,22 +716,30 @@ NO_HEARD = ("What the drums sounded like in the recording is not kept for this s
 #: Said when the map cannot place them.
 NO_CLOCK = ("The beats of the recording have not been found well enough to put the drums on the "
             "click by them. Find the beats first.")
+#: Said when the song places its drums the transcription's own way (the default).
+NOT_BY_MAP = ("This song's drums are put on the click by the transcription's own reading of the "
+              "beat, not by the beats found in the recording. Placing them by the beats is "
+              "switched on song by song (drums placement: map), and it is off for this one.")
 
 
 def place_song(song, drum_map):
     """``midi/drums-raw.mid`` from :data:`HEARD_PATH` through the song's beat map, stamped.
 
     ``rambass drums place`` and the site's ``drums_place`` job: no listening, so no librosa.
-    Returns ``(path, report)``; raises :class:`~rambass.project.ProjectError` (:data:`NO_HEARD`,
+    Only for a song that declares ``drums.placement: map``. Returns ``(path, report)``; raises
+    :class:`~rambass.project.ProjectError` (:data:`NOT_BY_MAP`, :data:`NO_HEARD`,
     :data:`NO_CLOCK`) in words a bandmate can act on. Stamped with what was heard and the map
     -- the stems are in the stamp of what was heard, which is one of this file's inputs.
     """
     from . import provenance
-    from .align import grid_clock, load_align
+    from .align import load_align
     from .midiio import write_drum_midi
+    from .placement import grid_clock
     from .project import ProjectError
 
     source = song.path(*HEARD_PATH.split("/"))
+    if song.drum_placement != "map":
+        raise ProjectError(NOT_BY_MAP)
     heard = load_heard(source)
     if heard is None or song.drums_origin in ("backing-track", "a-cappella"):
         raise ProjectError(NO_HEARD)
@@ -738,6 +751,7 @@ def place_song(song, drum_map):
     hits, report = place_heard(heard.hits, timeline, offset=heard.offset, clock=clock,
                                merged=heard.merged, subdivision=song.drum_subdivision)
     recount(report, hits)
+    report.listened = False
     name = "Drums (transcribed from parts)" if heard.merged else "Drums (transcribed)"
     target = song.drum_midi_path("raw")
     target.parent.mkdir(parents=True, exist_ok=True)

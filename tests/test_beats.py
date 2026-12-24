@@ -331,3 +331,59 @@ def test_with_no_bar_one_the_fit_refuses_rather_than_guessing(tmp_path):
     assert asked.bar_one_guessed
     kept = beats.fit_song(_Unmarked(tmp_path, start=2.345), load=load)
     assert not kept.bar_one_guessed and kept.amap.offset == 2.345
+
+
+# ── the closing fill of Manlio (review of d88bff0) ────────────────────────
+def _rallentando_into_a_fill(*, bars=12, fill_from=11, step_ms=25.0, off_level=0.5):
+    """60 BPM, steady, then from bar *fill_from* every beat *step_ms* later than the one before
+    (a rallentando into the stop) under a sextuplet fill whose notes off the beat are a little
+    quieter than the ones on it -- Manlio's last two bars, where the kit envelope reads 260, 253,
+    301 on the beat against 214, 226, 229 a sextuplet before it."""
+    timeline = Timeline(bpm=60.0)
+    lag = {}
+    late = 0.0
+    for index in range(bars * 4):
+        bar = index // 4 + 1
+        if bar >= fill_from:
+            late += step_ms / 1000.0
+        lag[index] = late
+    played = take(timeline, bars, bar_one=0.7, lag=lambda g: lag[int(round(g))])
+    on_beat = list(played.values())
+    fill = []
+    for (bar, _beat), at in played.items():
+        if bar >= fill_from:
+            fill.extend(at + k * (1.0 + step_ms / 1000.0) / 6 for k in range(1, 6))
+    samples = (hits_at(on_beat, bars * 4 + 3.0, level=0.6)
+               + hits_at(fill, bars * 4 + 3.0, level=0.6 * off_level, seed=3))
+    return timeline, played, beats.onset_envelope(samples, RATE)
+
+
+def test_a_rallentando_into_a_fill_keeps_to_the_beat_not_the_sextuplet_before_it():
+    """Manlio's bars 77-78 at 60 BPM: the band slows into the stop by 20-40 ms a beat under a
+    sextuplet fill. The search is centred on the median offset of the last eight beats, which
+    lags a rallentando by half a dozen beats' worth of slowing, and its preference for the
+    centre then took the quieter note one sextuplet *before* each beat: 77.4 at 307.640 instead
+    of 307.795, 78.1 at 308.656 instead of 308.837, 78.2 at 309.647 instead of the final accent at
+    309.823 -- and placed by that map, the accent landed on 78.2.333."""
+    timeline, played, env = _rallentando_into_a_fill()
+    fit = beats.fit_map(env, timeline, bars=12, start_at=played[(1, 1.0)])
+    found = {a.position: a.at for a in fit.amap.anchors}
+    for position in [(bar, float(beat)) for bar in (11, 12) for beat in range(1, 5)]:
+        assert position in found, position
+        assert abs(found[position] - played[position]) * 1000 < 5.0, position
+
+
+def test_one_late_beat_does_not_pull_the_next_one_off_its_beat():
+    """The second centre is the beat just found, and one odd beat must not lead the search off:
+    the steady passage around it keeps the median, and the next beat is still the one on time."""
+    timeline = Timeline(bpm=60.0)
+    played = take(timeline, 8, bar_one=0.7)
+    moved = dict(played)
+    moved[(4, 2.0)] = played[(4, 2.0)] + 0.09
+    fill = [at + k / 6 for (bar, _b), at in played.items() if bar in (4, 5) for k in range(1, 6)]
+    samples = hits_at(moved.values(), 36.0) + hits_at(fill, 36.0, level=0.3, seed=3)
+    fit = beats.fit_map(beats.onset_envelope(samples, RATE), timeline, bars=8,
+                        start_at=played[(1, 1.0)])
+    found = {a.position: a.at for a in fit.amap.anchors}
+    for position in [(4, 3.0), (4, 4.0), (5, 1.0)]:
+        assert abs(found[position] - played[position]) * 1000 < 5.0, position

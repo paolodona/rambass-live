@@ -547,22 +547,6 @@ FRAME_SECONDS = 0.046
 SEARCH_SECONDS = 0.010
 
 
-def _plan_edges(plan) -> tuple[np.ndarray, np.ndarray, float, float]:
-    """The plan's knots as ``(target, source)`` arrays, plus the first and last rate."""
-    points: list[tuple[float, float]] = []
-    for segment in plan:
-        points.append((segment.target_start, segment.source_start))
-        points.append((segment.target_end, segment.source_end))
-    points.sort()
-    edges_target, edges_source = [points[0][0]], [points[0][1]]
-    for target, source in points[1:]:
-        if target > edges_target[-1]:
-            edges_target.append(target)
-            edges_source.append(source)
-    return (np.asarray(edges_target, dtype=float), np.asarray(edges_source, dtype=float),
-            plan[0].rate, plan[-1].rate)
-
-
 def _source_clock(plan):
     """``target seconds -> source seconds``, continuous across the whole plan.
 
@@ -573,7 +557,20 @@ def _source_clock(plan):
     Off the ends it extrapolates at the nearest segment's own rate, the same
     choice :meth:`AlignMap.source_at` makes and for the same reason.
     """
-    xs, ys, first, last = _plan_edges(plan)
+    points: list[tuple[float, float]] = []
+    for segment in plan:
+        points.append((segment.target_start, segment.source_start))
+        points.append((segment.target_end, segment.source_end))
+    points.sort()
+    edges_target, edges_source = [points[0][0]], [points[0][1]]
+    for target, source in points[1:]:
+        if target > edges_target[-1]:
+            edges_target.append(target)
+            edges_source.append(source)
+    xs = np.asarray(edges_target, dtype=float)
+    ys = np.asarray(edges_source, dtype=float)
+    first = plan[0].rate
+    last = plan[-1].rate
 
     def clock(target: float) -> float:
         return float(np.interp(
@@ -581,50 +578,6 @@ def _source_clock(plan):
             left=ys[0] + (target - xs[0]) * first,
             right=ys[-1] + (target - xs[-1]) * last))
 
-    return clock
-
-
-#: The fewest anchors per bar, on average, for a map to place the transcribed hits. A per-beat
-#: map has four (Manlio: 303 over 78 bars); bar 1 alone, or a few hand-placed bar lines, is an
-#: offset with a slope and cannot follow a take that drifts -88..+258 ms, where the old
-#: placement's own wander measurement can.
-CLOCK_ANCHORS_PER_BAR = 1.0
-
-
-def grid_clock(amap: AlignMap, timeline: Timeline, *, bars: int, lam: float = DEFAULT_LAM):
-    """``recording seconds -> grid seconds``: the exact inverse of the warp's clock, or None.
-
-    The transcription places every hit it heard with this, so a hit exactly on a beat of the
-    recording lands exactly where the warp puts that beat, and the new part and the stretched
-    original cannot disagree about where the grid is. It used to place them with an estimate of
-    its own (bar 1, :func:`~rambass.transcribe.dewander`, the anchor nudge and the parity check),
-    which sat a steady ~40 ms from this map on Tutti In Fila. Same plan as the render, so the
-    same smoothing (*lam*): the knots are the smoothed anchors, not the measured ones.
-
-    None when the map cannot do it: not piecewise, fewer than :data:`CLOCK_ANCHORS_PER_BAR`
-    anchors a bar, or a plan the warp would refuse. The caller then places hits the old way.
-    Takes one moment or an array of them.
-    """
-    if amap.mode != "piecewise" or len(amap.anchors) < max(2, CLOCK_ANCHORS_PER_BAR * bars):
-        return None
-    try:
-        plan = warp_plan(amap, timeline, bars=bars, lam=lam)
-    except ProjectError:
-        return None
-    if not plan:
-        return None
-    xs, ys, first, last = _plan_edges(plan)
-    if len(ys) < 2 or not np.all(np.diff(ys) > 0):
-        return None
-
-    def clock(seconds):
-        source = np.asarray(seconds, dtype=float)
-        grid = np.interp(source, ys, xs)
-        grid = np.where(source < ys[0], xs[0] + (source - ys[0]) / first, grid)
-        grid = np.where(source > ys[-1], xs[-1] + (source - ys[-1]) / last, grid)
-        return float(grid) if grid.ndim == 0 else grid
-
-    clock.anchors = len(amap.anchors)  # what placed the hits, for the report
     return clock
 
 

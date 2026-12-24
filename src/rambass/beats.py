@@ -130,14 +130,18 @@ def onset_envelope(samples, sample_rate: int, *, frame_seconds: float = FRAME_SE
                     offset=ONSET_POINT * n / sample_rate)
 
 
-def _peak_at(env: Envelope, lo: int, hi: int, centre: float, spread: float) -> tuple[int, float]:
-    """The best frame in ``[lo, hi)``, favouring *centre*: index and its raw value."""
+def _peak_at(env: Envelope, lo: int, hi: int, centre, spread: float) -> tuple[int, float]:
+    """The best frame in ``[lo, hi)``, favouring *centre*: index and its raw value.
+
+    *centre* may be several moments; a frame is then favoured by the nearest of them.
+    """
     lo, hi = max(lo, 1), min(hi, len(env.values) - 1)
     if hi <= lo:
         return -1, 0.0
     frames = np.arange(lo, hi)
     times = env.time_of(frames)
-    weight = np.exp(-0.5 * ((times - centre) / spread) ** 2)
+    weight = np.max([np.exp(-0.5 * ((times - c) / spread) ** 2)
+                     for c in np.atleast_1d(np.asarray(centre, dtype=float))], axis=0)
     # Only real peaks: a slope running into the edge of the window is the next beat's.
     vals = env.values[lo:hi]
     left = env.values[lo - 1:hi - 1]
@@ -157,24 +161,6 @@ def _sharpen(env: Envelope, index: int) -> float:
     bend = a - 2 * b + c
     shift = 0.5 * (a - c) / bend if bend < 0 else 0.0
     return float(env.time_of(index + max(-0.5, min(0.5, shift))))
-
-
-def attacks(env: Envelope, times, *, lead: float, search: float) -> np.ndarray:
-    """Where each detection's attack is on this envelope: the peak nearest ``t + lead``, within
-    *search* seconds of it, sharpened like the beats are -- or ``t + lead`` with none there.
-
-    For the drum transcription (``transcribe.ATTACK_LEAD``): its detector stamps a frame at its
-    centre and fires early, and placing its hits through a map these beats made would put every
-    one of them that early on the grid. Measured against this detector on the same stem, so the
-    hit and the beat it is placed by are one measurement.
-    """
-    out = []
-    for moment in np.asarray(times, dtype=float):
-        centre = moment + lead
-        lo, hi = env.index_of(centre - search), env.index_of(centre + search) + 1
-        index, _ = _peak_at(env, lo, hi, centre, search)
-        out.append(_sharpen(env, index) if index > 0 else centre)
-    return np.asarray(out, dtype=float)
 
 
 @dataclass(frozen=True)
@@ -208,10 +194,14 @@ def find_beats(drums: Envelope, timeline: Timeline, *, bars: int, start_at: floa
                min_confidence: float = MIN_CONFIDENCE) -> list[Beat]:
     """Every beat of the grid after bar 1, looked for near where the local tempo puts it.
 
-    The prediction is a straight line fitted through the last :data:`MEMORY` beats found (bar
-    1, measured, to begin with), so it follows a band that drifts and does not lurch at one
-    odd beat. A beat with no clear peak near its prediction is **skipped, not guessed** -- the
-    same rule as :func:`~rambass.align.fit_anchors`, for the same reason.
+    The prediction is the grid plus the median offset of the last :data:`MEMORY` beats found
+    (bar 1, measured, to begin with), so it follows a band that drifts and does not lurch at one
+    odd beat. The peak is chosen favouring that prediction **and**, when the beat right before
+    was found, that beat's own offset: in a rallentando the median lags by several beats of
+    slowing, and under a fill the note it then favours is a subdivision early -- Manlio's last
+    two bars, where every beat from 77.4 on was taken a sextuplet early (review of d88bff0).
+    Neither is a fitted rate. A beat with no clear peak near its prediction is **skipped, not
+    guessed** -- the same rule as :func:`~rambass.align.fit_anchors`, for the same reason.
     """
     known: list[tuple[float, float]] = [(0.0, float(start_at))]  # (grid, source)
     out: list[Beat] = []
@@ -231,6 +221,12 @@ def find_beats(drums: Envelope, timeline: Timeline, *, bars: int, start_at: floa
         # ms a beat, and an offset that moves with every beat found follows that by itself.
         recent = known[-MEMORY:]
         predicted = grid + float(np.median([s - g for g, s in recent]))
+        # ... and where the beat just before this one was, when it was found (see above). Only
+        # the beat right before: across a gap it would be the extrapolation the median avoids.
+        centres = [predicted]
+        last_grid, last_at = known[-1]
+        if len(known) > 1 and abs(grid - last_grid - beat_seconds) < 1e-6:
+            centres.append(grid + last_at - last_grid)
         env, heard = drums, "drums"
         if _silent(drums, predicted, loud_drums, beat_seconds / 2):
             if band is None or _silent(band, predicted, loud_band, beat_seconds / 2):
@@ -238,7 +234,7 @@ def find_beats(drums: Envelope, timeline: Timeline, *, bars: int, start_at: floa
             env, heard = band, "band"
         reach = search_beats * beat_seconds
         lo, hi = env.index_of(predicted - reach), env.index_of(predicted + reach) + 1
-        found, value = _peak_at(env, lo, hi, predicted, reach / 2)
+        found, value = _peak_at(env, lo, hi, centres, reach / 2)
         if found < 0 or value <= 0:
             continue
         around = env.values[max(env.index_of(predicted - beat_seconds), 0):

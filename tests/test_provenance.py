@@ -691,3 +691,28 @@ def test_a_changed_source_mix_makes_the_stems_stale(song):
     entry = {s.artifact: s for s in stale_report(song)}["stems/drums.wav"]
     assert entry.state == "stale"
     assert any("03 Tutti In Fila.wav" in reason for reason in entry.reasons)
+
+
+# ── a field watched from now on (drums/placement, review of d88bff0) ─────────
+
+
+def test_a_field_a_stamp_predates_is_not_a_change_while_it_is_unset(song):
+    """Adding `drums/placement` to the watch list must not report every take ever written as
+    "song.yaml changed in drums/placement": the field did not exist then, so it was unset, and
+    unset is what it still is. Set, it is a change."""
+    from rambass.manifest import save_song
+    from rambass.provenance import write_stamps
+
+    raw = _touch(song.directory / "midi" / "drums-raw.mid")
+    stamp(song, raw, step="drums transcribe", inputs=[])
+    stamps = read_stamps(song)
+    del stamps["midi/drums-raw.mid"]["manifest"]["drums/placement"]
+    write_stamps(song, stamps)
+    entry = {s.artifact: s for s in stale_report(song)}["midi/drums-raw.mid"]
+    assert entry.state == "ok", entry.reasons
+
+    song.drum_placement = "map"
+    save_song(song)
+    entry = {s.artifact: s for s in stale_report(song)}["midi/drums-raw.mid"]
+    assert entry.state == "stale"
+    assert any("drums/placement" in reason for reason in entry.reasons)

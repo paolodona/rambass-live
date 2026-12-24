@@ -53,6 +53,9 @@ BACKBEAT_ARTICULATIONS = ("", "sidestick", "snare")
 
 #: The keywords ``sections[].hats`` accepts besides an explicit mask.
 HAT_PATTERNS = ("run", "shuffle")
+#: ``drums.placement``: "" is the transcription's own reading of the take, ``map`` is through
+#: practice/align.yaml (see ``Song.drum_placement``).
+PLACEMENTS = ("", "map")
 
 
 def hat_slots(
@@ -460,6 +463,16 @@ class Song:
     #: settled by ear once; a `--backbeat-velocity` flag is whoever last typed a
     #: command, and the next re-run drops silently back to the floor.
     drum_backbeat_velocity: int = 0
+    #: How the transcription puts what it heard on the grid. "" (the default) is its own reading
+    #: of the take: bar 1, the band's pulse over 10 s windows, the anchor nudge and the parity
+    #: check. ``map`` is through ``practice/align.yaml``, the map the warp stretches the original
+    #: by (:func:`~rambass.placement.grid_clock`), so the new part and the stretched original
+    #: agree about where every beat is. Opt-in per song, and not because the map is worse:
+    #: Manlio, the one song with a reviewed part, scored 170 -> 211 consolidated errors placed
+    #: by the map, against an answer key made from the old placement, so the question stays open
+    #: until a part placed by the map is reviewed (review of d88bff0). Here and not in a flag
+    #: for the reason the subdivision is: the site's ``drums_place`` job follows it too.
+    drum_placement: str = ""
     #: Fixed per-instrument velocities and a downbeat lift, same argument as
     #: `backbeat_velocity` above. `quantize.shape_velocities`'s own reasoning is
     #: "accenting musically usually sounds better than trusting the analysis" --
@@ -557,6 +570,7 @@ class Song:
             drum_subdivision=int(drums.get("subdivision", 4) or 4),
             drum_cymbal_subdivision=int(drums.get("cymbal_subdivision", 2) or 2),
             drum_backbeat_velocity=int(drums.get("backbeat_velocity", 0) or 0),
+            drum_placement=str(drums.get("placement", "") or ""),
             drum_accents={str(k): int(v)
                           for k, v in (drums.get("accents") or {}).items()},
             drum_downbeat_boost=int(drums.get("downbeat_boost", 0) or 0),
@@ -615,6 +629,7 @@ class Song:
                 "cymbal_subdivision": self.drum_cymbal_subdivision,
                 **({"backbeat_velocity": self.drum_backbeat_velocity}
                    if self.drum_backbeat_velocity else {}),
+                **({"placement": self.drum_placement} if self.drum_placement else {}),
                 **({"accents": dict(self.drum_accents)} if self.drum_accents else {}),
                 **({"downbeat_boost": self.drum_downbeat_boost}
                    if self.drum_downbeat_boost else {}),
@@ -746,6 +761,11 @@ class Song:
                     f"drums.{name} is {value}; expected a musical grid "
                     "(1, 2, 3, 4, 6, 8, 12 or 16 per beat)"
                 )
+        if self.drum_placement not in PLACEMENTS:
+            out.append(
+                f"drums.placement is {self.drum_placement!r}; expected \"map\" (through "
+                "practice/align.yaml) or nothing (the transcription's own placement)"
+            )
         if not 0 <= self.drum_backbeat_velocity <= 127:
             out.append(
                 f"drums.backbeat_velocity is {self.drum_backbeat_velocity}; "

@@ -157,7 +157,8 @@ PIPELINE: tuple[Step, ...] = (
         inputs=("stems/parts/kick.wav", "stems/parts/snare.wav",
                 "stems/parts/hihat.wav", "stems/parts/toms.wav",
                 "stems/parts/cymbals.wav", "stems/drums.wav"),
-        modules=("transcribe", "analyze"),
+        # placement and beats: each detection is moved to its attack (placement.attacks).
+        modules=("transcribe", "analyze", "placement", "beats"),
         fields=("drums/origin",),
         skip_origins=("a-cappella", "backing-track"),
     ),
@@ -170,13 +171,14 @@ PIPELINE: tuple[Step, ...] = (
                 "stems/parts/cymbals.wav", "stems/drums.wav",
                 "midi/drums-detected.yaml", "practice/align.yaml"),
         # practice/align.yaml is recorded only when the map placed the hits
-        # (align.grid_clock): then every anchor moves them, and a refit has to make this
-        # stale. Placed the old way, only the bar-1 anchor out of it is read, and the scalar
-        # below is the whole dependency -- a refit that keeps bar 1 cannot move a hit then.
+        # (drums.placement: map, placement.grid_clock): then every anchor moves them, and a
+        # refit has to make this stale. Placed the transcription's own way (the default), only
+        # the bar-1 anchor out of it is read, and the scalar below is the whole dependency -- a
+        # refit that keeps bar 1 cannot move a hit then.
         scalars=("align/bar1",),
-        modules=("transcribe", "analyze", "midiio", "drummap", "align"),
+        modules=("transcribe", "analyze", "midiio", "drummap", "align", "placement"),
         fields=("tempo", "count_in", "bars", "drums/origin", "drums/map",
-                "drums/subdivision"),
+                "drums/subdivision", "drums/placement"),
         skip_origins=("a-cappella", "backing-track"),
     ),
     Step(
@@ -423,6 +425,17 @@ def manifest_hashes(song, fields) -> dict:
     }
 
 
+def fields_moved(was: dict, now: dict) -> list[str]:
+    """The fields of *now* (:func:`manifest_hashes`) whose hash differs from the stamp's *was*.
+
+    A field the stamp has no hash for was not watched when it was written, so it was unset
+    then: it has moved only if it is set now. Otherwise adding a field to a step's watch list
+    (``drums/placement``) reports every artifact ever stamped as changed in it.
+    """
+    unset = hashlib.sha256(yaml.safe_dump(None, sort_keys=True).encode()).hexdigest()[:16]
+    return sorted(key for key, value in now.items() if was.get(key, unset) != value)
+
+
 def provenance_path(song) -> Path:
     return Path(song.directory) / PROVENANCE_NAME
 
@@ -613,9 +626,7 @@ def _own_verdict(song, step: Step, stamps: dict) -> Staleness:
             f"({', '.join(step.modules)}.py)")
     was = recorded.get("manifest")
     if step.fields and isinstance(was, dict):
-        now = manifest_hashes(song, step.fields)
-        moved = sorted(key for key, value in now.items()
-                       if was.get(key) != value)
+        moved = fields_moved(was, manifest_hashes(song, step.fields))
         if moved:
             entry.reasons.append(
                 f"song.yaml changed in {', '.join(moved)}")
