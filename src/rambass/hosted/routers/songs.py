@@ -126,6 +126,9 @@ class Facts(BaseModel):
     count_in_bars: int | None = Field(default=None, ge=0, le=16)
     time_signature: str | None = Field(default=None, pattern=r"^\d{1,2}/(1|2|4|8|16)$")
     notes: str | None = Field(default=None, max_length=20_000)
+    #: How the drums go on the click: "" the transcription's own reading, "map" by the beats
+    #: found in the recording (`drums.placement`, `hosted/place_jobs.py`).
+    drum_placement: Literal["", "map"] | None = None
 
 
 @router.patch("/facts")
@@ -137,6 +140,8 @@ def patch_facts(request: Request, album: str, folder: str, body: Facts, store: S
         for name in ("bpm", "key", "recording_key", "tuning", "bars", "count_in_bars", "notes"):
             if (value := getattr(body, name)) is not None:
                 setattr(song, name, value.strip() if name in ("key", "recording_key") else value)
+        if body.drum_placement is not None:
+            song.drum_placement = body.drum_placement
         if body.recording_tuning is not None:
             song.recording_tuning = (None if body.recording_tuning == "unknown"
                                      else body.recording_tuning)

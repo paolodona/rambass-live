@@ -149,7 +149,7 @@ the `PUT` routes that take a file.
 | GET `/songs/{album}/{folder}` | `SongPage` |
 | GET `/songs/{album}/{folder}/file?path=&v=` | the bytes; Range; `v`=sha gives immutable caching |
 | GET `/songs/{album}/{folder}/preview?path=` | m4a for an audio file; Range; 202 `{status:"preparing"}` while encoding |
-| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, tuning?, recording_key? ("" clears it), recording_tuning? (semitones or "unknown"), bars?, count_in_bars?, time_signature?, notes?}` |
+| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, tuning?, recording_key? ("" clears it), recording_tuning? (semitones or "unknown"), bars?, count_in_bars?, time_signature?, notes?, drum_placement? ("" or "map")}` |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/approval` | body `{fingerprint}`; 409 if it moved |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/claim` | who is on it; claims never block anybody |
 | POST `/songs/{album}/{folder}/pieces/{key}/comments` | `{text}`; DELETE `/comments/{id}` own only |
@@ -177,7 +177,7 @@ not in `setlists/gig.yaml` come last in `order` with `position: null`.
 
 `SongRow`: `{ref, title, album, origin, position, minutes, approved, total, pieces:[{key,state,check_again,claimed_by}], problem}`.
 `problem` is null, or a sentence for a song the site cannot read; its `pieces` are empty then.
-`SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,tuning,recording_key,recording_tuning,bars,count_in_bars,time_signature,notes},
+`SongPage`: `SongRow` plus `{version (of song.yaml), facts:{bpm,key,tuning,recording_key,recording_tuning,bars,count_in_bars,time_signature,notes,drum_placement},
 pitch:({shift}|{pitch_unknown}|{}) + {problem?}, sections, prev, next, pieces:[Piece + {approved_by, approved_at, claimed_by, comments:[...], drive:{state}|null}]}`.
 `drive.state` is `synced|waiting|failed|off`.
 `SongPage` also has `recording`, where the original recording goes, in the shape of `upload` (null for an a cappella song and one
@@ -322,8 +322,10 @@ part placed by the map has been reviewed; until then a map being there must not 
 drums, and `drums_place` does nothing for a song that has not asked (docs/transcription-lessons.md).
 The recommendation, which is Paolo's to act on: set it for Tutti In Fila (no review to lose; quantised
 p90 46.9 -> 23.2 ms through the map's clock, 267 -> 33 hits off the grid) and leave Manlio until it is
-re-reviewed. It goes in the server's song.yaml (the server is its master); the site has no control for
-it, and asked for a song that has not opted in `drums_place` says so without naming the key.
+re-reviewed. It goes in the server's song.yaml (the server is its master), and is chosen on the site in
+Song facts ("How the new drums go on the click": `drum_placement` "" or "map" in the facts PATCH), which
+places the take straight away; asked for a song that has not opted in, `drums_place` says so without
+naming the key, and says where it is chosen.
 
 *Why the whole placement moved to the site, not only a staleness flag.* Everything after listening
 is pure: the clock is numpy, and `clean_merged_hits` (side-stick hats, cymbal runs, hat pairs,

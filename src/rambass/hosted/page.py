@@ -298,7 +298,7 @@ def facts(song: Song) -> dict:
             "recording_tuning": song.recording_tuning, "recording_key": song.recording_key,
             "bars": song.bars,
             "count_in_bars": song.count_in_bars, "time_signature": f"{beats}/{unit}",
-            "notes": song.notes}
+            "notes": song.notes, "drum_placement": song.drum_placement}
 
 
 def one_piece(song: Song, db: Session, key: str) -> Piece:

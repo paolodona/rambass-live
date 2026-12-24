@@ -229,3 +229,43 @@ def test_a_song_placed_its_own_way_is_left_alone_until_it_says_map(client, data_
     assert jobs.wait_idle(30)
     assert [r.state for r in rows(jobs)] == ["done"]
     assert len(hits_of(store)) == 64
+
+
+# ── chosen on the site (completeness review) ─────────────────────────────
+def test_placing_by_the_beats_is_chosen_in_song_facts(client, data_dir, store, jobs, tmp_path):
+    """Paolo wants a part on the grid that cannot disagree with the stretched original, and the
+    bandmates have no song.yaml to edit: Song facts says how the drums are placed, and saying
+    "by the beats" places the take straight away, as declaring it by hand does."""
+    from hosted_helpers import login
+
+    make(data_dir, raw=False)
+    put(store, HEARD_PATH, heard_bytes(tmp_path))
+    put(store, MAP, map_bytes())
+    assert jobs.wait_idle(30)
+    login(client)
+    where = f"/api/v1/songs/{MANLIO}"
+    page = client.get(where).json()
+    assert page["facts"]["drum_placement"] == ""
+
+    response = client.patch(f"{where}/facts", json={"base_version": page["version"],
+                                                    "drum_placement": "map"})
+    assert response.status_code == 200, response.text
+    assert response.json()["facts"]["drum_placement"] == "map"
+    assert store.song(*MANLIO.split("/")).drum_placement == "map"
+    assert jobs.wait_idle(30)
+    assert [r.state for r in rows(jobs)] == ["done"]
+    assert len(hits_of(store)) == 64
+
+    # And back: "" is the transcription's own reading again, and nothing else is accepted.
+    version = client.get(where).json()["version"]
+    assert client.patch(f"{where}/facts", json={"base_version": version,
+                                                "drum_placement": "grid"}).status_code == 422
+    back = client.patch(f"{where}/facts", json={"base_version": version, "drum_placement": ""})
+    assert back.status_code == 200, back.text
+    assert store.song(*MANLIO.split("/")).drum_placement == ""
+
+
+def test_the_sentence_for_a_song_placed_its_own_way_says_where_to_choose(client, data_dir, store):
+    make(data_dir, raw=False)
+    said = place_jobs.needs(store.song(*MANLIO.split("/")))
+    assert "Song facts" in said

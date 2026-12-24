@@ -52,7 +52,7 @@ def test_a_song_page(client):
     assert page["facts"] == {"bpm": 60.0, "key": "Em", "tuning": 0, "recording_tuning": None,
                              "recording_key": "",
                              "bars": 78, "count_in_bars": 2,
-                             "time_signature": "4/4", "notes": ""}
+                             "time_signature": "4/4", "notes": "", "drum_placement": ""}
     assert [s["name"] for s in page["sections"]] == ["intro", "verse-1"]
     assert (page["prev"], page["next"]) == (SUPERMAN, TONNO)
     assert page["version"] == client.app.state.store.version(MANLIO, "song.yaml")

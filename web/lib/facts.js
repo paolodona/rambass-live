@@ -1,5 +1,10 @@
 // The song facts form, without the form: what to show, what is wrong, what to send. Pure.
-export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'recording_key', 'recording_tuning', 'notes'];
+export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'recording_key', 'recording_tuning', 'drum_placement', 'notes'];
+
+/** How the drums go on the click (`drums.placement`): the transcription's own reading of the beat,
+ *  or the beats found in the recording -- the map the original is stretched by, so the new part
+ *  and the stretched original cannot disagree about where the beats are. */
+export const PLACEMENTS = [['', 'By the transcription\'s own reading of the beat'], ['map', 'By the beats found in the recording']];
 
 /** Semitones from standard, as the dropdown offers them. */
 export const TUNINGS = [['0', 'Standard'], ['-1', 'Half a step down'], ['-2', '1 step down'],
@@ -46,6 +51,7 @@ export function toForm(facts = {}) {
     tuning: text(Number(facts.tuning) || 0),
     recording_key: text(facts.recording_key),           // '' is "nobody has said"
     recording_tuning: text(facts.recording_tuning),     // '' is unknown, '0' is standard
+    drum_placement: text(facts.drum_placement),         // '' is the transcription's own reading
     notes: text(facts.notes),
   };
 }

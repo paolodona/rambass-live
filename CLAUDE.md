@@ -193,7 +193,9 @@ goes from 8.8 / 46.9 to 7.4 / 23.2 ms through the clock (the review read 8.4 / 5
 grid to 33), Manlio **not yet** (its reviewed part is keyed to the old placement,
 331 / 210 / 47 against 313 / 168 / 3; re-review a map-placed part first). The
 switch is `drums.placement: map` in the **server's** song.yaml (the server is its
-master; the repo copy does not reach it) and the site has no control for it.
+master; the repo copy does not reach it), and it is set on the site in Song facts
+("How the new drums go on the click", the facts PATCH's `drum_placement`), which
+places the take straight away through `drums_place`.
 
 **What was heard is kept, and for a song placed by the map the site places it
 again.** The listening half of `drums transcribe` (librosa) writes

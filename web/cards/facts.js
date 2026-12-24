@@ -1,7 +1,7 @@
 // Tempo, length, count-in, key: everything else is placed against these.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { button, act, toast } from '../lib/ui.js';
-import { toForm, check, changes, sounds, tuningName, FIELDS, TUNINGS } from '../lib/facts.js';
+import { toForm, check, changes, sounds, tuningName, FIELDS, TUNINGS, PLACEMENTS } from '../lib/facts.js';
 import { plural } from '../lib/state.js';
 import { rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
@@ -19,8 +19,11 @@ const LABELS = {
   tuning: ['Tuning at the gig', ''],
   recording_key: ['Key the album recording sounds in', 'What you hear on the record, for example C#m. With the key above it says how far the recording is moved to sound like the gig. Empty: the tunings say it.'],
   recording_tuning: ['Tuning of the album recording', 'The recording is shifted by the difference, so it sounds like the gig.'],
+  drum_placement: ['How the new drums go on the click', 'By the beats found in the recording, the new part lines up with the stretched original beat for beat. The drums are placed again straight away, with nothing listened to again; a part changed by hand is left alone.'],
   notes: ['Notes', ''],
 };
+/** Songs whose drums are finished already have nothing to place. */
+const placed = (song) => !['backing-track', 'a-cappella'].includes(song.origin);
 const draftKey = (song) => `${song.ref}.facts`;
 const boxes = new WeakMap();   // card body -> its parts
 let openFor = null;            // the song whose by-ear tools are open in this card
@@ -103,7 +106,7 @@ function renderForm(el, song, ctx) {
     // A value written by hand in the file is offered too, so opening the form does not change it.
     const isTuning = name === 'tuning' || name === 'recording_tuning';
     const known = name === 'recording_tuning' ? [['', 'Not known'], ...TUNINGS] : TUNINGS;
-    const options = isTuning && (known.some(([v]) => v === saved[name]) ? known
+    const options = name === 'drum_placement' ? PLACEMENTS : isTuning && (known.some(([v]) => v === saved[name]) ? known
       : [...known, [saved[name], tuningName(saved[name])]]);
     const input = h(options ? 'select' : name === 'notes' ? 'textarea' : 'input', {
       id, value: options ? undefined : form[name], inputmode: numeric, autocomplete: 'off', rows: name === 'notes' ? 4 : undefined,
@@ -120,7 +123,7 @@ function renderForm(el, song, ctx) {
     const was = options ? options.find(([v]) => v === saved[name])[1] : saved[name];
     const other = name in draft && draft[name] !== saved[name] && saved[name]
       ? `Saved now: ${was.length > 60 ? `${was.slice(0, 60)}...` : was}` : '';
-    return h('div', { class: `field f-${name}` }, h('label', { for: id }, label), input,
+    return h('div', { class: `field f-${name}`, hidden: name === 'drum_placement' && !placed(song) }, h('label', { for: id }, label), input,
       h('p', { class: 'quiet', id: `${id}-hint` }, [hint, other].filter(Boolean).join(' ')),
       name === 'tuning' && heardLine,
       h('p', { class: 'field-bad', id: `${id}-bad` }));

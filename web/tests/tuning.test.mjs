@@ -42,3 +42,15 @@ test('the key the album recording sounds in: said, cleared, checked, and on the 
   assert.equal(keyLine({ key: 'Dm', tuning: -2, recording_key: 'C#m' }), 'key Dm, tuned 1 step down (sounds Cm), the album sounds C#m');
   assert.equal(keyLine({ key: 'Dm', tuning: 0, recording_key: '' }), 'key Dm');
 });
+
+test('how the drums are placed is a fact: the transcription\'s own reading, or the beats of the recording', async () => {
+  const { FIELDS, PLACEMENTS } = await import('../lib/facts.js');
+  assert.ok(FIELDS.includes('drum_placement'));
+  assert.deepEqual(PLACEMENTS.map(([v]) => v), ['', 'map']);
+  const facts = { bpm: 120, time_signature: '4/4', count_in_bars: 2 };
+  const form = toForm(facts);
+  assert.equal(form.drum_placement, '');
+  assert.equal(changes(form, facts).drum_placement, undefined);
+  assert.deepEqual(changes({ ...form, drum_placement: 'map' }, facts), { drum_placement: 'map' });
+  assert.deepEqual(changes({ ...toForm({ drum_placement: 'map' }), drum_placement: '' }, { drum_placement: 'map' }), { drum_placement: '' });
+});
