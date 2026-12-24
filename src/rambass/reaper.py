@@ -27,6 +27,7 @@ this repo can rely on. Audio and MIDI are left at their own length.
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -566,8 +567,12 @@ class RppItem:
     name: str = ""
     source_file: str = ""
     source_type: str = ""          # WAVE, MIDI, VIDEO
-    #: (bank_msb, bank_lsb, program) for each program change in a MIDI item.
-    program_changes: list[tuple[int, int, int]] = field(default_factory=list)
+    #: (bank_msb, bank_lsb, program, ticks into the item) for each program change in a MIDI item.
+    program_changes: list[tuple[int, ...]] = field(default_factory=list)
+    #: MIDI ticks per quarter note (``HASDATA 1 960 QN``).
+    ppq: int = 960
+    #: Ticks from the item's start to the last event read (``e``/``E`` deltas add up).
+    ticks: int = 0
 
 
 @dataclass
@@ -601,15 +606,15 @@ class RppProject:
         """``(position_seconds, bank_msb, bank_lsb, program)``, in time order.
 
         The program change lives inside the MIDI item, so its real time is the
-        item's position plus the event's offset — but these projects put one
-        short MIDI item per change, with the event at the item start, so the
-        item position is the change position.
+        item's position plus the event's offset in ticks, at the project tempo
+        (the band's 2023 projects put it 1440-1920 ticks into each item).
         """
         out: list[tuple[float, int, int, int]] = []
         for track in self.tracks:
             for item in track.items:
-                for msb, lsb, program in item.program_changes:
-                    out.append((item.position, msb, lsb, program))
+                for msb, lsb, program, ticks in item.program_changes:
+                    offset = ticks / max(item.ppq, 1) * 60.0 / self.bpm
+                    out.append((item.position + offset, msb, lsb, program))
         return sorted(out)
 
     def first_audio_position(self) -> float:
@@ -698,10 +703,16 @@ def parse_rpp(text: str) -> RppProject:
         elif keyword == "FILE" and item is not None:
             item.source_file = _unquote(line[len("FILE"):].strip())
 
+        elif keyword == "HASDATA" and item is not None and inside == "SOURCE":
+            with contextlib.suppress(IndexError, ValueError):
+                item.ppq = int(float(parts[2]))
+
         elif keyword in ("e", "E") and item is not None and inside == "SOURCE":
+            with contextlib.suppress(IndexError, ValueError):
+                item.ticks += int(parts[1])
             event = _parse_midi_event(parts)
             if event:
-                item.program_changes.append(event)
+                item.program_changes.append((*event, item.ticks))
 
     # Reaper writes MIDI events as separate CC/PC lines; stitch each
     # bank-select pair onto the program change that follows it.
@@ -788,17 +799,18 @@ def _parse_midi_event(parts: list[str]) -> tuple[int, int, int] | None:
 
 
 def _collapse_bank_selects(
-    events: list[tuple[int, int, int]],
-) -> list[tuple[int, int, int]]:
-    out: list[tuple[int, int, int]] = []
+    events: list[tuple[int, ...]],
+) -> list[tuple[int, int, int, int]]:
+    """``(marker, value, _, ticks)`` events -> ``(msb, lsb, program, ticks)`` changes."""
+    out: list[tuple[int, int, int, int]] = []
     msb = lsb = 0
-    for marker, value, _ in events:
+    for marker, value, _, ticks in events:
         if marker == -1:
             msb = value
         elif marker == -2:
             lsb = value
         elif marker == -3:
-            out.append((msb, lsb, value))
+            out.append((msb, lsb, value, ticks))
     return out
 
 

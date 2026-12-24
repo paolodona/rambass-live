@@ -77,11 +77,18 @@ def test_first_audio_position_is_the_musical_zero(parsed):
 
 def test_collapses_bank_select_pairs_onto_the_program_change(parsed):
     changes = parsed.program_changes()
-    assert [(round(pos, 2), msb, lsb, pc) for pos, msb, lsb, pc in changes] == [
-        (0.0, 0, 0, 1),
-        (349.33, 0, 0, 0),
-        (508.33, 0, 0, 2),
-    ]
+    assert [(msb, lsb, pc) for _pos, msb, lsb, pc in changes] == [(0, 0, 1), (0, 0, 0), (0, 0, 2)]
+
+
+def test_a_program_change_is_timed_where_reaper_sends_it(parsed):
+    """Not at its item's start: the band's 2023 projects (Phooffi, 4MyGrana, Phurgone) put the
+    bank select and the change 1800-1920 ticks into each MIDI item, and Reaper sends it there --
+    1920 ticks at 960 per quarter and 90 BPM is 1.333 s after the item, enough to move a change
+    to the next bar on Phurgone (found importing them, 2026-12-24)."""
+    changes = parsed.program_changes()
+    beat = 60 / 90
+    assert [round(pos, 2) for pos, *_ in changes] == [
+        0.0, round(349.33333 + 1920 / 960 * beat, 2), round(508.33333 + 1440 / 960 * beat, 2)]
 
 
 def test_all_notes_off_is_not_read_as_a_program_change(parsed):
