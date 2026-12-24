@@ -498,6 +498,7 @@ CLI guesses only with `--refit-bar-one`. And the smoothing is **solved banded** 
 LDL^T plus the Takahashi recurrence for the leverages, O(N), no BLAS): the dense inverse in the
 rejection loop took 101 s for 1800 beats single-threaded and 225 s with default OpenBLAS threads,
 on the site's one light-job thread; banded, 1500 beats with 75 rejected take under a second.
+The **gauge rests on the part as well as the warp**: a job's working copy holds only what it names, and the first deploy named no part, so neither song got a gauge; now a part written or changed after current warps is only *measured* (`align_jobs.measure`, seconds), never warped again, and `align-check.yaml` records the part's fingerprint (`beats.check_due`).
 And **line endings are never a change** (`provenance.same_file`): Tutti In Fila's untouched map read
 as EDITED on the server only because Windows wrote it CRLF. See docs/hosted.md, Jobs.
 

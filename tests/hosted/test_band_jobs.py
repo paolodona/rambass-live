@@ -509,3 +509,76 @@ def test_drums_written_out_from_another_stem_are_offered_again(client, song, sto
     _written_out(store.song(*MANLIO.split("/")), DRUMS_STEM)
     put(store, DRUMS_STEM, drums_bytes())
     assert band(client)[0]["kind"] == "drums_transcribe"
+
+
+def test_the_site_measures_the_gauge_against_the_part_it_has(client, song, store, jobs):
+    """Deployed 2026-12-24: both songs had a part and fresh warps, and no gauge at all.
+
+    `JobRun.work` copies only what the job names, and the warp named the map and the two stems,
+    so `beats.part_hits` looked for the drum MIDI in a folder that had none and the check was
+    quietly skipped -- the same warp on the PC wrote it (Tutti In Fila 12 / 57 ms, Manlio 9 / 24
+    ms, measured by hand on the server)."""
+    put(store, PART, part_bytes(song))
+    put(store, MAP, map_bytes())
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    assert store.path(MANLIO, CHECK).is_file()
+    said = client.get(DRUMS).json()["band"]["lined_up"]
+    assert "ms of the new part's kick and snare" in said
+
+
+PART = "midi/drums-quantized.mid"
+
+
+def part_bytes(song, *, bars=16) -> bytes:
+    """A part on the grid: kick and snare on every beat."""
+    from rambass.drummap import load_drum_map
+    from rambass.midiio import DrumPerformance, Hit, write_drum_midi
+
+    timeline = song.timeline()
+    part = DrumPerformance([Hit("kick" if k % 2 == 0 else "snare",
+                                timeline.bar_beat_to_seconds(1 + k // 4, 1 + k % 4), 100)
+                            for k in range(bars * 4)], timeline, "part")
+    path = song.path("midi", "part-for-test.mid")
+    write_drum_midi(path, part, load_drum_map(song.drum_map, None))
+    return path.read_bytes()
+
+
+def test_a_part_written_after_the_warps_is_measured_without_warping_again(
+        client, song, store, jobs):
+    """The gauge rests on the part as well as the warp, and measuring is seconds where the two
+    warps are a minute of CPU: a new part is measured, and the warps are left as they are."""
+    put(store, MAP, map_bytes())
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    assert not store.path(MANLIO, CHECK).is_file()
+    warped = store.version(MANLIO, WARPED_DRUMS)
+    put(store, PART, part_bytes(song))
+    assert jobs.wait_idle(60)
+    assert store.path(MANLIO, CHECK).is_file()
+    assert store.version(MANLIO, WARPED_DRUMS) == warped
+    first = yaml.safe_load(store.path(MANLIO, CHECK).read_text(encoding="utf-8"))
+    # A part changed again is measured again, not left with the gauge of the one before.
+    put(store, PART, part_bytes(song, bars=8))
+    assert jobs.wait_idle(60)
+    again = yaml.safe_load(store.path(MANLIO, CHECK).read_text(encoding="utf-8"))
+    assert again["hits"] < first["hits"]
+
+
+def test_warps_made_before_the_gauge_reached_the_site_are_measured_at_start(
+        client, song, store, jobs):
+    """What the site held when this was deployed: current warps, a part, and no gauge."""
+    put(store, MAP, map_bytes())
+    put(store, BED, bed_bytes())
+    put(store, DRUMS_STEM, drums_bytes())
+    assert jobs.wait_idle(60)
+    store.path(MANLIO, PART).parent.mkdir(parents=True, exist_ok=True)
+    store.path(MANLIO, PART).write_bytes(part_bytes(song))  # behind the listener's back
+    warped = store.version(MANLIO, WARPED_DRUMS)
+    align_jobs.at_start(jobs)
+    assert jobs.wait_idle(60)
+    assert store.path(MANLIO, CHECK).is_file()
+    assert store.version(MANLIO, WARPED_DRUMS) == warped
+    assert "ms of the new part's kick and snare" in client.get(DRUMS).json()["band"]["lined_up"]

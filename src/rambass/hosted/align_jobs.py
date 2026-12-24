@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING
 
 from .. import provenance
 from ..align import edited_by_hand, load_align, plan_problem, save_align, warp_song
-from ..beats import NO_BAR_ONE, fit_song, load_check
-from ..manifest import MANIFEST_NAME, Song
+from ..beats import NO_BAR_ONE, check_due, fit_song, load_check, measure_line_up, save_check
+from ..manifest import DRUM_VARIANT_ORDER, MANIFEST_NAME, Song
 from ..project import ProjectError
 from ..review import ALIGNED_BED, warp_state
 from ..transcribe import HEARD_PATH
@@ -44,8 +44,10 @@ log = logging.getLogger("live.align")
 KIND, FIT = "align_warp", "align_fit"
 MAP, BED, DRUMS = "practice/align.yaml", "stems/no_drums.wav", "stems/drums.wav"
 WARPED_DRUMS, CHECK = "practice/drums-aligned.wav", "practice/align-check.yaml"
+#: The drum parts `beats.part_hits` picks the most finished of, for the gauge.
+PARTS = tuple(f"midi/drums-{variant}.mid" for variant in DRUM_VARIANT_ORDER)
 #: What the warps rest on: a change to one of these is when they may have fallen behind.
-WATCHED = frozenset({MANIFEST_NAME, MAP, BED, DRUMS})
+WATCHED = frozenset({MANIFEST_NAME, MAP, BED, DRUMS, *PARTS})
 #: What the map rests on -- the map too, because bar 1 alone, written by the drum transcription
 #: after the stems, is what lets the fit start.
 FIT_WATCHED = frozenset({MANIFEST_NAME, MAP, BED, DRUMS})
@@ -171,7 +173,11 @@ def make(run: JobRun) -> str:
     """Both warps and the check, exactly as `rambass align <song> --warp` makes them."""
     from .jobs import JobFailed
 
-    song = run.work(MAP, BED, DRUMS)
+    if warp_state(run.song).state == "current":
+        return measure(run)
+    # The part the gauge measures against comes too: `work` copies only what it is told, and
+    # without it the check is quietly skipped (deployed 2026-12-24 with no gauge on either song).
+    song = run.work(MAP, BED, DRUMS, *PARTS)
     said = {"no_drums": "Lining up the band.", "drums": "Lining up the original drums.",
             "check": "Checking the original drums against the new part."}
 
@@ -192,6 +198,21 @@ def make(run: JobRun) -> str:
         paths.append(CHECK)
     run.save(song, *paths)
     return LINED_UP if WARPED_DRUMS in paths else BAND_LINED_UP
+
+
+def measure(run: JobRun) -> str:
+    """Only the gauge: the warps are current and the part is newer than what was measured."""
+    from ..audio import load_mono
+
+    song = run.work(WARPED_DRUMS, *PARTS)
+    warped = song.path(*WARPED_DRUMS.split("/"))
+    run.progress(0.5, "Checking the original drums against the new part.")
+    measured = measure_line_up(song, warped, load=load_mono)
+    if measured is None:
+        return LINED_UP
+    save_check(song, measured[0], measured[1], warped)
+    run.save(song, CHECK)
+    return LINED_UP
 
 
 def lined_up(song: Song) -> str:
@@ -268,7 +289,11 @@ def keep_current(jobs: Jobs, ref: str, author: str) -> bool:
     """Start the warp if this song's is behind or missing and can be made. Never raises."""
     try:
         song = jobs.store.song(*ref.split("/"))
-        if warp_state(song).state not in ("behind", "missing") or needs(song):
+        state = warp_state(song).state
+        if state == "current":
+            if not check_due(song):
+                return False
+        elif state not in ("behind", "missing") or needs(song):
             return False
         jobs.enqueue(ref, KIND, {}, author or SITE)
         return True

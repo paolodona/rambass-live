@@ -550,7 +550,9 @@ def save_check(song, lined: LineUp, midi: str, warped) -> Path:
 
     path = song.path(*CHECK.split("/"))
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"warp": fingerprint(warped), "measured_against": midi, "hits": lined.hits,
+    part = song.path(*midi.split("/"))
+    data = {"warp": fingerprint(warped), "measured_against": midi,
+            "part": fingerprint(part) if part.is_file() else "", "hits": lined.hits,
             "matched": lined.count, "median_ms": lined.median_ms, "p90_ms": lined.p90_ms,
             "signed_median_ms": lined.signed_median_ms}
     head = ("# How close the original drums, stretched onto the grid, land to the new part's\n"
@@ -558,6 +560,23 @@ def save_check(song, lined: LineUp, midi: str, warped) -> Path:
     path.write_text(head + yaml.safe_dump(data, sort_keys=False), encoding="utf-8",
                     newline="\n")
     return path
+
+
+def check_due(song) -> bool:
+    """Is there a part to measure the stretched drums against that the gauge has not measured?
+
+    The gauge rests on the part as well as the warp: a part written, changed or replaced by a more
+    finished one after the warp is measured again, and that does not need the warp made again."""
+    from .provenance import same_file
+
+    found = part_hits(song)
+    if found is None or not found[0]:
+        return False
+    check = load_check(song)
+    if check is None:
+        return True
+    return (check.get("measured_against") != found[1]
+            or not same_file(song.path(*found[1].split("/")), str(check.get("part", ""))))
 
 
 def load_check(song) -> dict | None:
