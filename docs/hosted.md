@@ -303,7 +303,34 @@ One light job at a time. A job reads files at known versions and writes its outp
 | `pedal_midi` | server | `midi/gx100.mid` |
 | `align_fit` | server | `practice/align.yaml`: the beats of the recording, from the drum stem and, where the drums are silent, the band's (`beats.fit_song`, as `rambass align --fit`). `{"replace": true}` measures over a map changed by hand |
 | `align_warp` | server | `practice/no_drums-aligned.wav` and `practice/drums-aligned.wav`: the band without drums and the original drums, stretched onto the click with one map, one after the other; and `practice/align-check.yaml`, how close the stretched drums land to the part (`align.warp_song`, as `rambass align --warp`) |
-| `stems`, `drums_transcribe`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes |
+| `drums_place` | server | `midi/drums-raw.mid` from `midi/drums-detected.yaml` (what the PC heard, seconds of the recording) through `practice/align.yaml` (`transcribe.place_song`, as `rambass drums place`). `{"replace": true}` places over a take changed by hand |
+| `stems`, `drums_transcribe`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes; `drums_transcribe` also sends `midi/drums-detected.yaml` |
+
+**The drums are placed by the map the warp uses, and again when it moves** (`hosted/place_jobs.py`,
+2026-12-24). The transcription used to put hits on the grid with a reading of its own (bar 1, the
+pulse over 10 s windows, an anchor nudge, a parity check) that sat ~30 ms from the map, so the new
+part and the stretched original disagreed about where the beats are. Now `drums transcribe` places
+every hit through `align.grid_clock` -- the exact inverse of the warp's clock -- when the map is
+usable, and keeps what it heard as `midi/drums-detected.yaml`.
+
+*Why the whole placement moved to the site, not only a staleness flag.* Everything after listening
+is pure: the clock is numpy, and `clean_merged_hits` (side-stick hats, cymbal runs, hat pairs,
+crash and cross-stem bleed, collisions, playability) takes and returns hit lists with the song's
+timeline. Only detection needs librosa. And the map changes on the site by itself (`align_fit`,
+whenever a stem is split again or the tempo changes), so a part placed by the map the PC saw would
+be off the warp by exactly the difference -- a flag would only say so until Paolo ran a command.
+So the PC keeps the listening and the site redoes the placing: `drums_place` is queued by itself
+(`jobs.WATCHERS`, after the fit so it places by the new map) when the map, what was heard or the
+tempo/bars/count-in/subdivision change, and at start-up. Never over a take changed by hand, nor one
+nothing stamped (made before this, or by hand), and new code alone is no reason -- the rule of
+`drum_jobs._outdated`. A tempo change then puts the take right instead of leaving it behind
+(`take_behind`). `midi/drums-raw.mid` placed by the site rests on what was heard and the map; the
+stems are in the stamp of what was heard, which `align_jobs.written_out_from_this_stem` reads too.
+Placing what the PC kept gives the very MIDI the PC wrote (heard times are kept to the
+microsecond). Without a usable map (bar 1 alone, or under one anchor a bar) nothing is placed on the
+site and the PC's old placement stands. Measured on the real stems: the unquantised part lands 6.8 /
+11.8 ms (median / p90) from the stretched original on Manlio and 7.8 / 11.0 on Tutti In Fila, against
+20.8 / 52.5 and 19.9 / 61.0 placed the old way; see docs/transcription-lessons.md for the score.
 
 **The band under the new drums keeps itself current** (`hosted/align_jobs.py`). Paolo, 2026-12-23:
 *"How would my bandmates that don't run it locally do this if a song is out of sync and the warp
@@ -417,7 +444,7 @@ Lyric times in the editor (`web/editors/lyrics*.js`) are always on the show cloc
 recording onto it (`[recording seconds, show seconds]`), and `recording.how` says how far to trust that:
 `measured` from `practice/align.yaml`, `saved` when somebody set bar 1 by ear, `guess` otherwise. A bar 1 set by
 ear is kept in the note of the `lyrics.srt` version timed with it; a bar 1 marked by ear is never written into `align.yaml`, because
-the drum transcription reads it. The `align_fit` job writes that file, keeping bar 1, which is the only part the transcription reads.
+the drum transcription reads it. The `align_fit` job writes that file, keeping bar 1; the transcription reads bar 1, and every anchor when the map is good enough to place the hits by (then `drums_place` follows each new map).
 
 `video.no_words: true` in `song.yaml` says nobody sings in the song: lyrics are complete and the video is only its title card
 (`title_only`, as for an a cappella song). Timed words win over it. PUT `/songs/{a}/{f}/no-words` `{base_version, no_words}` answers

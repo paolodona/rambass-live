@@ -38,6 +38,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from .audio import load_mono, require_module
+from .beats import ONSET_POINT
 from .midiio import DrumPerformance, Hit
 from .timeline import Timeline
 
@@ -100,6 +101,20 @@ SIDESTICK_HAT_MARGIN_DB = 0.0
 #: The window both features are measured over, relative to the detected attack.
 SIDESTICK_WINDOW = (0.015, 0.045)
 
+#: How much earlier than the attack this detector fires, in seconds: what goes from a detection
+#: to the moment the beat map would call that hit. The flux below is a 2048-sample STFT stamped
+#: at the frame's **centre**, and a log-flux frame hears an attack as it enters the window --
+#: at :data:`~rambass.beats.ONSET_POINT` of the frame, which `rambass.beats` measured for its own
+#: envelope. So (0.84 - 0.5) x 2048 / 22050 = 31.6 ms. Measured on the real part stems against
+#: the map's detector (2026-12-24): kick 32.3 ms on Manlio and 29.0 ms on Tutti In Fila, snare
+#: 28.6 / 29.4, hi-hat 29.9 / 25.1. Derived, not tuned: it moves with the frame and the rate.
+N_FFT = 2048
+ATTACK_LEAD = (ONSET_POINT - 0.5) * N_FFT / 22050
+#: How far from ``detection + ATTACK_LEAD`` the attack is looked for: a detection is quantised
+#: to the 11.6 ms hop and the slide to the flux maximum moves it a hop or so more (p10-p90 of the
+#: measured lead spans 22-39 ms around 30).
+ATTACK_SEARCH = 0.020
+
 
 @dataclass
 class TranscriptionReport:
@@ -134,9 +149,19 @@ class TranscriptionReport:
     playability_note: str = ""
     #: Set when snare-stem hits were renamed as side-sticks.
     sidestick_note: str = ""
+    #: The hits as they were heard, **in seconds of the recording**, before anything placed them
+    #: on the grid (velocities and names final, side-sticks named). What :func:`place_heard`
+    #: places, and what ``midi/drums-detected.yaml`` keeps so the site can place it again.
+    heard: list[Hit] = field(default_factory=list)
+    #: How many anchors of ``practice/align.yaml`` placed the hits; 0 when they were placed the
+    #: old way (bar 1, the wander, the nudge and the parity check).
+    placed_by_map: int = 0
 
     def summary(self) -> str:
         lines = [f"duration {self.duration:.2f} s"]
+        if self.placed_by_map:
+            lines.append(f"placed on the grid through practice/align.yaml ({self.placed_by_map} "
+                         f"beats), the map the warp stretches the original by")
         if self.followed_ms:
             lines.append(f"followed the take by up to {self.followed_ms:.0f} ms "
                          f"before placing hits on the fixed grid")
@@ -214,8 +239,14 @@ def transcribe_drums(
     snap_anchor: bool = True,
     velocity_floor: int = 45,
     velocity_ceiling: int = 122,
+    clock=None,
 ) -> tuple[DrumPerformance, TranscriptionReport]:
     """Transcribe a drum stem into a :class:`DrumPerformance`.
+
+    *clock* is :func:`~rambass.align.grid_clock` of the song's beat map: recording seconds to
+    grid seconds. Given, every hit is placed through it and *offset*, *follow* and
+    *snap_anchor* do not apply -- see :func:`place_heard`. ``report.heard`` keeps the hits in
+    seconds of the recording either way.
 
     *offset* is subtracted from every detected time, so pass the first-downbeat
     time from ``rambass analyze`` and the resulting MIDI starts at bar 1 beat 1
@@ -235,15 +266,15 @@ def transcribe_drums(
     duration = len(samples) / sr
 
     hop = 256
-    spectrogram = np.abs(librosa.stft(samples, n_fft=2048, hop_length=hop))
-    freqs = librosa.fft_frequencies(sr=sr, n_fft=2048)
+    spectrogram = np.abs(librosa.stft(samples, n_fft=N_FFT, hop_length=hop))
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=N_FFT)
     times = librosa.frames_to_time(np.arange(spectrogram.shape[1]), sr=sr, hop_length=hop)
     total_energy = spectrogram.sum(axis=0) + 1e-9
 
     report = TranscriptionReport(duration=duration)
 
-    placement = times
-    if follow and timeline is not None:
+    wander: list[tuple[float, float]] = []
+    if follow and timeline is not None and clock is None:
         from .analyze import pulse_wander
 
         envelope = librosa.onset.onset_strength(y=samples, sr=sr, hop_length=hop)
@@ -253,9 +284,6 @@ def transcribe_drums(
             timeline.bpm,
             window=follow_window,
         )
-        if wander:
-            placement = dewander(times, wander)
-            report.followed_ms = float(max(abs(ms) for _, ms in wander))
     hits: list[Hit] = []
     levels: list[float] = []
 
@@ -330,7 +358,8 @@ def transcribe_drums(
             start = max(0, int(times[frame] * sr) - int(0.015 * sr))
             window = samples[start:start + int(0.075 * sr)]
             level = float(np.abs(window).max()) if window.size else 0.0
-            hits.append(Hit(instrument, float(placement[frame]) - offset, 100))
+            # Seconds in the recording: placing it on the grid is place_heard's job.
+            hits.append(Hit(instrument, float(times[frame]), 100))
             levels.append(level)
             report.per_instrument[instrument] = report.per_instrument.get(instrument, 0) + 1
 
@@ -345,19 +374,18 @@ def transcribe_drums(
     hits = scale_velocities(hits, levels, floor=velocity_floor, ceiling=velocity_ceiling)
 
     timeline = timeline or Timeline(bpm=120.0)
-    if snap_anchor and hits:
-        shift = best_anchor_shift([hit.time for hit in hits], 60.0 / timeline.bpm / 4)
-        if shift:
-            hits = [replace(hit, time=hit.time + shift) for hit in hits]
-            report.anchor_shift_ms = shift * 1000.0
-        parity, advice = parity_advice(hits, 60.0 / timeline.bpm)
-        if parity:
-            hits = [replace(hit, time=hit.time + parity) for hit in hits]
-            report.parity_shift_ms = parity * 1000.0
-        report.parity_note = advice
-    from .analyze import grid_confidence
-    report.confidence = grid_confidence(
-        [h.time for h in hits if h.instrument in ("kick", "snare")], timeline.bpm)
+    from .beats import attacks, onset_envelope
+
+    # Where the map would hear each hit (see ATTACK_LEAD): what a map places, and what is kept.
+    # The old placement goes on taking the detections as they fired, so it is unchanged.
+    found = attacks(onset_envelope(samples, sr), [hit.time for hit in hits],
+                    lead=(ONSET_POINT - 0.5) * N_FFT / sr, search=ATTACK_SEARCH) if hits else []
+    # To the microsecond midi/drums-detected.yaml keeps, so placing it again on the site makes
+    # the very MIDI this run makes (a tick flipped on one hit a song before this rounding).
+    heard = [replace(hit, time=round(float(t), 6)) for hit, t in zip(hits, found, strict=True)]
+    hits, _ = place_heard(heard if clock is not None else hits, timeline, offset=offset,
+                          clock=clock, wander=wander, snap=snap_anchor, report=report)
+    report.heard = heard
     performance = DrumPerformance(hits=hits, timeline=timeline, name="Drums (transcribed)")
     return performance, report
 
@@ -424,6 +452,7 @@ def transcribe_parts(
     bands: dict[str, Band] | None = None,
     follow_window: float = 10.0,
     subdivision: int = 4,
+    clock=None,
     **kwargs,
 ) -> tuple[DrumPerformance, dict[str, TranscriptionReport]]:
     """Transcribe one isolated stem per instrument and merge the result.
@@ -439,10 +468,12 @@ def transcribe_parts(
     that measurement is least reliable: a ballad's tom stem has a handful of hits
     and nothing to fit a pulse to. So the correction comes from the mixture,
     which always has the most onsets, and every part gets the same one.
-    """
-    from .analyze import pulse_wander
 
-    librosa = require_module("librosa", "audio")
+    *clock* (:func:`~rambass.align.grid_clock`) replaces that correction with the beat map the
+    warp uses, which is one reading of the recording for every part by construction -- see
+    :func:`place_heard`. ``reports["kit"].heard`` is every part's hits in seconds of the
+    recording, side-sticks named: what the site places again when the map changes.
+    """
     bands = bands or PART_BANDS
 
     wander: list[tuple[float, float]] = []
@@ -450,16 +481,20 @@ def transcribe_parts(
     if kit_mix is not None:
         samples, sr = load_mono(kit_mix, 22050)
         kit_samples = samples
-        envelope = librosa.onset.onset_strength(y=samples, sr=sr, hop_length=256)
-        wander = pulse_wander(
-            envelope,
-            librosa.times_like(envelope, sr=sr, hop_length=256),
-            timeline.bpm,
-            window=follow_window,
-        )
+        if clock is None:
+            from .analyze import pulse_wander
 
-    hits: list[Hit] = []
-    sidesticks = 0
+            librosa = require_module("librosa", "audio")
+            envelope = librosa.onset.onset_strength(y=samples, sr=sr, hop_length=256)
+            wander = pulse_wander(
+                envelope,
+                librosa.times_like(envelope, sr=sr, hop_length=256),
+                timeline.bpm,
+                window=follow_window,
+            )
+
+    fired: list[Hit] = []   # where the detector fired: the old placement's input
+    heard: list[Hit] = []   # where the attacks are (ATTACK_LEAD): what a map places, and is kept
     reports: dict[str, TranscriptionReport] = {}
     for name, path in parts.items():
         band = bands.get(name)
@@ -476,85 +511,239 @@ def transcribe_parts(
             **kwargs,
         )
         part_hits = performance.hits
+        attacks_of_part = report.heard if len(report.heard) == len(part_hits) else [
+            replace(hit, time=hit.time + offset + ATTACK_LEAD) for hit in part_hits]
         if name == "snare" and kit_samples is not None and "hihat" in parts:
-            # Before the dewander, while a hit's time still names a moment in
-            # the file rather than a position on the grid.
+            # Before anything places them, while a hit's time still names a moment in the file
+            # rather than a position on the grid -- and that is so with a map as without one.
             hat_samples, _ = load_mono(parts["hihat"], 22050)
             snare_samples, _ = load_mono(path, 22050)
             part_hits, renamed = label_sidesticks(part_hits, sidestick_evidence(
                 part_hits, kit=kit_samples, snare=snare_samples,
                 hat=hat_samples, sample_rate=22050, offset=offset))
-            sidesticks += renamed
             if renamed:
                 recount(report, part_hits)
-        if wander:
-            moved = dewander([h.time + offset for h in part_hits], wander)
-            part_hits = [
-                replace(hit, time=float(t) - offset)
-                for hit, t in zip(part_hits, moved, strict=True)
-            ]
-        hits.extend(part_hits)
+        # Back to seconds of the recording: transcribe_drums without a clock, a wander or a
+        # nudge only took bar 1 off. The attacks take the names the detections were given.
+        fired.extend(replace(hit, time=hit.time + offset) for hit in part_hits)
+        heard.extend(replace(attack, instrument=hit.instrument)
+                     for attack, hit in zip(attacks_of_part, part_hits, strict=True))
         reports[name] = report
 
     merged = TranscriptionReport(
         duration=max((r.duration for r in reports.values()), default=0.0),
         per_instrument={k: v for r in reports.values() for k, v in r.per_instrument.items()},
-        followed_ms=float(max((abs(ms) for _, ms in wander), default=0.0)),
         dropped_quiet=sum(r.dropped_quiet for r in reports.values()),
         dropped_not_dominant=sum(r.dropped_not_dominant for r in reports.values()),
     )
-    if hits:
-        shift = best_anchor_shift([h.time for h in hits], 60.0 / timeline.bpm / 4)
+    hits, merged = place_heard(heard if clock is not None else fired, timeline, offset=offset,
+                               clock=clock, wander=wander, merged=True, subdivision=subdivision,
+                               report=merged)
+    merged.heard = heard
+    reports["kit"] = merged
+    return DrumPerformance(hits, timeline, "Drums (transcribed from parts)"), reports
+
+
+def place_heard(
+    heard: list[Hit],
+    timeline: Timeline,
+    *,
+    offset: float = 0.0,
+    clock=None,
+    wander=(),
+    snap: bool = True,
+    merged: bool = False,
+    subdivision: int = 4,
+    report: TranscriptionReport | None = None,
+) -> tuple[list[Hit], TranscriptionReport]:
+    """Put hits heard in the recording (*heard*, seconds into the file) on the grid.
+
+    **Through the beat map when there is one** (*clock*, :func:`~rambass.align.grid_clock`):
+    each moment goes to the grid position the warp puts that moment at, and nothing else is
+    applied. So a hit exactly on a beat of the recording lands exactly on that beat of the grid,
+    the new part and the stretched original agree by construction, and a drummer sitting behind
+    the beat is translated with the beat rather than nudged towards the nearest subdivision.
+    The old route (below) was a second, independent reading of the same question, and it sat a
+    steady ~40 ms from the map on Tutti In Fila. Quantising still snaps every hit onto the grid
+    afterwards; nothing here bends it.
+
+    **Without one, the old way, unchanged**: :func:`dewander` with *wander* (the band's pulse,
+    measured over 10 s windows), bar 1 (*offset*) taken off, then -- with *snap* --
+    :func:`best_anchor_shift` and :func:`parity_advice`.
+
+    *merged* runs :func:`clean_merged_hits` after the placement, as a merge of part stems needs
+    (it reasons about grid slots). Pure: what was heard is all it needs, so the site can do it
+    again without librosa whenever the map changes (``midi/drums-detected.yaml``).
+    """
+    report = report if report is not None else TranscriptionReport()
+    report.heard = list(heard)
+    report.placed_by_map = 0
+    moments = np.array([hit.time for hit in heard], dtype=float)
+    if clock is not None:
+        placed = np.atleast_1d(clock(moments)) if len(moments) else moments
+        report.placed_by_map = int(getattr(clock, "anchors", 0)) or 1
+    else:
+        placed = (dewander(moments, wander) if len(wander) else moments) - offset
+        if len(wander):
+            report.followed_ms = float(max(abs(ms) for _, ms in wander))
+    hits = [replace(hit, time=float(t)) for hit, t in zip(heard, placed, strict=True)]
+
+    if clock is None and snap and hits:
+        shift = best_anchor_shift([hit.time for hit in hits], 60.0 / timeline.bpm / 4)
         if shift:
             hits = [replace(hit, time=hit.time + shift) for hit in hits]
-            merged.anchor_shift_ms = shift * 1000.0
+            report.anchor_shift_ms = shift * 1000.0
         parity, advice = parity_advice(hits, 60.0 / timeline.bpm)
         if parity:
             hits = [replace(hit, time=hit.time + parity) for hit in hits]
-            merged.parity_shift_ms = parity * 1000.0
-        merged.parity_note = advice
+            report.parity_shift_ms = parity * 1000.0
+        report.parity_note = advice
+    if merged and hits:
         # Only possible here: each instrument lives in its own stem, so no
         # per-stem pass can see that a quiet snare and a loud crash are the same
         # event, or that four stems agree on a moment needing four hands.
         hits, notes = clean_merged_hits(hits, timeline, subdivision=subdivision)
-        if sidesticks:
-            merged.sidestick_note = (
-                f"named {sidesticks} snare-stem hits as side-sticks (no shell "
-                f"tone, and louder in the hat stem than in the snare stem — see "
-                f"transcribe.label_sidesticks) and dropped "
-                f"{notes['sidestick_hats']} hi-hat hits that were only the "
-                f"click's own leak")
-        opened = notes["cymbal_runs"]
-        if opened:
-            merged.cymbal_note = (f"relabelled {opened} cymbal hits as open hi-hats "
-                                  f"(runs of 3+ — see transcribe.split_cymbal_runs); "
-                                  f"place the real crashes by hand")
-        if notes["hat_pairs"]:
-            merged.cymbal_note += f"; merged {notes['hat_pairs']} doubled hat strokes"
-        bled = notes["crash_bleed"] + notes["cross_stem_bleed"]
-        if bled:
-            merged.dropped_quiet += bled
-            merged.bleed_note = (
-                f"dropped {notes['crash_bleed']} quiet kick/snare hits on a crash "
-                f"and {notes['cross_stem_bleed']} more that coincided with a much "
-                f"louder stroke in another stem")
-        merged.collision_report = notes["collisions"]
-        if notes["collisions"]["dropped"]:
-            merged.collision_note = (
-                f"dropped {notes['collisions']['dropped']} kick/snare collisions "
-                f"the song's own pattern resolved the other way — see "
-                f"transcribe.resolve_collisions")
-        if notes["playability"]:
-            merged.playability_note = (
-                f"dropped {notes['playability']} hits that would have needed a "
-                f"third hand — see transcribe.enforce_playability")
-        recount(merged, hits)
+        _describe_clean_up(report, notes, sum(1 for hit in heard if hit.instrument == "sidestick"))
+        recount(report, hits)
     from .analyze import grid_confidence
-    merged.confidence = grid_confidence(
+    report.confidence = grid_confidence(
         [h.time for h in hits if h.instrument in ("kick", "snare")], timeline.bpm)
-    reports["kit"] = merged
-    hits.sort(key=lambda h: (h.time, h.instrument))
-    return DrumPerformance(hits, timeline, "Drums (transcribed from parts)"), reports
+    if merged:
+        hits.sort(key=lambda h: (h.time, h.instrument))
+    return hits, report
+
+
+def _describe_clean_up(report: TranscriptionReport, notes: dict, sidesticks: int) -> None:
+    """What :func:`clean_merged_hits` did, in the sentences ``--report`` prints."""
+    if sidesticks:
+        report.sidestick_note = (
+            f"named {sidesticks} snare-stem hits as side-sticks (no shell "
+            f"tone, and louder in the hat stem than in the snare stem — see "
+            f"transcribe.label_sidesticks) and dropped "
+            f"{notes['sidestick_hats']} hi-hat hits that were only the "
+            f"click's own leak")
+    opened = notes["cymbal_runs"]
+    if opened:
+        report.cymbal_note = (f"relabelled {opened} cymbal hits as open hi-hats "
+                              f"(runs of 3+ — see transcribe.split_cymbal_runs); "
+                              f"place the real crashes by hand")
+    if notes["hat_pairs"]:
+        report.cymbal_note += f"; merged {notes['hat_pairs']} doubled hat strokes"
+    bled = notes["crash_bleed"] + notes["cross_stem_bleed"]
+    if bled:
+        report.dropped_quiet += bled
+        report.bleed_note = (
+            f"dropped {notes['crash_bleed']} quiet kick/snare hits on a crash "
+            f"and {notes['cross_stem_bleed']} more that coincided with a much "
+            f"louder stroke in another stem")
+    report.collision_report = notes["collisions"]
+    if notes["collisions"]["dropped"]:
+        report.collision_note = (
+            f"dropped {notes['collisions']['dropped']} kick/snare collisions "
+            f"the song's own pattern resolved the other way — see "
+            f"transcribe.resolve_collisions")
+    if notes["playability"]:
+        report.playability_note = (
+            f"dropped {notes['playability']} hits that would have needed a "
+            f"third hand — see transcribe.enforce_playability")
+
+
+# ── what was heard, kept ─────────────────────────────────────────────────
+#: Where the PC keeps what it heard, beside the MIDI it placed from it.
+HEARD_PATH = "midi/drums-detected.yaml"
+
+
+@dataclass
+class Heard:
+    """The contents of :data:`HEARD_PATH`: hits in seconds of the recording, and how to place
+    them. *merged* says they came from part stems and want :func:`clean_merged_hits` after
+    placing; *offset* is bar 1 in the recording when they were heard (for the record)."""
+
+    hits: list[Hit]
+    merged: bool = False
+    offset: float = 0.0
+
+
+def save_heard(path, heard: Heard) -> None:
+    """Write :data:`HEARD_PATH`. One flow list a hit, LF on every machine."""
+    from pathlib import Path
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# The drums as the transcription heard them, before anything placed them on the grid.",
+        "# A third deliberate exception to \"positions are in bars, never seconds\" (CLAUDE.md),",
+        "# with align.yaml's reason: these seconds name moments of the ORIGINAL recording. The",
+        "# grid position of each is computed from practice/align.yaml when the MIDI is made, so a",
+        "# new map places them again without listening again. Written by `rambass drums",
+        "# transcribe`; do not edit -- a correction is a line in song.yaml.",
+        f"merged: {'true' if heard.merged else 'false'}",
+        f"offset: {heard.offset:.4f}",
+        "hits:                    # [instrument, seconds into the recording, velocity]",
+    ]
+    lines.extend(f"  - [{hit.instrument}, {hit.time:.6f}, {int(hit.velocity)}]"
+                 for hit in heard.hits)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def load_heard(path) -> Heard | None:
+    """Read :data:`HEARD_PATH`; None when it is not there or cannot be read."""
+    from pathlib import Path
+
+    import yaml
+
+    path = Path(path)
+    if not path.is_file():
+        return None
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        hits = [Hit(str(name), float(time), int(velocity))
+                for name, time, velocity in data["hits"] or []]
+        return Heard(hits=hits, merged=bool(data.get("merged")),
+                     offset=float(data.get("offset") or 0.0))
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError):
+        return None
+
+
+#: Said when there is nothing heard to place.
+NO_HEARD = ("What the drums sounded like in the recording is not kept for this song yet. Write "
+            "out the drums from the recording first.")
+#: Said when the map cannot place them.
+NO_CLOCK = ("The beats of the recording have not been found well enough to put the drums on the "
+            "click by them. Find the beats first.")
+
+
+def place_song(song, drum_map):
+    """``midi/drums-raw.mid`` from :data:`HEARD_PATH` through the song's beat map, stamped.
+
+    ``rambass drums place`` and the site's ``drums_place`` job: no listening, so no librosa.
+    Returns ``(path, report)``; raises :class:`~rambass.project.ProjectError` (:data:`NO_HEARD`,
+    :data:`NO_CLOCK`) in words a bandmate can act on. Stamped with what was heard and the map
+    -- the stems are in the stamp of what was heard, which is one of this file's inputs.
+    """
+    from . import provenance
+    from .align import grid_clock, load_align
+    from .midiio import write_drum_midi
+    from .project import ProjectError
+
+    source = song.path(*HEARD_PATH.split("/"))
+    heard = load_heard(source)
+    if heard is None or song.drums_origin in ("backing-track", "a-cappella"):
+        raise ProjectError(NO_HEARD)
+    timeline = song.timeline()
+    the_map = song.path("practice", "align.yaml")
+    clock = grid_clock(load_align(the_map), timeline, bars=song.bars or song.total_bars())
+    if clock is None:
+        raise ProjectError(NO_CLOCK)
+    hits, report = place_heard(heard.hits, timeline, offset=heard.offset, clock=clock,
+                               merged=heard.merged, subdivision=song.drum_subdivision)
+    recount(report, hits)
+    name = "Drums (transcribed from parts)" if heard.merged else "Drums (transcribed)"
+    target = song.drum_midi_path("raw")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    write_drum_midi(target, DrumPerformance(hits, timeline, name), drum_map)
+    provenance.stamp(song, target, step="drums transcribe", inputs=[source, the_map])
+    return target, report
 
 
 def detect_anchor(path, bpm: float, *, sample_rate: int = 22050) -> tuple[float, dict]:

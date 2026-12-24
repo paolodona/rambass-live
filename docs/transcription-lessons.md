@@ -268,6 +268,82 @@ last bar before a change, so that bar is worth a listen. A hat somebody hears
 there is an ordinary `swap-hit` note in the review console, which already handles
 it well.
 
+## Placing the hits by the beat map (24 Dec 2026)
+
+Until now `transcribe_parts` placed hits with a reading of its own -- bar 1 out of
+`practice/align.yaml`, `dewander` over 10 s windows, `best_anchor_shift`,
+`parity_advice` -- while the warp stretched the original by the per-beat map.
+Two readings of one question, and they disagreed. Now the map places every hit
+(`align.grid_clock`, the exact inverse of the warp's clock) and none of the old
+corrections is applied on top. Measured on the server's stems (copies) with maps
+refitted by `rambass align --fit` (303 beats on Manlio, 516 on Tutti In Fila),
+transcribing the part stems both ways from the very same detections.
+
+**The detector fires 31.6 ms early, by geometry.** Its flux is a 2048-sample
+STFT stamped at the frame's centre; a log-flux frame hears an attack as it enters
+the window, at `beats.ONSET_POINT` (0.84) of the frame. So (0.84 - 0.5) x 2048 /
+22050 = 31.6 ms (`transcribe.ATTACK_LEAD`). Against the map's own onset detector
+on the same part stems:
+
+| median lead, ms | kick | snare | hi-hat | toms | cymbals |
+|---|---:|---:|---:|---:|---:|
+| Manlio | 32.3 | 28.6 | 29.9 | 22.9 | 26.1 |
+| Tutti In Fila | 29.0 | 29.4 | 25.1 | 23.7 | 26.4 |
+
+This is what the old `best_anchor_shift` kept absorbing (+27 ms on Manlio, +24 on
+Tutti In Fila). Placed through the map *without* moving the detections, the part
+sat a steady 31.8 ms ahead of the stretched original. So each detection is moved
+to its attack on the map's own envelope of its part stem (`beats.attacks`, within
+20 ms of the lead), and that is what is placed and kept.
+
+**The gauge** (stretched original drums against the part's kick and snare,
+median / p90 / signed, ms):
+
+| | old placement | by the map |
+|---|---|---|
+| Manlio, unquantised part | 20.8 / 52.5 / +1.8 | **6.8 / 11.8 / -1.1** |
+| Manlio, finished part (`drums-restored`) | 9.9 / 26.9 / +1.4 | 9.6 / 25.0 / +1.3 |
+| Tutti In Fila, unquantised part | 19.9 / 61.0 / -2.9 | **7.8 / 11.0 / -2.0** |
+| Tutti In Fila, finished part (`drums-quantized`) | 12.8 / 55.8 / -6.5 | 10.5 / 26.0 / -6.4 |
+
+The finished part cannot reach a 15 ms p90: quantising takes the groove out and
+the warp keeps it (lam 1). Every grid beat against the stretched original is 9.5
+/ 25.1 ms on Manlio and 8.9 / 22.3 on Tutti In Fila -- the floor for any part on
+the grid -- and the anchors sit 7.6 / 19.3 and 5.8 / 13.8 ms off the smoothed path.
+The placement's own grid check went up too: kick and snare on a beat 63% against
+41% (10.5x chance against 6.8x) on Manlio, 47% against 34% on Tutti In Fila.
+
+**The review score got worse, and the score cannot see this change.** The
+harness of this file (class at grid slot, whole song) against
+`drums-restored.mid`, the same chain the site builds (`drums clean`,
+`consolidate`, `restore` defaults):
+
+| errors | quantised | consolidated | restored |
+|---|---:|---:|---:|
+| old placement | 315 | 170 | 5 |
+| by the map | 332 | 211 | 47 |
+| old placement moved -10 ms | 321 | 202 | 38 |
+| old placement moved +10 ms | 317 | 179 | 19 |
+| old placement moved +/-20 ms | 326 / 324 | 187 / 203 | 25 / 40 |
+| old placement, 10 ms random jitter | 317-319 | 178-179 | 14-16 |
+
+Moving the old placement by 10 ms -- no new information at all -- costs up to 32
+consolidated errors. The ground truth is the old placement's own output plus
+Paolo's edits, so this scorer measures closeness to the old placement at this
+resolution, and consolidate's per-slot votes turn a coin-flip hit near the middle
+of a triplet slot into six bars of difference (the map's `theme-finale` stamps a
+tom where the old one stamped a hat at beat 2.667, bars 67-77). At the quantised
+level the two placements differ in 12 and 15 slots out of ~1100. Six of the 17
+extra quantised errors are **bar 78**: the map has no beat after bar 77 beat 1
+(the closing fill rallentandos 84 -> 172 ms late into the stop; the old librosa
+map had them) and both the warp and the placement extrapolate there, so the final
+snare lands on 78.2.333. That is a gap in the map, shared with the warp, not a
+placement rule to tune; the old placement's 10 s wander window was no better
+informed there, and landed 50-70 ms earlier.
+
+Settled: placed by the map, no nudge or parity on top, `ATTACK_LEAD` derived.
+Re-score when Manlio has been reviewed against a part placed this way.
+
 ## Do not try these again
 
 Each was measured. The numbers are above or in the named function's docstring.
@@ -292,6 +368,9 @@ Each was measured. The numbers are above or in the named function's docstring.
   spectrally.** Four attempts are on record in `transcribe.split_cymbal_runs` and
   `restore.crash_candidates`.
 * **Do not build a boundary hi-hat candidate rule.** The table above.
+* **Do not put `dewander`, `best_anchor_shift` or `parity_advice` back on top
+  of the map's placement**, and do not tune `ATTACK_LEAD`: it is the window
+  geometry. See "Placing the hits by the beat map".
 * **Do not make `drop_hats_on_sidesticks` stop dropping.** The phantom v122
   accent it removes is real; `hats:` puts the hat back afterwards, deliberately,
   at a velocity somebody chose.

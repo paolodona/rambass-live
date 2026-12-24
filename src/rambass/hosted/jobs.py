@@ -797,10 +797,20 @@ def _align(module: Any) -> None:
         AT_START.append(module.at_start)
 
 
+def _place(module: Any) -> None:
+    register(module.KIND, module.place, "Put the drums on the click by the beats of the recording",
+             needs=module.needs, fields=module.FIELDS)
+    if module.on_change not in WATCHERS:
+        WATCHERS.append(module.on_change)
+    if module.at_start not in AT_START:
+        AT_START.append(module.at_start)
+
+
 #: Kinds other modules bring. A module may also call `register` itself when it is imported. One
-#: that is not there is left out.
+#: that is not there is left out. The order is the order their watchers look at a change: the
+#: map is fitted before the drums are placed by it.
 OTHERS: dict[str, Callable[[Any], None]] = {"drum_jobs": _drums, "pedal_jobs": _pedal,
-                                            "align_jobs": _align}
+                                            "align_jobs": _align, "place_jobs": _place}
 
 
 def _load_the_others() -> None:

@@ -1,0 +1,171 @@
+"""What the PC heard is kept, and the drums are placed again whenever the beat map changes.
+
+`rambass drums transcribe` writes `midi/drums-detected.yaml` beside the MIDI: every part's hits
+in seconds of the recording, after the per-stem passes and with side-sticks named. Placing them
+(`transcribe.place_heard`) and the merged clean-up (`clean_merged_hits`) are pure, so the site
+redoes them without librosa (`rambass drums place`, the `drums_place` job) whenever
+`practice/align.yaml` moves -- and the MIDI is stale in `rambass stale` until it has.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from rambass import provenance, transcribe
+from rambass.align import AlignMap, Anchor, _source_clock, save_align, warp_plan
+from rambass.cli import main
+from rambass.manifest import load_song
+from rambass.midiio import DrumPerformance, Hit
+from rambass.project import ProjectError
+from rambass.transcribe import HEARD_PATH, load_heard, place_heard, place_song
+
+pytest.importorskip("mido")
+
+AT = 0.4
+
+
+def beat_map(song, *, lag=0.0, wobble=0.02) -> AlignMap:
+    timeline = song.timeline()
+    beat = 60.0 / song.bpm
+    anchors = [Anchor(1, AT)]
+    for k in range(1, song.bars * 4):
+        anchors.append(Anchor(bar=1 + k // 4, beat=1.0 + k % 4,
+                              at=AT + k * beat + lag + wobble * np.sin(k / 7.0)))
+    del timeline
+    return AlignMap(anchors=anchors, source="take.wav")
+
+
+def heard_on_beats(song, amap):
+    """To the microsecond, as transcribe_drums keeps them."""
+    warp = _source_clock(warp_plan(amap, song.timeline(), bars=song.bars))
+    beat = 60.0 / song.bpm
+    return [Hit("kick" if k % 2 == 0 else "snare", round(warp(k * beat), 6), 100)
+            for k in range(song.bars * 4)]
+
+
+@pytest.fixture
+def parts(cwd_song):
+    folder = cwd_song.directory / "stems" / "parts"
+    folder.mkdir(parents=True)
+    for name in ("kick", "snare"):
+        (folder / f"{name}.wav").write_bytes(b"RIFF" + name.encode())
+    return folder
+
+
+def fake_parts(heard, calls):
+    def transcribe_parts(parts, *, timeline, offset, clock=None, subdivision=4, **_kwargs):
+        calls.append(clock)
+        hits, report = place_heard(heard, timeline, offset=offset, clock=clock, merged=True,
+                                   subdivision=subdivision)
+        return DrumPerformance(hits, timeline, "Drums (transcribed from parts)"), {"kit": report}
+    return transcribe_parts
+
+
+def write_map(song, amap):
+    path = song.directory / "practice" / "align.yaml"
+    save_align(path, amap)
+    provenance.stamp(song, path, step="align fit", inputs=[])
+    return path
+
+
+def test_the_transcription_keeps_what_it_heard_and_rests_on_the_map(parts, cwd_song,
+                                                                     monkeypatch):
+    amap = beat_map(cwd_song)
+    write_map(cwd_song, amap)
+    heard = heard_on_beats(cwd_song, amap)
+    calls = []
+    monkeypatch.setattr(transcribe, "transcribe_parts", fake_parts(heard, calls))
+    assert main(["drums", "transcribe", cwd_song.slug]) == 0
+    assert calls and calls[0] is not None  # the map placed them
+
+    song = load_song(cwd_song.directory)
+    kept = load_heard(song.path(*HEARD_PATH.split("/")))
+    assert kept.merged and [h.time for h in kept.hits] == pytest.approx(
+        [h.time for h in heard], abs=1e-6)
+    stamps = provenance.read_stamps(song)
+    assert {"practice/align.yaml", HEARD_PATH} <= set(stamps["midi/drums-raw.mid"]["inputs"])
+    assert stamps[HEARD_PATH]["step"] == "drums detect"
+    assert {e.artifact: e.state for e in provenance.stale_report(song)}[
+        "midi/drums-raw.mid"] == "ok"
+    # Placing what was kept makes the very same file: the site's placement is this one.
+    made = song.drum_midi_path("raw").read_bytes()
+    assert main(["drums", "place", song.slug]) == 0
+    assert song.drum_midi_path("raw").read_bytes() == made
+
+    # A new map moves the hits, so the MIDI is behind it until it is placed again.
+    write_map(song, beat_map(song, lag=0.03))
+    entry = {e.artifact: e for e in provenance.stale_report(song)}["midi/drums-raw.mid"]
+    assert entry.state == "stale" and "practice/align.yaml changed" in entry.reasons
+
+
+def test_with_no_map_to_place_by_the_old_way_is_used_and_a_new_map_is_not_an_input(
+        parts, cwd_song, monkeypatch):
+    """Bar 1 alone: the old placement, which reads only that number out of the map."""
+    path = cwd_song.directory / "practice" / "align.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text(f"anchors:\n  - {{bar: 1, at: {AT}}}\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(transcribe, "transcribe_parts",
+                        fake_parts([Hit("kick", AT + 0.5 * k, 100) for k in range(40)], calls))
+    assert main(["drums", "transcribe", cwd_song.slug]) == 0
+    assert calls == [None]
+    stamps = provenance.read_stamps(load_song(cwd_song.directory))
+    assert "practice/align.yaml" not in stamps["midi/drums-raw.mid"]["inputs"]
+    assert HEARD_PATH in stamps["midi/drums-raw.mid"]["inputs"]
+
+
+def test_no_map_asks_for_the_old_placement_on_purpose(parts, cwd_song, monkeypatch):
+    amap = beat_map(cwd_song)
+    write_map(cwd_song, amap)
+    calls = []
+    monkeypatch.setattr(transcribe, "transcribe_parts",
+                        fake_parts(heard_on_beats(cwd_song, amap), calls))
+    assert main(["drums", "transcribe", cwd_song.slug, "--no-map"]) == 0
+    assert calls == [None]
+
+
+def test_placing_again_follows_the_new_map_without_listening(parts, cwd_song, monkeypatch):
+    first = beat_map(cwd_song)
+    write_map(cwd_song, first)
+    heard = heard_on_beats(cwd_song, first)
+    monkeypatch.setattr(transcribe, "transcribe_parts", fake_parts(heard, []))
+    assert main(["drums", "transcribe", cwd_song.slug]) == 0
+
+    # The band is found to sit 40 ms later than the first map said: the same moments of the
+    # recording are now 40 ms *early* on the grid.
+    song = load_song(cwd_song.directory)
+    write_map(song, beat_map(song, lag=0.04))
+
+    def no_listening(*_a, **_k):
+        raise AssertionError("placing again listened to the recording")
+
+    monkeypatch.setattr(transcribe, "transcribe_parts", no_listening)
+    monkeypatch.setattr(transcribe, "transcribe_drums", no_listening)
+    assert main(["drums", "place", song.slug]) == 0
+    from rambass.drummap import load_drum_map
+    from rambass.midiio import read_drum_midi
+    from rambass.project import Project
+
+    placed = read_drum_midi(song.drum_midi_path("raw"),
+                            load_drum_map(song.drum_map, Project.discover(song.directory)))
+    beat = 60.0 / song.bpm
+    times = sorted(h.time for h in placed.hits)
+    # Hits after beat 1 move by the lag (within a MIDI tick); bar 1 itself is pinned in both.
+    assert np.median(np.array(times[8:]) - np.arange(8, len(times)) * beat) == pytest.approx(
+        -0.04, abs=0.005)
+    entry = {e.artifact: e for e in provenance.stale_report(song)}["midi/drums-raw.mid"]
+    assert entry.state == "ok", entry.reasons
+
+
+def test_placing_says_what_is_missing_in_a_sentence(cwd_song):
+    from rambass.drummap import GENERAL_MIDI
+
+    with pytest.raises(ProjectError) as nothing:
+        place_song(cwd_song, GENERAL_MIDI)
+    assert "Write out the drums" in str(nothing.value)
+    transcribe.save_heard(cwd_song.path(*HEARD_PATH.split("/")),
+                          transcribe.Heard(hits=[Hit("kick", 1.0, 100)]))
+    with pytest.raises(ProjectError) as no_map:
+        place_song(cwd_song, GENERAL_MIDI)
+    assert "Find the beats" in str(no_map.value) and "/" not in str(no_map.value)

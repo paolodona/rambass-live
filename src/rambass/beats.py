@@ -159,6 +159,24 @@ def _sharpen(env: Envelope, index: int) -> float:
     return float(env.time_of(index + max(-0.5, min(0.5, shift))))
 
 
+def attacks(env: Envelope, times, *, lead: float, search: float) -> np.ndarray:
+    """Where each detection's attack is on this envelope: the peak nearest ``t + lead``, within
+    *search* seconds of it, sharpened like the beats are -- or ``t + lead`` with none there.
+
+    For the drum transcription (``transcribe.ATTACK_LEAD``): its detector stamps a frame at its
+    centre and fires early, and placing its hits through a map these beats made would put every
+    one of them that early on the grid. Measured against this detector on the same stem, so the
+    hit and the beat it is placed by are one measurement.
+    """
+    out = []
+    for moment in np.asarray(times, dtype=float):
+        centre = moment + lead
+        lo, hi = env.index_of(centre - search), env.index_of(centre + search) + 1
+        index, _ = _peak_at(env, lo, hi, centre, search)
+        out.append(_sharpen(env, index) if index > 0 else centre)
+    return np.asarray(out, dtype=float)
+
+
 @dataclass(frozen=True)
 class Beat:
     """One beat of the grid as found in the recording."""

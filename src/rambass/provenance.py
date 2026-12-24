@@ -148,16 +148,33 @@ PIPELINE: tuple[Step, ...] = (
         modules=("stems",),
         skip_origins=("a-cappella", "backing-track"),
     ),
+    # What the transcription heard, in seconds of the recording: the listening half of `drums
+    # transcribe`, kept so the placing half can be done again without it (transcribe.place_song).
+    Step(
+        name="drums detect",
+        artifact="midi/drums-detected.yaml",
+        command="rambass drums transcribe {slug}",
+        inputs=("stems/parts/kick.wav", "stems/parts/snare.wav",
+                "stems/parts/hihat.wav", "stems/parts/toms.wav",
+                "stems/parts/cymbals.wav", "stems/drums.wav"),
+        modules=("transcribe", "analyze"),
+        fields=("drums/origin",),
+        skip_origins=("a-cappella", "backing-track"),
+    ),
     Step(
         name="drums transcribe",
         artifact="midi/drums-raw.mid",
         command="rambass drums transcribe {slug}",
         inputs=("stems/parts/kick.wav", "stems/parts/snare.wav",
                 "stems/parts/hihat.wav", "stems/parts/toms.wav",
-                "stems/parts/cymbals.wav", "stems/drums.wav"),
-        # Not practice/align.yaml itself: only the bar-1 anchor out of it.
+                "stems/parts/cymbals.wav", "stems/drums.wav",
+                "midi/drums-detected.yaml", "practice/align.yaml"),
+        # practice/align.yaml is recorded only when the map placed the hits
+        # (align.grid_clock): then every anchor moves them, and a refit has to make this
+        # stale. Placed the old way, only the bar-1 anchor out of it is read, and the scalar
+        # below is the whole dependency -- a refit that keeps bar 1 cannot move a hit then.
         scalars=("align/bar1",),
-        modules=("transcribe", "analyze", "midiio", "drummap"),
+        modules=("transcribe", "analyze", "midiio", "drummap", "align"),
         fields=("tempo", "count_in", "bars", "drums/origin", "drums/map",
                 "drums/subdivision"),
         skip_origins=("a-cappella", "backing-track"),

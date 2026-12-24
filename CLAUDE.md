@@ -102,6 +102,56 @@ accordingly: stretched original drums against the part's kick and snare, median
 nothing with the flux envelope. Do not bring librosa back into the fit, and do
 not give the tracker a fitted rate.
 
+A seventh is settled: **the transcribed hits go on the grid through the same
+map, so the new part and the stretched original cannot disagree.** The
+transcriber used to place hits with a reading of its own -- bar 1, `dewander`
+(the pulse over 10 s windows), `best_anchor_shift`, `parity_advice` -- and that
+second reading sat a steady ~30 ms from the map. Now `align.grid_clock`, the
+exact inverse of the warp's own clock (same plan, same smoothing), places every
+hit when the map is usable (piecewise, at least an anchor a bar, a plan the warp
+accepts), and none of the old corrections is applied on top; without one the old
+path runs unchanged, byte for byte. Two things were found doing it. **The
+detector fires 31.6 ms before the attack**, by geometry, not tuning: a centred
+2048-sample STFT frame hears an attack as it enters the window, at
+`beats.ONSET_POINT` of the frame, so (0.84 - 0.5) x 2048 / 22050
+(`transcribe.ATTACK_LEAD`); measured on the real part stems against the map's
+detector, kick 32.3 / 29.0 ms, snare 28.6 / 29.4, hat 29.9 / 25.1 (Manlio / Tutti
+In Fila). It is what the old anchor nudge (+27 / +24 ms) kept absorbing. So each
+detection is moved to its attack on the **map's own onset envelope** of the same
+part stem (`beats.attacks`), and that is what is placed and kept; side-stick
+evidence is still measured where the detector fired, which is what its constants
+were measured against. Result, stretched original vs the part's kick and snare,
+median / p90: the unquantised part **6.8 / 11.8 ms on Manlio and 7.8 / 11.0 on
+Tutti In Fila** (old placement 20.8 / 52.5 and 19.9 / 61.0); the finished part
+9.6 / 25.0 and 10.5 / 26.0 (old 9.9 / 26.9 and 12.8 / 55.8). The finished part
+cannot go under ~25 ms p90 because the warp keeps the groove (lam 1) and
+quantising takes it out: every grid beat against the stretched original is 9.5 /
+25.1 (Manlio) and 8.9 / 22.3 (Tutti In Fila) -- the floor for any on-grid part,
+not a placement error. **Manlio's review score got worse by the repo's scorer**
+(consolidated 170 -> 211 errors, quantised 315 -> 332), and the control says what
+that number can see: moving the *old* placement by -10 ms costs 32 of those errors
+(170 -> 202) and +10 ms costs 9, because the ground truth is the old placement's
+own output plus Paolo's edits, and consolidate's votes amplify coin-flip hits
+near the middle of a triplet slot. Six of the 17 quantised errors are bar 78,
+where the map has no beat after 77.1 (the closing fill rallentandos 84 -> 172 ms
+late into the stop) and both the warp and the placement extrapolate. See
+docs/transcription-lessons.md. Do not put the old corrections back on top of the
+map, and do not replace `ATTACK_LEAD` with a tuned number.
+
+**What was heard is kept, and the site places it again.** The listening half of
+`drums transcribe` (librosa) writes `midi/drums-detected.yaml`: every hit in
+seconds of the recording, at its attack, names and velocities final. It is the
+**third** seconds exception, with align.yaml's reason -- the seconds name
+moments of an immutable recording. The placing half (`transcribe.place_heard`,
+then `clean_merged_hits`, all pure) is `rambass drums place` and the site's
+`drums_place` job (`hosted/place_jobs.py`), queued by itself when the map, what
+was heard or the tempo changes -- never over a take changed by hand or one
+nothing stamped, and new code alone is no reason. `drums-raw.mid` records
+`practice/align.yaml` as an input when the map placed it, so `rambass stale`
+says so when the map moves; placed the old way it still records only bar 1.
+This is the one place the drum chain reads `practice/`, and it does not gate the
+gig: no usable map, and the old placement runs as it always did.
+
 **Bar numbers spoken out loud are Reaper ruler readings; bar numbers in
 `song.yaml` are musical.** Paolo works from Reaper's ruler, where bar 1 is the
 first count-in bar, so when he says a section starts at `22.3` he means Reaper
@@ -151,7 +201,7 @@ Layered so the cheap deterministic parts have no heavy dependencies:
 | `beats.py` | the beats of the stems (onset envelope, tracking, rejection), and the lined-up gauge | numpy |
 | `audio.py` | ffmpeg decode/encode, WAV write, loudness | numpy |
 | `analyze.py` | tempo/beat/drift detection | **librosa** |
-| `transcribe.py` | drum stem → hits | **librosa** |
+| `transcribe.py` | drum stem → hits; placing what was heard on the grid (`place_heard`, `place_song`: pure, the site runs them) | **librosa** (listening only) |
 | `stems.py` | demucs wrapper | **demucs** |
 
 Keep it that way: never import librosa, scipy, demucs or pedalboard at module

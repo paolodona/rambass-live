@@ -32,6 +32,7 @@ from ..beats import NO_BAR_ONE, fit_song, load_check
 from ..manifest import MANIFEST_NAME, Song
 from ..project import ProjectError
 from ..review import ALIGNED_BED, warp_state
+from ..transcribe import HEARD_PATH
 from .errors import ApiError
 
 if TYPE_CHECKING:
@@ -221,11 +222,16 @@ def written_out_from_this_stem(song: Song) -> bool:
     this very stem and there is still no bar 1, it could not: running it again would replace the
     take with the same one and leave the same question (review of 0d4b6b3)."""
     stem = song.stem_path("drums")
-    made = provenance.read_stamps(song).get(RAW, {}).get("inputs")
-    if not stem or not song.path(RAW).is_file() or not isinstance(made, dict):
+    stamps = provenance.read_stamps(song)
+    if not stem or not song.path(RAW).is_file():
         return False
     name = stem.relative_to(song.directory).as_posix()
-    return name in made and provenance.same_file(stem, made[name])
+    # The take's own stamp, or -- placed again on the site by the beat map (place_jobs) -- the
+    # stamp of what was heard, which the take now rests on.
+    for made in (stamps.get(RAW, {}).get("inputs"), stamps.get(HEARD_PATH, {}).get("inputs")):
+        if isinstance(made, dict) and name in made and provenance.same_file(stem, made[name]):
+            return True
+    return False
 
 
 def band(song: Song) -> dict:

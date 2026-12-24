@@ -195,7 +195,9 @@ WORKER_KINDS: dict[str, WorkerKind] = {
         needs=_transcribe_needs,
         inputs=lambda song: _there(song, song.stem_path("drums"), *_part_stems(song),
                                    song.path("practice", "align.yaml")),
+        # What it heard comes too: the site places it again whenever the beat map changes.
         outputs=lambda _song, _params: [Output("midi/drums-raw.mid"),
+                                        Output("midi/drums-detected.yaml", required=False),
                                         Output("practice/align.yaml", required=False)],
         argv=lambda _song, _params, ref: ["drums", "transcribe", ref],
         fields=("tempo", "count_in", "bars", "drums/origin", "drums/map", "drums/subdivision"),

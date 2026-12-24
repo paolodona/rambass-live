@@ -480,6 +480,26 @@ def _write_align(song, anchor: float, report: dict) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _grid_clock(song, args):
+    """The beat map's ``recording -> grid`` clock when it can place the hits, else None."""
+    from .align import grid_clock, load_align
+
+    if getattr(args, "no_map", False) or getattr(args, "file", None):
+        return None
+    return grid_clock(load_align(song.path("practice", "align.yaml")), song.timeline(),
+                      bars=song.bars or song.total_bars())
+
+
+def _keep_heard(song, heard, *, merged: bool, offset: float, stems) -> Path:
+    """Write ``midi/drums-detected.yaml`` and stamp it with the stems it was heard in."""
+    from .transcribe import HEARD_PATH, Heard, save_heard
+
+    path = song.path(*HEARD_PATH.split("/"))
+    save_heard(path, Heard(hits=list(heard), merged=merged, offset=offset))
+    _stamp(song, path, "drums detect", stems)
+    return path
+
+
 def cmd_drums_transcribe(args: argparse.Namespace) -> int:
     from .midiio import write_drum_midi
     from .transcribe import (
@@ -492,6 +512,8 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
         parts = {} if args.no_parts else _part_stems(song)
+        clock = _grid_clock(song, args)
+        the_map = song.path("practice", "align.yaml") if clock else None
         if parts and not args.file:
             kit = song.stem_path("drums")
             offset, anchor_report = args.offset, {}
@@ -508,7 +530,7 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
             performance, reports = transcribe_parts(
                 parts, timeline=song.timeline(), offset=offset, kit_mix=kit,
                 subdivision=song.drum_subdivision,
-                bands=bands_with_hat_delta(args.hat_delta),
+                bands=bands_with_hat_delta(args.hat_delta), clock=clock,
             )
             reports["kit"].anchor_seconds = offset
             reports["kit"].anchor_report = anchor_report
@@ -521,9 +543,11 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
                      "re-measure the anchor (docs/drums.md) before going further.")
             target = song.drum_midi_path("raw")
             write_drum_midi(target, performance, load_drum_map(song.drum_map, project))
-            # Not align.yaml: only the bar-1 anchor out of it matters here, and
-            # provenance records that as a scalar. See provenance.SCALARS.
-            _stamp(song, target, "drums transcribe", [*parts.values(), kit])
+            heard = _keep_heard(song, reports["kit"].heard, merged=True, offset=offset,
+                                stems=[*parts.values(), kit])
+            # align.yaml only when it placed the hits: then a new map moves them. Placed the old
+            # way, only its bar 1 does, which provenance keeps as a scalar (provenance.SCALARS).
+            _stamp(song, target, "drums transcribe", [*parts.values(), kit, heard, the_map])
             _say(f"→ {target}  ({len(performance.hits)} hits)")
             _mark(song, "drums_midi", "wip")
             continue
@@ -551,7 +575,7 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
         performance, report = transcribe_drums(
             stem, timeline=song.timeline(), offset=offset,
             detect_cymbals=not args.no_cymbals,
-            follow=not args.no_follow,
+            follow=not args.no_follow, clock=clock,
         )
         report.anchor_seconds = offset
         report.anchor_report = anchor_report
@@ -566,9 +590,29 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
         target = song.drum_midi_path("raw")
         write_drum_midi(target, performance, load_drum_map(song.drum_map, project))
         if not args.file:
-            _stamp(song, target, "drums transcribe", [stem])
+            heard = _keep_heard(song, report.heard, merged=False, offset=offset, stems=[stem])
+            _stamp(song, target, "drums transcribe", [stem, heard, the_map])
         _say(f"→ {target}  ({len(performance.hits)} hits)")
         _mark(song, "drums_midi", "wip")
+    return 0
+
+
+def cmd_drums_place(args: argparse.Namespace) -> int:
+    """``midi/drums-raw.mid`` again from ``midi/drums-detected.yaml`` and the beat map.
+
+    What the site's ``drums_place`` job does whenever the map changes: the transcription is
+    minutes of librosa, the placement a fraction of a second of numpy, and only the placement
+    depends on the map.
+    """
+    from .transcribe import place_song
+
+    project = _project()
+    for song in _songs(project, args.song, args.album, args.all):
+        drum_map = load_drum_map(song.drum_map, project)
+        target, report = place_song(song, drum_map)
+        _say(f"── {song.title}")
+        _say(report.summary())
+        _say(f"→ {target}  ({sum(report.per_instrument.values())} hits)")
     return 0
 
 
@@ -2544,7 +2588,16 @@ def build_parser() -> argparse.ArgumentParser:
                         "strokes. 0.12 is the default, 0.07 is about as low as "
                         "pays on Tutti in Fila and below that the extra hits "
                         "are noise (see transcribe.bands_with_hat_delta)")
+    p.add_argument("--no-map", action="store_true",
+                   help="place the hits the old way (bar 1, the wander, the nudge) even "
+                        "when practice/align.yaml could place them -- for comparing")
     p.set_defaults(func=cmd_drums_transcribe)
+
+    p = drums_sub.add_parser(
+        "place", help="put what the last transcription heard on the grid again, through "
+                      "practice/align.yaml (no listening, no librosa)")
+    _add_song_args(p)
+    p.set_defaults(func=cmd_drums_place)
 
     p = drums_sub.add_parser("import", help="import an existing drum MIDI performance")
     p.add_argument("song")

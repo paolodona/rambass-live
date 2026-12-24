@@ -581,7 +581,10 @@ def test_the_warp_still_depends_on_the_whole_map(song):
     from rambass.provenance import step_for
 
     assert "practice/align.yaml" in step_for("practice/no_drums-aligned.wav").inputs
-    assert "practice/align.yaml" not in step_for("midi/drums-raw.mid").inputs
+    # So do the drums since 2026-12-24 -- when the map placed them (transcribe.place_heard),
+    # which is when `drums transcribe` records it. Placed the old way it is not recorded, and
+    # the refit above leaves them alone (tests/test_place_song.py has both).
+    assert "practice/align.yaml" in step_for("midi/drums-raw.mid").inputs
 
 
 def test_an_unknown_scalar_name_is_not_a_crash(song):
