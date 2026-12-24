@@ -324,7 +324,23 @@ The finished part cannot reach a 15 ms p90: quantising takes the groove out and
 the warp keeps it (lam 1). Every grid beat against the stretched original is 9.5
 / 25.1 ms on Manlio and 8.9 / 22.3 on Tutti In Fila -- the floor for any part on
 the grid -- and the anchors sit 7.6 / 19.3 and 5.8 / 13.8 ms off the smoothed path.
-That is a reason for the miss, not a pass. The placement's own grid check went up too: kick and snare on a beat 63% against
+That is a reason for the miss, not a pass, **and it is the whole reason only on Manlio.**
+Through the map's own clock (kick+snare part-stem onsets, refit map, the review of 1c4034b's
+method) every grid beat sits 7.2 / 18.7 on Manlio and 5.8 / 16.0 on Tutti In Fila (the review read
+7.2 / 19.6 and 5.3 / 13.7 with its onset set). By slot of the map-placed quantised part:
+
+| median / p90 (signed) ms | grid beats | part | on the beat | 2nd slot | 3rd slot | 4th slot |
+|---|---|---|---|---|---|---|
+| Manlio (triplets) | 7.2 / 18.7 | 6.7 / 19.0 | 6.8 / 18.9 | 0.4 / 18.4 | 6.7 / 21.2 (-1.9) | |
+| Tutti In Fila (16ths) | 5.8 / 16.0 | 7.4 / 23.2 | 5.7 / 15.8 | 10.8 / 35.8 (-6.6) | 7.1 / 21.6 (-4.9) | 13.7 / 30.7 (-13.7) |
+
+The on-beat hits sit at the floor on both songs. Tutti In Fila's extra is its sixteenths, all
+played ahead of an even division of the beat, the `a` by 13.7 ms; the worst tenth of the part's
+kick and snare sat 0.2 ms from the stem onset before `drums clean` moved them a median 26.4 ms onto
+the slot. That is the drummer's feel *inside* the beat: a map with an anchor per beat cannot carry
+it and the fixed, even grid takes it out on purpose (the settled metronomic decision). Not a
+placement fault and not something to tune in the map; a swung 16th grid would be a new
+arrangement decision, not attempted. The placement's own grid check went up too: kick and snare on a beat 63% against
 41% (10.5x chance against 6.8x) on Manlio, 47% against 34% on Tutti In Fila.
 
 **The review score got worse, and that is why this is opt-in.** The harness
@@ -384,9 +400,16 @@ value would be tuned to one song).
 **"On the grid" means within `drums clean`'s tolerance.** A hit more than 0.35
 of a step from a grid line is left where it was played, and a few hand additions
 are off the triplet grid on purpose. Off the 1/3 grid by more than 1 ms: Manlio
-quantised 83 of 1,109 hits placed its own way, 88 of 1,110 by the map; restored
-40 of 1,126 and 45 of 1,134; Tutti In Fila quantised 267 of 1,829 -> 36 of 1,826,
-restored 0 both ways. The map placement puts nothing off the grid by itself.
+quantised 83 of 1,109 hits placed its own way, 95 of 1,110 by the refit map; restored
+40 of 1,126 and 52 of 1,136 (up to 20.8 ms off even a 1/24 grid either way: 80 and 93
+quantised, 25 and 36 restored); Tutti In Fila quantised 267 of 1,829 -> 33 of 1,826,
+restored 0 both ways. **The map adds 12 off-grid hits on Manlio** (the earlier 88 / 45
+were the map before the fitter fix); on Tutti In Fila it takes 234 away.
+
+**Per song, the recommendation** (Paolo decides; `drums.placement: map` in the server's
+song.yaml): Tutti In Fila by the map -- no review to lose, quantised 8.8 / 46.9 -> 7.4 /
+23.2 ms through the clock (Manlio 7.5 / 21.1 -> 6.7 / 19.0), 267 -> 33 off the grid; Manlio its own way until a map-placed
+part has been reviewed.
 
 Settled: `ATTACK_LEAD` is derived, and the fitter's second centre. **Open**:
 whether the map should place the hits. It stays opt-in (`drums.placement: map`)

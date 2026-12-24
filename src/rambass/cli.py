@@ -555,8 +555,11 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
             heard = _keep_heard(song, reports["kit"].heard, merged=True, offset=offset,
                                 stems=[*parts.values(), kit])
             # align.yaml only when it placed the hits: then a new map moves them. Placed the old
-            # way, only its bar 1 does, which provenance keeps as a scalar (provenance.SCALARS).
-            _stamp(song, target, "drums transcribe", [*parts.values(), kit, heard, the_map])
+            # way, only its bar 1 does, which provenance keeps as a scalar (provenance.SCALARS),
+            # and what was heard is not its input either: that MIDI is made from the detections
+            # as they fired, so the attacks (beats.py, placement.py) never reach it.
+            _stamp(song, target, "drums transcribe",
+                   [*parts.values(), kit, *((heard, the_map) if clock else ())])
             _say(f"→ {target}  ({len(performance.hits)} hits)")
             _mark(song, "drums_midi", "wip")
             continue
@@ -600,7 +603,8 @@ def cmd_drums_transcribe(args: argparse.Namespace) -> int:
         write_drum_midi(target, performance, load_drum_map(song.drum_map, project))
         if not args.file:
             heard = _keep_heard(song, report.heard, merged=False, offset=offset, stems=[stem])
-            _stamp(song, target, "drums transcribe", [stem, heard, the_map])
+            _stamp(song, target, "drums transcribe",
+                   [stem, *((heard, the_map) if clock else ())])
         _say(f"→ {target}  ({len(performance.hits)} hits)")
         _mark(song, "drums_midi", "wip")
     return 0

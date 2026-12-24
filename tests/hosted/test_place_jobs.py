@@ -214,14 +214,15 @@ def test_a_song_placed_its_own_way_is_left_alone_until_it_says_map(client, data_
     """A usable map and what was heard are not enough: the map's placement scored worse on
     Manlio than the transcription's own, so it waits for the song to ask -- and then places the
     take by the map straight away, with nothing listened to again."""
-    from rambass.transcribe import NOT_BY_MAP
-
     make(data_dir, raw=False)
     put(store, HEARD_PATH, heard_bytes(tmp_path))
     put(store, MAP, map_bytes())
     assert jobs.wait_idle(30)
     assert not rows(jobs) and not store.path(MANLIO, RAW).exists()
-    assert place_jobs.needs(store.song(*MANLIO.split("/"))) == NOT_BY_MAP
+    said = place_jobs.needs(store.song(*MANLIO.split("/")))
+    assert said == place_jobs.NOT_BY_MAP
+    # Plain words for a bandmate: the site has no control for it, so no song.yaml key.
+    assert "placement" not in said and ":" not in said
 
     store.edit_song(MANLIO, lambda s: setattr(s, "drum_placement", "map"), author="Ada",
                     base_version=store.version(MANLIO, "song.yaml"))

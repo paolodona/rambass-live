@@ -320,6 +320,10 @@ than the transcription's own placement (consolidated errors 168 -> 211, restored
 `drums-restored.mid`), against an answer key made from the old placement. That stays open until a
 part placed by the map has been reviewed; until then a map being there must not change anybody's
 drums, and `drums_place` does nothing for a song that has not asked (docs/transcription-lessons.md).
+The recommendation, which is Paolo's to act on: set it for Tutti In Fila (no review to lose; quantised
+p90 46.9 -> 23.2 ms through the map's clock, 267 -> 33 hits off the grid) and leave Manlio until it is
+re-reviewed. It goes in the server's song.yaml (the server is its master); the site has no control for
+it, and asked for a song that has not opted in `drums_place` says so without naming the key.
 
 *Why the whole placement moved to the site, not only a staleness flag.* Everything after listening
 is pure: the clock is numpy, and `clean_merged_hits` (side-stick hats, cymbal runs, hat pairs,
@@ -340,14 +344,22 @@ microsecond). Without the declaration or a usable map (bar 1 alone, or under one
 on the site and the PC's old placement stands. Measured on the real stems: the unquantised part lands
 6.8 / 11.8 ms (median / p90, flux detector) from the stretched original on Manlio and 7.8 / 11.0 on
 Tutti In Fila, against 20.8 / 52.5 and 19.9 / 61.0 placed the old way; an independent time-domain
-detector reads Manlio 7.2 / 23.0, and the finished part misses 15 ms on both songs (~25 ms p90, the
-floor for an on-grid part against a warp that keeps the groove). See docs/transcription-lessons.md.
+detector reads Manlio 7.2 / 23.0, and the finished part misses 15 ms on both songs: on Manlio that is
+the floor for an on-grid part against a warp that keeps the groove, on Tutti In Fila the sixteenths the
+drummer plays ahead of an even division of the beat, which the fixed grid removes on purpose. See
+docs/transcription-lessons.md.
 
 *Deploy note.* `placement.py` holds the clock and the attack snap, not `align.py`/`beats.py`, which
 are the code fingerprint of `align fit` and `align warp`: code added there for the transcription would
 refit and re-warp every song on deploy for nothing. This deploy does change `beats.py` (the fitter's
 second centre, which moves Manlio's last beats and a few of Tutti In Fila's), so every stamped map is
-due a refit once, and a warp follows where the map actually changed.
+due a refit once, and a warp follows where the map actually changed. A take placed the old way no
+longer counts `align.py`/`placement.py` as its code nor `drums-detected.yaml`/`align.yaml` as inputs
+(`Step.input_modules`, `Step.only_when_recorded`): `rambass stale` says "the code that makes it
+changed" for those takes once, the site says nothing (it ignores new code), and from then on a new beat
+finder or warp does not reach them. A stamp written before `drums/placement` was watched has no hash
+for it, and every reader (`stale_report`, `place_jobs.due`, `pieces._moved`, `drum_jobs._outdated`)
+reads that as unset through `provenance.fields_moved`, so the deploy marks no song's drums behind.
 
 **The band under the new drums keeps itself current** (`hosted/align_jobs.py`). Paolo, 2026-12-23:
 *"How would my bandmates that don't run it locally do this if a song is out of sync and the warp

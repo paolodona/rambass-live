@@ -35,7 +35,6 @@ from ..transcribe import (
     HEARD_PATH,
     NO_CLOCK,
     NO_HEARD,
-    NOT_BY_MAP,
     load_heard,
     place_song,
 )
@@ -54,6 +53,11 @@ WATCHED = frozenset({MANIFEST_NAME, MAP, HEARD_PATH})
 #: `provenance`'s own list for the take, so a running job starts over on the same changes.
 FIELDS = provenance.step_for(RAW).fields
 SITE = "The site"
+#: The CLI's `transcribe.NOT_BY_MAP` names the song.yaml key; the site has no control for it, so
+#: a bandmate gets the fact without the key.
+NOT_BY_MAP = ("This song's drums are put on the click by the transcription's own reading of the "
+              "beat. Placing them by the beats found in the recording has not been chosen for "
+              "this song, so there is nothing to place.")
 BY_HAND = ("The written-out drums were changed by hand, so they were left where they are. Put "
            "the changes in the drum part instead, then write the drums out again.")
 

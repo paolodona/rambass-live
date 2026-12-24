@@ -752,9 +752,8 @@ def _moved(song: Song, artifact: str, stamps: dict, seen: set[str] | None = None
     out: set[str] = set()
     was = stamp.get("manifest")
     if isinstance(was, dict):
-        for name, now in provenance.manifest_hashes(song, step.fields).items():
-            if was.get(name) != now:
-                out.add(_FIELD_WORDS.get(name.split("/")[0], name))
+        for name in provenance.fields_moved(was, provenance.manifest_hashes(song, step.fields)):
+            out.add(_FIELD_WORDS.get(name.split("/")[0], name))
     for name, before in (stamp.get("inputs") or {}).items():
         # An input that is not here says nothing: stems stay on the PC.
         path = inside(song, song.path(name))

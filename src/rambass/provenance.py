@@ -102,6 +102,23 @@ class Step:
     scalars: tuple[str, ...] = ()
     #: Skip this step entirely for these ``drums.origin`` values.
     skip_origins: tuple[str, ...] = ()
+    #: Modules that made the artifact only when the stamp records the input they read: an
+    #: (input, modules) pair per such input. See :meth:`modules_for`.
+    input_modules: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    #: Declared inputs that make this stale through the cascade only when its stamp records
+    #: them: a command that did not read one this time leaves it out of the stamp.
+    only_when_recorded: tuple[str, ...] = ()
+
+    def modules_for(self, recorded_inputs) -> tuple[str, ...]:
+        """The modules whose code made an artifact stamped with *recorded_inputs*.
+
+        `drums transcribe` reads align.py and placement.py only when the map placed the hits,
+        which is exactly when practice/align.yaml is recorded as its input. Counted always, a
+        new beat finder or warp reported every part placed the old way as made by old code,
+        and every step after it (review of 1c4034b)."""
+        recorded = set(recorded_inputs or ())
+        extra = [m for name, modules in self.input_modules if name in recorded for m in modules]
+        return tuple(dict.fromkeys((*self.modules, *extra)))
 
     def artifact_for(self, slug: str) -> str:
         """The artifact path with ``{slug}`` resolved.
@@ -176,7 +193,11 @@ PIPELINE: tuple[Step, ...] = (
         # the bar-1 anchor out of it is read, and the scalar below is the whole dependency -- a
         # refit that keeps bar 1 cannot move a hit then.
         scalars=("align/bar1",),
-        modules=("transcribe", "analyze", "midiio", "drummap", "align", "placement"),
+        modules=("transcribe", "analyze", "midiio", "drummap"),
+        input_modules=(("practice/align.yaml", ("align", "placement")),),
+        # Placed the old way neither is read: the MIDI is made from the detections as they
+        # fired, so a refit map or new attacks in drums-detected.yaml (beats.py) cannot move it.
+        only_when_recorded=("midi/drums-detected.yaml", "practice/align.yaml"),
         fields=("tempo", "count_in", "bars", "drums/origin", "drums/map",
                 "drums/subdivision", "drums/placement"),
         skip_origins=("a-cappella", "backing-track"),
@@ -486,6 +507,13 @@ def stamp(song, artifact, *, step: str, inputs=()) -> None:
     modules = known.modules if known else ()
     fields = known.fields if known else ()
     declared = known.inputs_for(song) if known else ()
+    recorded = {
+        name: fingerprint(path)
+        for name, path in ((_relative(song, p), p) for p in inputs)
+        if known is None or name in declared
+    }
+    if known:
+        modules = known.modules_for(recorded)
     stamps = read_stamps(song)
     stamps[relative] = {
         "step": step,
@@ -500,11 +528,7 @@ def stamp(song, artifact, *, step: str, inputs=()) -> None:
         # `drums transcribe` went on passing practice/align.yaml after the step
         # had narrowed to the bar-1 anchor, so the whole drum chain reported
         # stale for a refit that could not move a hit. One source of truth.
-        "inputs": {
-            name: fingerprint(path)
-            for name, path in ((_relative(song, p), p) for p in inputs)
-            if known is None or name in declared
-        },
+        "inputs": recorded,
     }
     write_stamps(song, stamps)
 
@@ -558,8 +582,10 @@ def stale_report(song) -> list[Staleness]:
             continue
         artifact = entry.artifact
 
+        read = (stamps.get(artifact) or {}).get("inputs") or {}
         upstream = sorted(
-            name for name in step.inputs_for(song) if name in tainted)
+            name for name in step.inputs_for(song) if name in tainted
+            and (name not in step.only_when_recorded or name in read))
         if upstream:
             # `edited` outranks the cascade. Both mean "rebuild me" to a naive
             # reading, but they demand opposite handling: a stale file is safe
@@ -620,10 +646,11 @@ def _own_verdict(song, step: Step, stamps: dict) -> Staleness:
             "changed since it was built — probably edited by hand. "
             "Re-running the step will discard that; put the edits in "
             "drums.additions / drums.removals so they survive")
-    if recorded.get("code") != code_hash(step.modules):
+    modules = step.modules_for(recorded.get("inputs") or ())
+    if recorded.get("code") != code_hash(modules):
         entry.reasons.append(
             f"the code that makes it changed "
-            f"({', '.join(step.modules)}.py)")
+            f"({', '.join(modules)}.py)")
     was = recorded.get("manifest")
     if step.fields and isinstance(was, dict):
         moved = fields_moved(was, manifest_hashes(song, step.fields))

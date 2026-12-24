@@ -128,7 +128,11 @@ def test_with_no_map_to_place_by_the_old_way_is_used_and_a_new_map_is_not_an_inp
     assert calls == [None]
     stamps = provenance.read_stamps(load_song(cwd_song.directory))
     assert "practice/align.yaml" not in stamps["midi/drums-raw.mid"]["inputs"]
-    assert HEARD_PATH in stamps["midi/drums-raw.mid"]["inputs"]
+    # Nor is what was heard: placed the old way, the MIDI is made from the detections as they
+    # fired, in the same run, and drums-detected.yaml's attacks (beats, placement) never reach
+    # it -- recorded, a change to the beat finder would cascade into every such part (review
+    # of 1c4034b).
+    assert HEARD_PATH not in stamps["midi/drums-raw.mid"]["inputs"]
 
 
 def test_no_map_asks_for_the_old_placement_on_purpose(parts, cwd_song, monkeypatch):
@@ -242,3 +246,27 @@ def test_placing_again_does_not_report_what_it_never_listened_for(parts, cwd_son
                           transcribe.Heard(hits=heard_on_beats(cwd_song, amap), merged=True))
     _target, report = place_song(cwd_song, GENERAL_MIDI)
     assert "rejected" not in report.summary()
+
+
+@pytest.mark.parametrize("by_map", [False, True])
+def test_the_beat_finder_and_the_warp_are_code_of_a_part_only_when_the_map_placed_it(
+        parts, cwd_song, monkeypatch, by_map):
+    """Review of 1c4034b: placed the transcription's own way a part reads nothing of align.py
+    or placement.py, so a new version of either must not report it, and every part after it,
+    as made by old code. Placed by the map, it must."""
+    if by_map:
+        cwd_song = by_the_map(cwd_song)
+    amap = beat_map(cwd_song)
+    write_map(cwd_song, amap)
+    monkeypatch.setattr(transcribe, "transcribe_parts",
+                        fake_parts(heard_on_beats(cwd_song, amap), []))
+    assert main(["drums", "transcribe", cwd_song.slug]) == 0
+    song = load_song(cwd_song.directory)
+    assert {e.artifact: e.state for e in provenance.stale_report(song)}[
+        "midi/drums-raw.mid"] == "ok"
+
+    real = provenance.code_hash
+    monkeypatch.setattr(provenance, "code_hash", lambda modules: real(modules) + (
+        "-new" if {"align", "placement"} & set(modules) else ""))
+    entry = {e.artifact: e for e in provenance.stale_report(song)}["midi/drums-raw.mid"]
+    assert (entry.state == "stale") is by_map, entry.reasons

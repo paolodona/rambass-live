@@ -166,12 +166,34 @@ the rendered warp so WSOLA's own transient shift is out of it, agrees: Manlio
 flux's, and Manlio does not meet the target. The **finished part misses 15 ms on both
 songs**: 9.6 / 25.0 on Manlio and 10.5 / 26.0 on Tutti In Fila (own placement
 9.9 / 26.9 and 12.8 / 55.8). Every grid beat against the stretched original is
-already 9.5 / 25.1 and 8.9 / 22.3, because the warp keeps the groove (lam 1) and
-quantising takes it out, so ~25 ms p90 is the floor for any on-grid part -- a
-reason, not a pass. "On the grid" means within `drums clean`'s tolerance: a hit
+already 9.5 / 25.1 and 8.9 / 22.3 through the rendered warp, because the warp
+keeps the groove (lam 1) and quantising takes it out -- a reason, not a pass.
+Through the map's own clock (kick+snare part-stem onsets, refit map) every grid
+beat is 7.2 / 18.7 on Manlio and 5.8 / 16.0 on Tutti In Fila, and that floor
+explains **Manlio only**: its quantised part is 6.7 / 19.0, on-beat hits 6.8 /
+18.9. Tutti In Fila's part is 7.4 / 23.2 with its on-beat hits at the floor (5.7 /
+15.8); the rest is the **sixteenths**, played ahead of an even division of the
+beat -- the `e` 10.8 / 35.8 ms (signed -6.6), the `&` 7.1 / 21.6 (-4.9), the `a`
+13.7 / 30.7 (-13.7) -- and the worst tenth of the part's hits sat 0.2 ms from the
+stem onset before `drums clean` moved them a median 26.4 ms onto the slot. That
+is the drummer's feel inside the beat, which a per-beat map cannot carry and
+the fixed, even grid removes on purpose (settled above). Manlio's triplets at 60
+BPM have no such lean (the last triplet -1.9 ms). Not a placement fault; do not
+"fix" it in the map. "On the grid" means within `drums clean`'s tolerance: a hit
 more than 0.35 of a step from a line stays where it was played (Manlio's
 quantised part: 83 of 1,109 hits off the triplet grid by over 1 ms placed its
-own way, 88 of 1,110 by the map; Tutti In Fila 267 of 1,829 -> 36 of 1,826).
+own way, **95 of 1,110 by the refit map -- the map adds 12**, restored 40 of
+1,126 -> 52 of 1,136, up to 20.8 ms off even a 1/24 grid; Tutti In Fila 267 of
+1,829 -> 33 of 1,826, restored 0 both ways).
+
+**Which songs should be placed by the map is Paolo's call, song by song, and the
+recommendation is:** Tutti In Fila **yes** (no review to lose; its quantised part
+goes from 8.8 / 46.9 to 7.4 / 23.2 ms through the clock (the review read 8.4 / 56.1
+-> 6.8 / 22.3 with its onset set) and from 267 hits off the
+grid to 33), Manlio **not yet** (its reviewed part is keyed to the old placement,
+331 / 210 / 47 against 313 / 168 / 3; re-review a map-placed part first). The
+switch is `drums.placement: map` in the **server's** song.yaml (the server is its
+master; the repo copy does not reach it) and the site has no control for it.
 
 **What was heard is kept, and for a song placed by the map the site places it
 again.** The listening half of `drums transcribe` (librosa) writes
@@ -184,9 +206,17 @@ immutable recording. The placing half (`transcribe.place_heard`, then
 declare `placement: map`. For one that does, the job is queued by itself when
 the map, what was heard or the tempo changes (and when the declaration is made)
 -- never over a take changed by hand or one nothing stamped, and new code alone
-is no reason. `drums-raw.mid` records `practice/align.yaml` as an input when the
-map placed it, so `rambass stale` says so when the map moves; placed the
-transcription's own way it still records only bar 1. `placement.py` holds the
+is no reason. `drums-raw.mid` records `practice/align.yaml` and
+`drums-detected.yaml` as inputs, and counts `align.py`/`placement.py` as its
+code, **only when the map placed it** (`Step.input_modules`,
+`Step.only_when_recorded`), so `rambass stale` says so when the map moves;
+placed the transcription's own way it records only bar 1 and the stems, and a
+new beat finder or warp does not reach it through the code or the cascade. Every
+reader of a stamp's song.yaml hashes goes through `provenance.fields_moved` (a
+field the stamp predates is unset, not changed): `stale_report`, the place job,
+the song page (`pieces._moved`) and the drum jobs (`drum_jobs._outdated`) -- the
+song page missing it put a false "made before the last changes to the drum
+settings" on every transcribed song. `placement.py` holds the
 clock and the attack snap rather than `align.py`/`beats.py` on purpose: those
 are in the code fingerprint of the site's `align fit` and `align warp` steps,
 and code added there for the transcription would refit and re-warp every song on

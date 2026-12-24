@@ -716,3 +716,24 @@ def test_a_field_a_stamp_predates_is_not_a_change_while_it_is_unset(song):
     entry = {s.artifact: s for s in stale_report(song)}["midi/drums-raw.mid"]
     assert entry.state == "stale"
     assert any("drums/placement" in reason for reason in entry.reasons)
+
+
+def test_the_song_page_agrees_a_field_a_stamp_predates_is_unset(song):
+    """The review of 1c4034b: `stale_report` and the place job learnt the rule above, but the
+    song page (`pieces._behind`) still compared hash against hash, so after the deploy every
+    transcribed song said its drum part "was made before the last changes to the drum
+    settings" -- reproduced on a copy of Manlio's stamps."""
+    from rambass.manifest import save_song
+    from rambass.pieces import _behind
+    from rambass.provenance import write_stamps
+
+    raw = _touch(song.directory / "midi" / "drums-raw.mid")
+    stamp(song, raw, step="drums transcribe", inputs=[])
+    stamps = read_stamps(song)
+    del stamps["midi/drums-raw.mid"]["manifest"]["drums/placement"]
+    write_stamps(song, stamps)
+    assert _behind(song, raw, "The drum part") == []
+
+    song.drum_placement = "map"
+    save_song(song)
+    assert _behind(song, raw, "The drum part")

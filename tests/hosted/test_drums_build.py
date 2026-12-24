@@ -225,3 +225,24 @@ def test_a_song_without_a_part_says_what_is_missing(client, jobs, data_dir):
     make(data_dir, raw=False)
     row = run(jobs, MANLIO)
     assert row.state == "failed" and "recording first" in row.message
+
+
+def test_a_field_a_stamp_predates_does_not_rebuild_the_part(song):
+    """The review of 1c4034b: `drums/placement` joined the transcribe step's watch list, and
+    every take stamped before it has no hash for it. Unset then and unset now is no change, or
+    the first deploy rebuilds every song's part from a take nobody touched. Set, it is one."""
+    from rambass.hosted.drum_jobs import _outdated
+    from rambass.provenance import read_stamps, stamp, write_stamps
+
+    path = song.path(RAW)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"take")
+    stamp(song, path, step="drums transcribe", inputs=[])
+    stamps = read_stamps(song)
+    del stamps[RAW]["manifest"]["drums/placement"]
+    write_stamps(song, stamps)
+    assert not _outdated(song, RAW, read_stamps(song))
+
+    song.drum_placement = "map"
+    save_song(song)
+    assert _outdated(song, RAW, read_stamps(song))

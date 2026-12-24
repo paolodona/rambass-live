@@ -274,9 +274,8 @@ def _outdated(song: Song, path: str, stamps: dict, *, moved: bool = False) -> bo
     if moved or step is None:
         return moved
     fields = was.get("manifest")
-    if isinstance(fields, dict) and any(
-            fields.get(name) != now
-            for name, now in provenance.manifest_hashes(song, step.fields).items()):
+    if isinstance(fields, dict) and provenance.fields_moved(
+            fields, provenance.manifest_hashes(song, step.fields)):
         return True
     inputs = was.get("inputs")
     return isinstance(inputs, dict) and any(
