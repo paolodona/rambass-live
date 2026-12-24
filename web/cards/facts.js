@@ -19,7 +19,7 @@ const LABELS = {
   tuning: ['Tuning at the gig', ''],
   recording_key: ['Key the album recording sounds in', 'What you hear on the record, for example C#m. With the key above it says how far the recording is moved to sound like the gig. Empty: the tunings say it.'],
   recording_tuning: ['Tuning of the album recording', 'The recording is shifted by the difference, so it sounds like the gig.'],
-  drum_placement: ['How the new drums go on the click', 'By the beats found in the recording, the new part lines up with the stretched original beat for beat. The drums are placed again straight away, with nothing listened to again; a part changed by hand is left alone.'],
+  drum_placement: ['How the new drums go on the click', 'By the beats found in the recording, the new part lines up with the stretched original beat for beat. Keep the transcription\'s own reading only for a part that was reviewed on it. A change places the drums again straight away, with nothing listened to again; a part changed by hand is left alone.'],
   notes: ['Notes', ''],
 };
 /** Songs whose drums are finished already have nothing to place. */

@@ -738,7 +738,7 @@ def place_song(song, drum_map):
     from .project import ProjectError
 
     source = song.path(*HEARD_PATH.split("/"))
-    if song.drum_placement != "map":
+    if not song.places_by_map:
         raise ProjectError(NOT_BY_MAP)
     heard = load_heard(source)
     if heard is None or song.drums_origin in ("backing-track", "a-cappella"):

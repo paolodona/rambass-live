@@ -53,9 +53,9 @@ BACKBEAT_ARTICULATIONS = ("", "sidestick", "snare")
 
 #: The keywords ``sections[].hats`` accepts besides an explicit mask.
 HAT_PATTERNS = ("run", "shuffle")
-#: ``drums.placement``: "" is the transcription's own reading of the take, ``map`` is through
-#: practice/align.yaml (see ``Song.drum_placement``).
-PLACEMENTS = ("", "map")
+#: ``drums.placement``: "" (the default) and ``map`` place the hits through practice/align.yaml,
+#: ``own`` by the transcription's own reading of the take (see ``Song.places_by_map``).
+PLACEMENTS = ("", "map", "own")
 
 
 def hat_slots(
@@ -463,15 +463,17 @@ class Song:
     #: settled by ear once; a `--backbeat-velocity` flag is whoever last typed a
     #: command, and the next re-run drops silently back to the floor.
     drum_backbeat_velocity: int = 0
-    #: How the transcription puts what it heard on the grid. "" (the default) is its own reading
-    #: of the take: bar 1, the band's pulse over 10 s windows, the anchor nudge and the parity
-    #: check. ``map`` is through ``practice/align.yaml``, the map the warp stretches the original
-    #: by (:func:`~rambass.placement.grid_clock`), so the new part and the stretched original
-    #: agree about where every beat is. Opt-in per song, and not because the map is worse:
-    #: Manlio, the one song with a reviewed part, scored 170 -> 211 consolidated errors placed
-    #: by the map, against an answer key made from the old placement, so the question stays open
-    #: until a part placed by the map is reviewed (review of d88bff0). Here and not in a flag
-    #: for the reason the subdivision is: the site's ``drums_place`` job follows it too.
+    #: How the transcription puts what it heard on the grid. "" (the default, also spelt ``map``)
+    #: is through ``practice/align.yaml``, the map the warp stretches the original by
+    #: (:func:`~rambass.placement.grid_clock`), so the new part and the stretched original agree
+    #: about where every beat is; with no usable map it falls back to the transcription's own
+    #: reading. ``own`` is always that reading: bar 1, the band's pulse over 10 s windows, the
+    #: anchor nudge and the parity check. One rule for every song (Paolo, 2026-12-24); ``own``
+    #: exists for a part reviewed on the old placement. On Manlio the map scored 3 -> 47 against
+    #: that review, and it was measured why: the section vote tipping in two sections (one tom
+    #: from slot 5.38 to 5.0 made 2 bars of 6 into 3 in theme-finale), not hits put in the wrong
+    #: place -- there the map sits closer to the slots. Here and not in a flag for the reason
+    #: the subdivision is: the site's ``drums_place`` job follows it too.
     drum_placement: str = ""
     #: Fixed per-instrument velocities and a downbeat lift, same argument as
     #: `backbeat_velocity` above. `quantize.shape_velocities`'s own reasoning is
@@ -763,8 +765,8 @@ class Song:
                 )
         if self.drum_placement not in PLACEMENTS:
             out.append(
-                f"drums.placement is {self.drum_placement!r}; expected \"map\" (through "
-                "practice/align.yaml) or nothing (the transcription's own placement)"
+                f"drums.placement is {self.drum_placement!r}; expected \"own\" (the "
+                "transcription's own placement) or nothing (through practice/align.yaml)"
             )
         if not 0 <= self.drum_backbeat_velocity <= 127:
             out.append(
@@ -959,6 +961,11 @@ class Song:
 
     def drum_midi_path(self, variant: str = "quantized") -> Path:
         return self.path("midi", f"drums-{variant}.mid")
+
+    @property
+    def places_by_map(self) -> bool:
+        """Are the hits put on the grid through practice/align.yaml (when it is usable)?"""
+        return self.drum_placement != "own"
 
     def best_drum_midi(self) -> Path:
         """The most finished drum variant that exists, for the Reaper project.

@@ -1,10 +1,11 @@
 // The song facts form, without the form: what to show, what is wrong, what to send. Pure.
 export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'tuning', 'recording_key', 'recording_tuning', 'drum_placement', 'notes'];
 
-/** How the drums go on the click (`drums.placement`): the transcription's own reading of the beat,
- *  or the beats found in the recording -- the map the original is stretched by, so the new part
- *  and the stretched original cannot disagree about where the beats are. */
-export const PLACEMENTS = [['', 'By the transcription\'s own reading of the beat'], ['map', 'By the beats found in the recording']];
+/** How the drums go on the click (`drums.placement`): by the beats found in the recording (the
+ *  default) -- the map the original is stretched by, so the new part and the stretched original
+ *  cannot disagree about where the beats are -- or, for a part reviewed on it, the
+ *  transcription's own reading of the beat. */
+export const PLACEMENTS = [['', 'By the beats found in the recording'], ['own', 'By the transcription\'s own reading of the beat']];
 
 /** Semitones from standard, as the dropdown offers them. */
 export const TUNINGS = [['0', 'Standard'], ['-1', 'Half a step down'], ['-2', '1 step down'],

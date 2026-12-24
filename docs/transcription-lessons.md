@@ -268,7 +268,14 @@ last bar before a change, so that bar is worth a listen. A hat somebody hears
 there is an ordinary `swap-hit` note in the review console, which already handles
 it well.
 
-## Placing the hits by the beat map (24 Dec 2026) -- open, opt-in
+## Placing the hits by the beat map (24 Dec 2026) -- every song
+
+**Settled later the same day:** the map places every song (`drums.placement: own` keeps the old
+way), and every hit is snapped onto the grid. Manlio's 47 below were taken apart: 4 are review
+edits that lost their hit, most of the rest is the section vote tipping in theme-finale (one tom
+from slot 5.38 to 5.0: 2 odd bars of 6 become 3) and in 34-40, stamped into every repetition. In
+those bars the map sits closer to the slots than the old placement. Snapping the far hits moved
+Manlio's own-placement score 3 -> 5. What follows is the record of the day's measurements.
 
 `transcribe_parts` places hits with a reading of its own -- bar 1 out of
 `practice/align.yaml`, `dewander` over 10 s windows, `best_anchor_shift`,

@@ -195,11 +195,28 @@ def test_placing_says_what_is_missing_in_a_sentence(cwd_song):
     assert "Find the beats" in str(no_map.value) and "/" not in str(no_map.value)
 
 
-# ── opt-in (review of d88bff0) ───────────────────────────────────────────
-def test_a_usable_map_alone_does_not_change_how_the_drums_are_placed(parts, cwd_song,
-                                                                    monkeypatch):
-    """The blocker of the review: with the map placing by default, Manlio's next
-    re-transcription would have gone from 3 errors after Paolo's edits to 47."""
+# ── by the map unless the song says otherwise (2026-12-24) ────────────────
+def test_a_usable_map_places_the_drums_by_default(parts, cwd_song, monkeypatch):
+    """Paolo, 2026-12-24: one rule for every song. Manlio's 47 were measured to be the section
+    vote tipping in two sections (one tom moved from slot 5.38 to 5.0 turned 2 bars of 6 into 3),
+    not hits the map put in the wrong place: there the map sits closer to the slots."""
+    amap = beat_map(cwd_song)
+    write_map(cwd_song, amap)
+    calls = []
+    monkeypatch.setattr(transcribe, "transcribe_parts",
+                        fake_parts(heard_on_beats(cwd_song, amap), calls))
+    assert main(["drums", "transcribe", cwd_song.slug]) == 0
+    assert calls and calls[0] is not None
+    stamps = provenance.read_stamps(load_song(cwd_song.directory))
+    assert "practice/align.yaml" in stamps["midi/drums-raw.mid"]["inputs"]
+
+
+def test_a_song_that_says_own_is_placed_the_transcriptions_way(parts, cwd_song, monkeypatch):
+    """`drums.placement: own` keeps a song whose review was done on the old placement on it."""
+    from rambass.manifest import save_song
+
+    cwd_song.drum_placement = "own"
+    save_song(cwd_song)
     amap = beat_map(cwd_song)
     write_map(cwd_song, amap)
     calls = []
@@ -207,25 +224,26 @@ def test_a_usable_map_alone_does_not_change_how_the_drums_are_placed(parts, cwd_
                         fake_parts(heard_on_beats(cwd_song, amap), calls))
     assert main(["drums", "transcribe", cwd_song.slug]) == 0
     assert calls == [None]
-    stamps = provenance.read_stamps(load_song(cwd_song.directory))
-    assert "practice/align.yaml" not in stamps["midi/drums-raw.mid"]["inputs"]
     # What was heard is still kept, so switching the song to the map later needs no listening.
     assert load_heard(cwd_song.path(*HEARD_PATH.split("/"))) is not None
 
 
-def test_one_run_can_ask_for_the_map_without_declaring_it(parts, cwd_song, monkeypatch):
+def test_one_run_can_place_the_transcriptions_way(parts, cwd_song, monkeypatch):
     amap = beat_map(cwd_song)
     write_map(cwd_song, amap)
     calls = []
     monkeypatch.setattr(transcribe, "transcribe_parts",
                         fake_parts(heard_on_beats(cwd_song, amap), calls))
-    assert main(["drums", "transcribe", cwd_song.slug, "--map"]) == 0
-    assert calls and calls[0] is not None
+    assert main(["drums", "transcribe", cwd_song.slug, "--no-map"]) == 0
+    assert calls == [None]
 
 
 def test_a_song_placed_its_own_way_is_not_placed_by_the_map_again(cwd_song):
     from rambass.drummap import GENERAL_MIDI
+    from rambass.manifest import save_song
 
+    cwd_song.drum_placement = "own"
+    save_song(cwd_song)
     write_map(cwd_song, beat_map(cwd_song))
     transcribe.save_heard(cwd_song.path(*HEARD_PATH.split("/")),
                           transcribe.Heard(hits=[Hit("kick", 1.0, 100)]))
@@ -254,8 +272,12 @@ def test_the_beat_finder_and_the_warp_are_code_of_a_part_only_when_the_map_place
     """Review of 1c4034b: placed the transcription's own way a part reads nothing of align.py
     or placement.py, so a new version of either must not report it, and every part after it,
     as made by old code. Placed by the map, it must."""
-    if by_map:
-        cwd_song = by_the_map(cwd_song)
+    if not by_map:
+        from rambass.manifest import save_song
+
+        cwd_song.drum_placement = "own"
+        save_song(cwd_song)
+        cwd_song = load_song(cwd_song.directory)
     amap = beat_map(cwd_song)
     write_map(cwd_song, amap)
     monkeypatch.setattr(transcribe, "transcribe_parts",

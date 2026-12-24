@@ -120,8 +120,9 @@ and 9.4/26.3 -> 9.2/25.6. Five anchors move on Manlio, seven on Tutti In Fila
 bar 78, but 5 loses Tutti In Fila by ~140 ms for seventy bars, so the tracker's
 sensitivity to it is chaotic and a number there would be tuned to one song.
 
-A seventh is **open, not settled**: **placing the transcribed hits on the grid
-through the same map** (`drums.placement: map`, per song, off by default). The
+A seventh is settled (2026-12-24): **the transcribed hits are placed on the grid
+through the same map, for every song** (`drums.placement`, default; `own` keeps
+a song on the old placement). The
 transcriber places hits with a reading of its own -- bar 1, `dewander` (the pulse
 over 10 s windows), `best_anchor_shift`, `parity_advice` -- and that second
 reading sits a steady ~30 ms from the map the warp uses. With `placement: map`,
@@ -138,21 +139,21 @@ envelope (`placement.attacks`), and that is what a map places and what is kept;
 side-stick evidence is still measured where the detector fired. Do not replace
 `ATTACK_LEAD` with a tuned number.
 
-**Why it is opt-in: it made Manlio's review score worse, and that is unresolved.**
-Against `drums-restored.mid`, by the class-at-slot scorer of
-`tests/test_manlio_regression.py` through the site's own chain: old placement
-313 / 168 / 3 errors (quantised / consolidated / restored), by the map 332 / 211
-/ 47 -- and 331 / 210 / 47 after the fitter fix above, so bar 78 was not the
-cause. The answer key is the old placement's own output plus Paolo's edits, and
-the control says the scorer can see that: moving the *old* placement by -10 ms
-with no new information cost 32 consolidated errors (170 -> 202 in that run,
-whose baseline read 170 where the review's re-run reads 168), +10 ms cost 9. At the quantised level the two placements differ in 12-15 slots out of
-~1,100 and consolidate's vote spreads those coin flips across repeated bars (tom
-against hat at 2.667 in bars 67-77, kick 1.667 against tom 2.333 in 34-40). That
-is a reason to doubt the score, not a result: it needs Manlio reviewed against a
-part placed by the map. Until then a usable map alone changes nobody's drums,
-and the next plain re-transcription of Manlio must keep its reviewed result
-(byte-identical to the old placement). `--map` asks for it for one run.
+**Why every song, although Manlio's score got worse.** Paolo, 2026-12-24: one rule
+for every song. Against `drums-restored.mid`, by the class-at-slot scorer of
+`tests/test_manlio_regression.py` through the site's own chain, old placement
+313 / 168 / 3 errors (quantised / consolidated / restored), by the map 331 / 210 /
+47 -- and it was taken apart difference by difference: only 4 of the 47 are review
+edits that lost their hit; most are **consolidate's vote tipping** in two sections,
+then stamped into every repetition. In theme-finale one tom the old placement left
+off the grid at slot 5.38 lands on 5.0, which makes 2 odd bars of 6 into 3 and puts
+a tom on 2.667 of every odd bar; in 34-40 the same with kick 1.667 against tom
+2.333. In those bars the map puts the hits *closer* to the slots (5.00 and 2.99
+against 5.08 and 3.13). So it is a knife-edge vote, not misplaced hits -- and the
+answer key is the old placement's own vote, accepted by ear. Manlio's reviewed part
+is not touched by this: the site has no `drums-detected.yaml` for it, so nothing
+re-places it, and a song reviewed on the old placement can say `own` in Song facts
+before it is written out again. `--no-map` places the old way for one run.
 
 Gauge, stretched original vs the part's kick and snare, median / p90 (flux
 detector, through the rendered warp): unquantised part 6.8 / 11.8 ms on Manlio
@@ -179,23 +180,21 @@ stem onset before `drums clean` moved them a median 26.4 ms onto the slot. That
 is the drummer's feel inside the beat, which a per-beat map cannot carry and
 the fixed, even grid removes on purpose (settled above). Manlio's triplets at 60
 BPM have no such lean (the last triplet -1.9 ms). Not a placement fault; do not
-"fix" it in the map. "On the grid" means within `drums clean`'s tolerance: a hit
-more than 0.35 of a step from a line stays where it was played (Manlio's
+"fix" it in the map. **Every hit of the part is on the grid** (Paolo, 2026-12-24: the
+MIDI goes on to a humaniser, EZdrummer 3 or BFD3, so mechanical is right): `drums
+clean` and the site snap a hit further than the 0.35-step tolerance too, and name it
+(`quantize` report `far`) so its slot gets a look; `--keep-off-grid` is the old
+behaviour. Snapping them moved Manlio's score 3 -> 5. Before that a hit more than
+0.35 of a step from a line stayed where it was played (Manlio's
 quantised part: 83 of 1,109 hits off the triplet grid by over 1 ms placed its
 own way, **95 of 1,110 by the refit map -- the map adds 12**, restored 40 of
 1,126 -> 52 of 1,136, up to 20.8 ms off even a 1/24 grid; Tutti In Fila 267 of
 1,829 -> 33 of 1,826, restored 0 both ways).
 
-**Which songs should be placed by the map is Paolo's call, song by song, and the
-recommendation is:** Tutti In Fila **yes** (no review to lose; its quantised part
-goes from 8.8 / 46.9 to 7.4 / 23.2 ms through the clock (the review read 8.4 / 56.1
--> 6.8 / 22.3 with its onset set) and from 267 hits off the
-grid to 33), Manlio **not yet** (its reviewed part is keyed to the old placement,
-331 / 210 / 47 against 313 / 168 / 3; re-review a map-placed part first). The
-switch is `drums.placement: map` in the **server's** song.yaml (the server is its
-master; the repo copy does not reach it), and it is set on the site in Song facts
-("How the new drums go on the click", the facts PATCH's `drum_placement`), which
-places the take straight away through `drums_place`.
+How a song is placed is set on the site in Song facts ("How the new drums go on the
+click", the facts PATCH's `drum_placement`: "" by the beats, `own` the old way) and
+lives in the **server's** song.yaml (the server is its master); a change places the
+take straight away through `drums_place`.
 
 **What was heard is kept, and for a song placed by the map the site places it
 again.** The listening half of `drums transcribe` (librosa) writes
@@ -204,8 +203,8 @@ recording, at its attack, names and velocities final. It is the **third**
 seconds exception, with align.yaml's reason -- the seconds name moments of an
 immutable recording. The placing half (`transcribe.place_heard`, then
 `clean_merged_hits`, all pure) is `rambass drums place` and the site's
-`drums_place` job (`hosted/place_jobs.py`), and both refuse a song that does not
-declare `placement: map`. For one that does, the job is queued by itself when
+`drums_place` job (`hosted/place_jobs.py`), and both refuse a song that says
+`placement: own`. For every other song the job is queued by itself when
 the map, what was heard or the tempo changes (and when the declaration is made)
 -- never over a take changed by hand or one nothing stamped, and new code alone
 is no reason. `drums-raw.mid` records `practice/align.yaml` and

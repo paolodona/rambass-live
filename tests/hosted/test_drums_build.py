@@ -246,3 +246,34 @@ def test_a_field_a_stamp_predates_does_not_rebuild_the_part(song):
     song.drum_placement = "map"
     save_song(song)
     assert _outdated(song, RAW, read_stamps(song))
+
+
+def test_every_hit_of_the_part_is_on_the_grid(data_dir, project, monkeypatch, capsys):
+    """Paolo, 2026-12-24: the part goes to a humaniser (EZdrummer 3, BFD3), so it is strictly on
+    the grid. A hit further than 0.35 of a step from a slot used to be left where it was played
+    -- 24 of Manlio's final 1126 hits, 267 of Tutti In Fila's quantised take placed the old way.
+    Snapped, Manlio's score against the reviewed part moved 3 -> 5. It is still named, so its
+    slot gets a look."""
+    song = make(data_dir, raw=False)
+    timeline = song.timeline()
+    step = 60.0 / song.bpm / song.drum_subdivision
+    far = timeline.bar_beat_to_seconds(5, 2.0) + 0.45 * step
+    take = DrumPerformance([Hit("kick", timeline.bar_beat_to_seconds(bar, 1.0), 100)
+                            for bar in range(1, 17)] + [Hit("tom_low", far, 90)],
+                           timeline, "take")
+    song.path("midi").mkdir(exist_ok=True)
+    write_drum_midi(song.path(RAW), take, load_drum_map(song.drum_map, None))
+    built = build(load_song(song.dir), project)
+
+    def off_grid(data):
+        path = song.path("midi", "check.mid")
+        path.write_bytes(data)
+        part = read_drum_midi(path, load_drum_map(song.drum_map, None))
+        return [h for h in part.hits
+                if abs(h.time / step - round(h.time / step)) * step > 0.002]
+
+    assert off_grid(built.files[QUANTIZED]) == []
+    commands(monkeypatch, project, song, "clean")
+    assert song.path(QUANTIZED).read_bytes() == built.files[QUANTIZED]
+    said = capsys.readouterr().out
+    assert "tom_low" in said and "check" in said

@@ -128,7 +128,7 @@ class Facts(BaseModel):
     notes: str | None = Field(default=None, max_length=20_000)
     #: How the drums go on the click: "" the transcription's own reading, "map" by the beats
     #: found in the recording (`drums.placement`, `hosted/place_jobs.py`).
-    drum_placement: Literal["", "map"] | None = None
+    drum_placement: Literal["", "map", "own"] | None = None
 
 
 @router.patch("/facts")

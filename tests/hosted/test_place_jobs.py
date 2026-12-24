@@ -208,24 +208,33 @@ def test_a_take_placed_again_still_says_which_stem_it_was_heard_in(client, song,
     assert align_jobs.written_out_from_this_stem(now)
 
 
-# ── opt-in (review of d88bff0) ───────────────────────────────────────────
-def test_a_song_placed_its_own_way_is_left_alone_until_it_says_map(client, data_dir, store, jobs,
-                                                                    tmp_path):
-    """A usable map and what was heard are not enough: the map's placement scored worse on
-    Manlio than the transcription's own, so it waits for the song to ask -- and then places the
-    take by the map straight away, with nothing listened to again."""
-    make(data_dir, raw=False)
+# ── by the map unless the song says otherwise (2026-12-24) ────────────────
+def test_a_song_says_own_and_is_left_alone_until_it_no_longer_does(client, data_dir, store, jobs,
+                                                                   tmp_path):
+    """By the beats is every song's rule; `own` keeps a song whose review was done on the
+    transcription's placement there. Taking it away places the take by the map straight away,
+    with nothing listened to again."""
+    make(data_dir, raw=False, drum_placement="own")
     put(store, HEARD_PATH, heard_bytes(tmp_path))
     put(store, MAP, map_bytes())
     assert jobs.wait_idle(30)
     assert not rows(jobs) and not store.path(MANLIO, RAW).exists()
     said = place_jobs.needs(store.song(*MANLIO.split("/")))
     assert said == place_jobs.NOT_BY_MAP
-    # Plain words for a bandmate: the site has no control for it, so no song.yaml key.
+    # Plain words for a bandmate: chosen in Song facts, so no song.yaml key.
     assert "placement" not in said and ":" not in said
 
-    store.edit_song(MANLIO, lambda s: setattr(s, "drum_placement", "map"), author="Ada",
+    store.edit_song(MANLIO, lambda s: setattr(s, "drum_placement", ""), author="Ada",
                     base_version=store.version(MANLIO, "song.yaml"))
+    assert jobs.wait_idle(30)
+    assert [r.state for r in rows(jobs)] == ["done"]
+    assert len(hits_of(store)) == 64
+
+
+def test_a_song_is_placed_by_the_beats_without_asking(client, data_dir, store, jobs, tmp_path):
+    make(data_dir, raw=False)
+    put(store, HEARD_PATH, heard_bytes(tmp_path))
+    put(store, MAP, map_bytes())
     assert jobs.wait_idle(30)
     assert [r.state for r in rows(jobs)] == ["done"]
     assert len(hits_of(store)) == 64
@@ -238,34 +247,34 @@ def test_placing_by_the_beats_is_chosen_in_song_facts(client, data_dir, store, j
     "by the beats" places the take straight away, as declaring it by hand does."""
     from hosted_helpers import login
 
-    make(data_dir, raw=False)
+    make(data_dir, raw=False, drum_placement="own")
     put(store, HEARD_PATH, heard_bytes(tmp_path))
     put(store, MAP, map_bytes())
     assert jobs.wait_idle(30)
     login(client)
     where = f"/api/v1/songs/{MANLIO}"
     page = client.get(where).json()
-    assert page["facts"]["drum_placement"] == ""
+    assert page["facts"]["drum_placement"] == "own"
 
     response = client.patch(f"{where}/facts", json={"base_version": page["version"],
-                                                    "drum_placement": "map"})
+                                                    "drum_placement": ""})
     assert response.status_code == 200, response.text
-    assert response.json()["facts"]["drum_placement"] == "map"
-    assert store.song(*MANLIO.split("/")).drum_placement == "map"
+    assert response.json()["facts"]["drum_placement"] == ""
+    assert store.song(*MANLIO.split("/")).drum_placement == ""
     assert jobs.wait_idle(30)
     assert [r.state for r in rows(jobs)] == ["done"]
     assert len(hits_of(store)) == 64
 
-    # And back: "" is the transcription's own reading again, and nothing else is accepted.
+    # And back: "own" is the transcription's own reading, and nothing else is accepted.
     version = client.get(where).json()["version"]
     assert client.patch(f"{where}/facts", json={"base_version": version,
                                                 "drum_placement": "grid"}).status_code == 422
-    back = client.patch(f"{where}/facts", json={"base_version": version, "drum_placement": ""})
+    back = client.patch(f"{where}/facts", json={"base_version": version, "drum_placement": "own"})
     assert back.status_code == 200, back.text
-    assert store.song(*MANLIO.split("/")).drum_placement == ""
+    assert store.song(*MANLIO.split("/")).drum_placement == "own"
 
 
 def test_the_sentence_for_a_song_placed_its_own_way_says_where_to_choose(client, data_dir, store):
-    make(data_dir, raw=False)
+    make(data_dir, raw=False, drum_placement="own")
     said = place_jobs.needs(store.song(*MANLIO.split("/")))
     assert "Song facts" in said

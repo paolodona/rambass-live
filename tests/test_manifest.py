@@ -260,17 +260,26 @@ def test_an_accent_velocity_outside_the_midi_range_is_refused(value):
 
 # ── drums.placement ──────────────────────────────────────────────────────────
 #
-# Placing the transcribed hits by the beat map is a per-song decision, declared here so that
-# the next re-transcription and the site's `drums_place` job both follow it (review of
-# d88bff0): on Manlio, the one song with a reviewed part, it scored worse than the
-# transcription's own placement, so a usable map alone must not switch it on.
+# Every song is placed by the beat map (Paolo, 2026-12-24: one rule for every song). `own`
+# keeps a song on the transcription's own placement -- for a part reviewed on it -- and is
+# declared here so the next re-transcription and the site's `drums_place` job both follow it.
 
 
-def test_placement_defaults_to_the_transcriptions_own_and_is_not_written(project):
+def test_placement_defaults_to_the_map_and_is_not_written(project):
     directory = project.songs_dir / "a" / "01-a"
     save_song(Song(slug="a", title="A", bpm=60.0, directory=directory), directory)
-    assert load_song(directory).drum_placement == ""
+    song = load_song(directory)
+    assert song.drum_placement == "" and song.places_by_map
     assert "placement" not in (directory / "song.yaml").read_text(encoding="utf-8")
+
+
+def test_placement_own_round_trips_and_is_not_by_the_map(project):
+    directory = project.songs_dir / "a" / "01-a"
+    save_song(Song(slug="a", title="A", bpm=60.0, directory=directory, drum_placement="own"),
+              directory)
+    song = load_song(directory)
+    assert song.drum_placement == "own" and not song.places_by_map
+    assert not song.problems()
 
 
 def test_placement_by_the_map_round_trips(project):

@@ -149,7 +149,7 @@ the `PUT` routes that take a file.
 | GET `/songs/{album}/{folder}` | `SongPage` |
 | GET `/songs/{album}/{folder}/file?path=&v=` | the bytes; Range; `v`=sha gives immutable caching |
 | GET `/songs/{album}/{folder}/preview?path=` | m4a for an audio file; Range; 202 `{status:"preparing"}` while encoding |
-| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, tuning?, recording_key? ("" clears it), recording_tuning? (semitones or "unknown"), bars?, count_in_bars?, time_signature?, notes?, drum_placement? ("" or "map")}` |
+| PATCH `/songs/{album}/{folder}/facts` | `{base_version, bpm?, key?, tuning?, recording_key? ("" clears it), recording_tuning? (semitones or "unknown"), bars?, count_in_bars?, time_signature?, notes?, drum_placement? ("" by the beats, or "own")}` |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/approval` | body `{fingerprint}`; 409 if it moved |
 | PUT/DELETE `/songs/{album}/{folder}/pieces/{key}/claim` | who is on it; claims never block anybody |
 | POST `/songs/{album}/{folder}/pieces/{key}/comments` | `{text}`; DELETE `/comments/{id}` own only |
@@ -303,29 +303,26 @@ One light job at a time. A job reads files at known versions and writes its outp
 | `pedal_midi` | server | `midi/gx100.mid` |
 | `align_fit` | server | `practice/align.yaml`: the beats of the recording, from the drum stem and, where the drums are silent, the band's (`beats.fit_song`, as `rambass align --fit`). `{"replace": true}` measures over a map changed by hand |
 | `align_warp` | server | `practice/no_drums-aligned.wav` and `practice/drums-aligned.wav`: the band without drums and the original drums, stretched onto the click with one map, one after the other; and `practice/align-check.yaml`, how close the stretched drums land to the part (`align.warp_song`, as `rambass align --warp`) |
-| `drums_place` | server | `midi/drums-raw.mid` from `midi/drums-detected.yaml` (what the PC heard, seconds of the recording) through `practice/align.yaml` (`transcribe.place_song`, as `rambass drums place`), for a song that declares `drums.placement: map` only. `{"replace": true}` places over a take changed by hand |
+| `drums_place` | server | `midi/drums-raw.mid` from `midi/drums-detected.yaml` (what the PC heard, seconds of the recording) through `practice/align.yaml` (`transcribe.place_song`, as `rambass drums place`), for every song that does not say `drums.placement: own`. `{"replace": true}` places over a take changed by hand |
 | `stems`, `drums_transcribe`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes; `drums_transcribe` also sends `midi/drums-detected.yaml` |
 
-**A song can have its drums placed by the map the warp uses, and again when it moves**
+**Every song has its drums placed by the map the warp uses, and again when it moves**
 (`hosted/place_jobs.py`, 2026-12-24). The transcription puts hits on the grid with a reading of its
 own (bar 1, the pulse over 10 s windows, an anchor nudge, a parity check) that sits ~30 ms from the
-map, so the new part and the stretched original disagree about where the beats are. With
-`drums.placement: map` in song.yaml, `drums transcribe` places every hit through
+map, so the new part and the stretched original disagree about where the beats are. Unless song.yaml says
+`drums.placement: own`, `drums transcribe` places every hit through
 `placement.grid_clock` -- the exact inverse of the warp's clock -- when the map is usable. Every
 transcription keeps what it heard as `midi/drums-detected.yaml`, so declaring it later needs no
 listening.
 
-*Why it is opt-in.* On Manlio, the one song with a reviewed part, placing by the map scored worse
-than the transcription's own placement (consolidated errors 168 -> 211, restored 3 -> 47 against
-`drums-restored.mid`), against an answer key made from the old placement. That stays open until a
-part placed by the map has been reviewed; until then a map being there must not change anybody's
-drums, and `drums_place` does nothing for a song that has not asked (docs/transcription-lessons.md).
-The recommendation, which is Paolo's to act on: set it for Tutti In Fila (no review to lose; quantised
-p90 46.9 -> 23.2 ms through the map's clock, 267 -> 33 hits off the grid) and leave Manlio until it is
-re-reviewed. It goes in the server's song.yaml (the server is its master), and is chosen on the site in
-Song facts ("How the new drums go on the click": `drum_placement` "" or "map" in the facts PATCH), which
-places the take straight away; asked for a song that has not opted in, `drums_place` says so without
-naming the key, and says where it is chosen.
+*Every song, since 2026-12-24* (Paolo: one rule for every song). On Manlio, the one song with a reviewed
+part, placing by the map scored worse against `drums-restored.mid` (restored 3 -> 47), and it was taken
+apart: 4 are review edits that lost their hit, and most of the rest is consolidate's vote tipping in two
+sections and stamping the tip into every repetition -- the map puts those hits closer to the slots. So
+the default is the map, and `own` ("By the transcription's own reading of the beat" in Song facts,
+`drum_placement` "own" in the facts PATCH; "" is by the beats) keeps a part reviewed on the old
+placement there. Manlio's reviewed part is untouched either way: the site has no
+`drums-detected.yaml` for it, so nothing re-places it until it is written out again.
 
 *Why the whole placement moved to the site, not only a staleness flag.* Everything after listening
 is pure: the clock is numpy, and `clean_merged_hits` (side-stick hats, cymbal runs, hat pairs,
@@ -336,7 +333,7 @@ be off the warp by exactly the difference -- a flag would only say so until Paol
 So the PC keeps the listening and the site redoes the placing: for a song placed by the map,
 `drums_place` is queued by itself (`jobs.WATCHERS`, after the fit so it places by the new map) when
 the map, what was heard or the tempo/bars/count-in/subdivision/placement change, and at start-up --
-so declaring `placement: map` places the take straight away. Never over a take changed by hand, nor one
+so taking `placement: own` away places the take straight away. Never over a take changed by hand, nor one
 nothing stamped (made before this, or by hand), and new code alone is no reason -- the rule of
 `drum_jobs._outdated`. A tempo change then puts the take right instead of leaving it behind
 (`take_behind`). `midi/drums-raw.mid` placed by the site rests on what was heard and the map; the

@@ -201,7 +201,7 @@ def _clean(song: Song, performance: DrumPerformance) -> DrumPerformance:
         subdivision=song.drum_subdivision, strength=1.0, swing=0.0, tolerance_steps=0.35,
         per_instrument={name: (song.drum_cymbal_subdivision if name in CYMBALS
                                else song.drum_subdivision) for name in DEFAULT_SUBDIVISIONS},
-        force=False))
+        force=True))
     if song.drum_accents or song.drum_downbeat_boost:
         performance = shape_velocities(performance, accents=dict(song.drum_accents),
                                        downbeat_boost=song.drum_downbeat_boost)

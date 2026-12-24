@@ -192,6 +192,7 @@ def quantize(
     skipped = 0
     largest = 0.0
     unresolved: list[UnresolvedHit] = []
+    far: list[UnresolvedHit] = []   # snapped by force from beyond the tolerance
 
     for hit in performance.sorted_hits():
         subdivision = settings.subdivision_for(hit.instrument)
@@ -200,17 +201,20 @@ def quantize(
         step_seconds = _beat_seconds_at(timeline, hit.time) / subdivision
         tolerance = settings.tolerance_steps * step_seconds
 
-        if not settings.force and distance > tolerance:
-            skipped += 1
+        if distance > tolerance:
             bar, beat = timeline.seconds_to_bar_beat(hit.time)
-            unresolved.append(UnresolvedHit(
+            item = UnresolvedHit(
                 bar=bar, beat=round(beat, 3), instrument=hit.instrument,
                 velocity=hit.velocity,
                 distance_ms=round(distance * 1000.0, 1),
                 tolerance_ms=round(tolerance * 1000.0, 1),
-            ))
-            moved.append(hit)
-            continue
+            )
+            if not settings.force:
+                skipped += 1
+                unresolved.append(item)
+                moved.append(hit)
+                continue
+            far.append(item)
 
         new_time = hit.time + (target - hit.time) * settings.strength
         total_shift += abs(new_time - hit.time)
@@ -221,6 +225,7 @@ def quantize(
         "hits": len(moved),
         "left_alone": skipped,
         "unresolved": unresolved,
+        "far": far,
         "mean_shift_ms": round(1000.0 * total_shift / max(len(moved) - skipped, 1), 2),
         "largest_shift_ms": round(1000.0 * largest, 2),
     }

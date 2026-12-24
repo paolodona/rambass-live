@@ -175,6 +175,9 @@ def test_far_hits_are_named_for_review_not_just_counted():
         performance, QuantizeSettings(subdivision=4, force=True)
     )
     assert forced_report["unresolved"] == []
+    # ... but snapped from that far it still gets a look at the slot it landed on (2026-12-24:
+    # every part is snapped, because it goes on to a humaniser).
+    assert [(i.instrument, i.velocity) for i in forced_report["far"]] == [("kick", 77)]
 
 
 def test_cymbals_default_to_a_coarser_grid():

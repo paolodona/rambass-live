@@ -46,7 +46,7 @@ test('the key the album recording sounds in: said, cleared, checked, and on the 
 test('how the drums are placed is a fact: the transcription\'s own reading, or the beats of the recording', async () => {
   const { FIELDS, PLACEMENTS } = await import('../lib/facts.js');
   assert.ok(FIELDS.includes('drum_placement'));
-  assert.deepEqual(PLACEMENTS.map(([v]) => v), ['', 'map']);
+  assert.deepEqual(PLACEMENTS.map(([v]) => v), ['', 'own']);
   const facts = { bpm: 120, time_signature: '4/4', count_in_bars: 2 };
   const form = toForm(facts);
   assert.equal(form.drum_placement, '');

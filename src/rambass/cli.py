@@ -483,17 +483,16 @@ def _write_align(song, anchor: float, report: dict) -> None:
 def _grid_clock(song, args):
     """The beat map's ``recording -> grid`` clock when it is to place the hits, else None.
 
-    Only when asked: ``drums.placement: map`` in song.yaml, or ``--map`` for one run. A usable
-    map being there is not enough -- on Manlio it scored worse than the transcription's own
-    placement against the reviewed part (docs/transcription-lessons.md), so it stays opt-in
-    until a part placed by it has been reviewed. ``--no-map`` overrides the song for one run.
+    Every song places by the map when it has a usable one, unless song.yaml says
+    ``drums.placement: own`` (a part reviewed on the old placement); ``--map`` overrides that
+    for one run and ``--no-map`` places the old way for one run.
     """
     from .align import load_align
     from .placement import grid_clock
 
     if getattr(args, "no_map", False) or getattr(args, "file", None):
         return None
-    if not (getattr(args, "map", False) or song.drum_placement == "map"):
+    if not (getattr(args, "map", False) or song.places_by_map):
         return None
     return grid_clock(load_align(song.path("practice", "align.yaml")), song.timeline(),
                       bars=song.bars or song.total_bars())
@@ -746,7 +745,8 @@ def cmd_drums_clean(args: argparse.Namespace) -> int:
             swing=args.swing,
             tolerance_steps=args.tolerance,
             per_instrument=per_instrument,
-            force=args.force_grid,
+            # Strictly on the grid: the part goes on to a humaniser (Paolo, 2026-12-24).
+            force=not args.keep_off_grid,
         ))
         advice = song.grid_advice()
         if advice and args.subdivision is None and args.cymbal_subdivision is None:
@@ -758,6 +758,10 @@ def cmd_drums_clean(args: argparse.Namespace) -> int:
              f"{report['left_alone']} left alone, "
              f"mean move {report['mean_shift_ms']} ms, "
              f"max {report['largest_shift_ms']} ms")
+        for item in report["far"]:
+            _say(f"      ! {item.bar + song.count_in_bars}.{item.beat:g} "
+                 f"{item.instrument} was {item.distance_ms:g} ms off the grid and was "
+                 f"snapped to the nearest slot: check it is the right one")
         for item in report["unresolved"]:
             _say(f"      ! {item.bar + song.count_in_bars}.{item.beat:g} "
                  f"{item.instrument} is {item.distance_ms:g} ms off grid "
@@ -2603,11 +2607,11 @@ def build_parser() -> argparse.ArgumentParser:
                         "are noise (see transcribe.bands_with_hat_delta)")
     placing = p.add_mutually_exclusive_group()
     placing.add_argument("--map", action="store_true",
-                         help="place the hits through practice/align.yaml for this run, as "
-                              "drums.placement: map in song.yaml does for every run")
+                         help="place the hits through practice/align.yaml for this run, even "
+                              "when song.yaml says drums.placement: own")
     placing.add_argument("--no-map", action="store_true",
                          help="place the hits the transcription's own way (bar 1, the wander, "
-                              "the nudge) even when song.yaml says drums.placement: map")
+                              "the nudge) for this run, as drums.placement: own does always")
     p.set_defaults(func=cmd_drums_transcribe)
 
     p = drums_sub.add_parser(
@@ -2643,8 +2647,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tolerance", type=float, default=0.35,
                    help="snap only within this fraction of a grid step "
                         "(0.5 = always snap, default 0.35)")
-    p.add_argument("--force-grid", action="store_true",
-                   help="snap even hits far from the grid")
+    p.add_argument("--keep-off-grid", action="store_true",
+                   help="leave hits further than --tolerance from the grid where they were "
+                        "played (by default every hit is snapped, and the far ones named)")
+    p.add_argument("--force-grid", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--humanize", type=float, default=0.0, help="± timing jitter in ms")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--accent-kick", type=int, default=0,

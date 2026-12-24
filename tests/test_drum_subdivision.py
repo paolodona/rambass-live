@@ -160,7 +160,8 @@ def test_defaults_reproduce_the_default_subdivision_table(cwd, song):
     through_cli = read_drum_midi(reloaded.drum_midi_path("viaflags"))
 
     direct, _ = quantize(
-        DrumPerformance(hits, reloaded.timeline()), QuantizeSettings(subdivision=4)
+        # `drums clean` snaps every hit since 2026-12-24 (the part goes on to a humaniser).
+        DrumPerformance(hits, reloaded.timeline()), QuantizeSettings(subdivision=4, force=True)
     )
     # Compared to the tick, not to the float: a hit the tolerance gate left
     # off-grid round-trips through 960 ticks per beat, which is 1.04 ms at
