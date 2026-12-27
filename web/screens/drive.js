@@ -32,6 +32,8 @@ export function guessFolder(name) {
   return ext === 'rpp' ? 'reaper' : '';
 }
 
+let setupOpen = null;   // what somebody chose, for as long as the site is open
+
 export async function driveScreen(root, route, app) {
   let [drive, inbox, set] = await load();
   const boxes = Object.fromEntries(['head', 'attention', 'inbox', 'admin'].map((k) => [k, h('section', { class: `drive-${k}` })]));
@@ -114,7 +116,10 @@ export async function driveScreen(root, route, app) {
     const phase = (name, label) => does(label, async () => {
       report = await api('/drive/selftest', { method: 'POST', json: { phase: name } });
     }, null, { 'data-focus': `test-${name}` });
-    fill(boxes.admin, h('h2', {}, 'Setting up Drive'),
+    const left = (drive.steps || []).filter((s) => !s.done).length;
+    // Done once: folded away from then on, unless something asks for it.
+    const setup = h('details', { class: 'panel', open: setupOpen ?? (['off', 'setup'].includes(drive.state) || Boolean(report)), ontoggle: () => { setupOpen = setup.open; } },
+      h('summary', { 'data-focus': 'setup' }, `Setting up Drive${left ? `, ${plural(left, 'step')} left` : ''}`),
       h('ul', { class: 'plain-list checks' }, (drive.steps || []).map((s) => check(s.title, s.done, s.help))),
       h('h3', {}, 'Account that writes to Drive'),
       h('p', {}, connected ? `Connected as ${drive.account}.` : 'The site makes its folder in the Drive of the account you choose here.'),
@@ -147,7 +152,7 @@ export async function driveScreen(root, route, app) {
           return true;
         }, 'Key removed', { 'data-focus': 'key-off' })),
       h('h3', {}, 'Test it'),
-      h('p', {}, 'Start puts test files in Drive and says what to do there. Check looks at the result. Clean up removes the test files.'),
+      h('p', {}, 'Puts test files in Drive and says what to do there.'),
       h('div', { class: 'buttons' }, phase('start', 'Start the test'), phase('check', 'Check the result'), phase('clean', 'Clean up')),
       report && h('div', { class: 'report', role: 'status' }, h('p', {}, h('strong', {}, report.ok ? 'All good so far.' : 'Something is not working yet.')),
         h('ul', { class: 'plain-list checks' }, (report.steps || []).map((s) => check(s.title, s.ok, s.detail))),
@@ -155,6 +160,7 @@ export async function driveScreen(root, route, app) {
       h('h3', {}, 'The studio computer'),
       h('p', {}, 'It needs a token to copy songs to and from this site.'),
       h('div', { class: 'buttons' }, h('a', { class: 'btn', href: '/tokens.html' }, 'Computer access')));
+    fill(boxes.admin, setup);
   }
   const check = (title, ok, help) => h('li', { class: `s-${ok ? 'approved' : 'missing'}` }, mark(ok ? 'approved' : 'missing'),
     h('div', {}, h('strong', {}, title), h('span', { class: 'check-word' }, ok ? 'Done' : 'Not yet'), help && h('p', { class: 'quiet' }, help)));

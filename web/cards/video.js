@@ -16,15 +16,15 @@ export function render(el, piece, song, ctx) {
   showOutputs(el, piece, song);
   const timed = ['needs_listen', 'approved'].includes((song.pieces || []).find((p) => p.key === 'lyrics')?.state);
   const job = titleOnly ? make('title_card', 'Make the title card', !made)
-    : timed ? make('video', 'Make the video', !made) : h('p', { class: 'quiet' }, 'Write and time all the lyrics first. Then the video can be made here.');
+    : timed ? make('video', 'Make the video', !made) : h('p', { class: 'quiet' }, 'Time all the lyrics first, then make the video here.');
   if (made) {
     const box = h('div', {});
     const look = h('details', { ontoggle: () => { if (look.open && !box.childNodes.length) box.append(videoPreview(song, ctx, { titleOnly })); } },
-      h('summary', {}, titleOnly ? 'How it would look now' : 'How it would look with the words of now'), box);
+      h('summary', {}, 'How it would look now'), box);
     el.append(look, job);
   } else el.prepend(videoPreview(song, ctx, { titleOnly }), job);
   if (!titleOnly) {
     el.append(h('details', {}, h('summary', {}, 'Only a title card'),
-      h('p', { class: 'quiet' }, 'A still picture with the title, for as long as there is no video.'), make('title_card', 'Make the title card', false)));
+      h('p', { class: 'quiet' }, 'A still picture, until there is a video.'), make('title_card', 'Make the title card', false)));
   }
 }

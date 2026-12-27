@@ -11,7 +11,7 @@ export function render(el, piece, song) {
   const parts = song.pieces.filter((p) => NEEDS.includes(p.key));
   if (piece.state === 'approved' || !parts.length) { el.replaceChildren(); return; }
   const missing = parts.filter((p) => ['missing', 'in_progress'].includes(p.state));
-  fill(el, h('p', {}, missing.length ? 'You can rehearse it before everything is there. This is how far it is:'
+  fill(el, h('p', {}, missing.length ? 'You can rehearse without all of it:'
     : 'Everything for a rehearsal is there.'),
   h('ul', { class: 'plain-list needs' }, parts.map((p) => h('li', {},
     h('a', { href: songHref(song.ref, p.key) }, p.title), stateTag(shown(p))))));

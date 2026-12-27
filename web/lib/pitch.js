@@ -67,8 +67,8 @@ export function pitchSwitch(song) {
   if (!say) return problem && h('p', { class: 'pitch quiet' }, problem);
   if (!pitch.shift) return h('p', { class: 'pitch quiet' }, say, problem);
   const pick = (value, label) => h('button', { type: 'button', class: 'btn small', 'data-focus': `pitch-${value}`,
-    'aria-pressed': String(pitchOf(song.ref) === value), onclick: () => setPitch(song.ref, value) }, label);
-  const buttons = [pick(GIG, 'Gig pitch'), pick(ORIGINAL, 'Original pitch')];
+    'aria-pressed': String(pitchOf(song.ref) === value), onclick: () => setPitch(song.ref, value) }, label, h('span', { class: 'pitch-word' }, ' pitch'));
+  const buttons = [pick(GIG, 'Gig'), pick(ORIGINAL, 'Original')];
   const el = h('div', { class: 'pitch', role: 'group', 'aria-label': 'Pitch of the recording' }, buttons,
     // Read out, not shown: the line under the player already says what was moved.
     h('span', { class: 'sr' }, ` ${say}`), problem);

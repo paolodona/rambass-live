@@ -301,15 +301,16 @@ export function byEar(first, firstCtx) {
     const from = mine() !== undefined ? 'You marked it.' : known() ? 'It was measured before, for the drum work.'
       : clockName() === 'recording' ? 'Nobody has marked it in this recording yet.' : clockName() === 'show' ? 'It comes after the count-in.' : 'A backing track starts on bar 1.';
     return [
-      h('p', {}, `Bar 1 is the first beat the band plays, bar ${rulerBar(1, facts())} in Reaper. Clicks, talk or a voice alone before that do not count.`),
+      h('p', {}, `Bar 1 is the first beat the band plays, bar ${rulerBar(1, facts())} in Reaper.`),
       h('p', {}, h('strong', {}, placed() ? `Now at ${barOne().toFixed(2)} seconds. ` : ''), from),
       h('div', { class: 'buttons' },
         button('Bar 1 is at the marker', { class: 'primary', 'data-focus': 'one-here', onclick: () => putOne(ear.now) }),
         button('Listen from bar 1', { 'data-focus': 'one-hear', onclick: () => playFrom(Math.max(0, barOne())) }),
         button('Look closer', { 'data-focus': 'one-near', onclick: async () => { if (placed()) await ear.seek(barOne()); picture.near(300); } })),
-      h('div', { class: 'buttons' }, nudge(-50), nudge(-10), nudge(10), nudge(50), mine() !== undefined && button('Forget my bar 1', { class: 'small', 'data-focus': 'one-forget', onclick: () => { delete st.barOne[st.output.path]; retune(); } })),
-      h('p', { class: 'quiet' }, 'Stop where the first hit starts, look closer, press on its left edge, then listen: click and hit should sound like one.'),
-      h('p', { class: 'quiet' }, `This belongs to the recording, not to the song, so it is not saved with the song. It stays in this browser and places the bars on this page.${known() && mine() !== undefined ? ' The drum work goes on using the measured one. If that one is wrong, write it in a comment.' : ''}`),
+      h('div', { class: 'ear-steps' }, nudge(-50), nudge(-10), nudge(10), nudge(50)),
+      mine() !== undefined && h('div', { class: 'buttons' }, button('Forget my bar 1', { class: 'small', 'data-focus': 'one-forget', onclick: () => { delete st.barOne[st.output.path]; retune(); } })),
+      h('p', { class: 'quiet' }, 'Click and first hit should sound like one.'),
+      h('p', { class: 'quiet' }, `Kept in this browser only, not saved with the song.${known() && mine() !== undefined ? ' The drum work goes on using the measured one. If that one is wrong, write it in a comment.' : ''}`),
     ];
   }
 

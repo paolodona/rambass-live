@@ -96,10 +96,10 @@ export function lyricViewer(song, output, media = songMedia(song)) {
       picker = h('label', { class: 'pick' }, 'Read along with', select);
     }
     if (usable.length) choose(usable[0]);
-    const why = usable.length ? 'Press a line to hear it.'
+    const why = usable.length ? ''
       : media.length ? 'The lines cannot follow the recording here. To hear them together, open the lyrics with the button above and choose Watch.'
         : 'There is nothing to play yet, so the lines cannot follow the song.';
-    fill(el, h('h4', {}, `${output.label}, ${plural(cues.length, 'line')}`), picker, stage, h('p', { class: 'quiet' }, why), box);
+    fill(el, h('h4', {}, `${output.label}, ${plural(cues.length, 'line')}`), picker, stage, why && h('p', { class: 'quiet' }, why), box);
   });
 }
 
@@ -122,7 +122,7 @@ export function midiOutline(song, output) {
     const first = rulerBar(1, song.facts); const last = rulerBar(o.bars, song.facts);
     const head = h('h4', {}, output.label);
     if (o.rows.length) {
-      fill(el, head, h('p', { class: 'quiet' }, `${plural(o.hits, 'hit')}, Reaper bars ${first} to ${last}. Taller marks are busier bars.`),
+      fill(el, h('details', {}, h('summary', {}, `${output.label}, ${plural(o.hits, 'hit')}`), h('p', { class: 'quiet' }, `Reaper bars ${first} to ${last}`),
         h('div', { class: 'scroll', tabindex: 0, role: 'group', 'aria-label': `${output.label}, hits for each drum` },
           h('table', { class: 'midi' },
             h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Drum'), h('th', { scope: 'col' }, 'Hits'), h('th', { scope: 'col' }, 'Where'))),
@@ -130,7 +130,7 @@ export function midiOutline(song, output) {
               const at = Object.keys(r.perBar).map(Number);
               return h('tr', {}, h('th', { scope: 'row' }, r.name), h('td', {}, r.count), h('td', {}, strip(r, o.bars),
                 h('span', { class: 'sr' }, `In ${plural(at.length, 'bar')}, from ${rulerBar(Math.min(...at), song.facts)} to ${rulerBar(Math.max(...at), song.facts)}`)));
-            })))));
+            }))))));
     } else if (o.patches.length) {
       fill(el, head, h('ol', { class: 'plain-list' }, o.patches.map((p) => h('li', {},
         `Bar ${rulerBar(p.bar, song.facts)}${p.beat > 1.01 ? ` beat ${Number(p.beat.toFixed(2))}` : ''}: program ${p.number}`))));

@@ -48,6 +48,11 @@ export function devServer() {
       if (p[1] === 'selftest') return send(200, { ok: body.phase !== 'check', steps: [{ key: 'w', title: 'Write a file', ok: true, detail: '' }, { key: 'r', title: 'See a file somebody added', ok: false, detail: 'No file yet.' }], todo: ['Put any small file in Inbox, then press Check the result.'] });
       return send(202, {});
     }
+    if (p[0] === 'show') {
+      const songs = state.rows.map((r) => { const stops = r.pieces.filter((x) => ['backing', 'count_in', 'video'].includes(x.key) && x.state === 'missing').map((x) => ({ piece: x.key, title: x.key.replace('_', '-'), next_action: 'Make it.' }));
+        return { ref: r.ref, title: r.title, position: r.position, seconds: r.minutes ? r.minutes * 60 : null, measured: true, stops, waits: r.pieces.filter((x) => x.state === 'needs_listen').map((x) => ({ piece: x.key, title: x.key })), problem: '' }; });
+      return send(200, { title: 'The show', chosen: 'a', setlists: [{ id: 'a', name: 'September' }, { id: 'b', name: 'Last gig', played: true }], songs, unknown: [], cut: [], seconds: 3600, export: { bytes: 2.1e9 } });
+    }
     const ref = `${p[1]}/${p[2]}`; const page = p[0] === 'songs' && state.page(ref);
     if (!page) return send(404, { error: 'not_found', message: 'That song is not here.' });
     const o = state.overlay.get(ref); const row = state.rows.find((r) => r.ref === ref);
@@ -64,6 +69,7 @@ export function devServer() {
       return send(404, { error: 'not_found', message: 'Not here.' });
     }
     if (p[3] === 'facts') { const { base_version, ...facts } = body; if (base_version !== o.version) return send(409, { error: 'conflict', author: 'Luca', current: o.version }); Object.assign(o.facts, facts); o.version = `v${ids += 1}`; return send(200, { version: o.version }); }
+    if (p[3] === 'jobs' && req.method === 'GET') return send(200, { jobs: [], worker: { online: true }, kinds: Object.fromEntries(['stems', 'drums_transcribe', 'drums_render', 'drums_build', 'count_in', 'video', 'title_card', 'reaper_project', 'pedal_midi', 'align_fit', 'align_warp', 'drums_place', 'lyrics_draft'].map((k) => [k, { title: k, where: 'server', can: true, why: '' }])) });
     if (p[3] === 'arrangement') return send(200, { recording: null, tempo_changes: [] });
     if (p[3] === 'peaks') {
       const values = Int8Array.from({ length: 2 * 50 * 320 }, (_, i) => (i % 2 ? 1 : -1) * (20 + ((i * 37) % 90)));

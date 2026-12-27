@@ -3,7 +3,7 @@ import { h, fill, keepFocus } from '../lib/dom.js';
 import { api, API } from '../api.js';
 import { mark } from '../lib/ui.js';
 import { songHref } from '../lib/route.js';
-import { plural } from '../lib/state.js';
+import { SHORT, plural } from '../lib/state.js';
 
 let chosen = '';  // which setlist, for as long as the site is open
 let click = true;
@@ -51,12 +51,11 @@ export async function showScreen(root, route, app) {
     return h('li', {},
       h('a', { href: songHref(s.ref), class: `s-${good ? 'approved' : 'check_again'}`, 'data-focus': `show-${s.ref}` },
         h('span', { class: 'row-no' }, s.position), h('span', { class: 'row-title' }, s.title),
-        h('span', { class: 'show-length quiet' }, s.seconds === null ? 'length not known' : `${s.measured ? '' : 'about '}${lasts(s.seconds)}`),
-        h('span', { class: 'big-state' }, mark(good ? 'approved' : 'missing'), good ? 'Can be played' : s.problem ? 'Cannot be read' : `${plural(s.stops.length, 'thing')} missing`)),
+        s.seconds !== null && h('span', { class: 'show-length quiet' }, `${s.measured ? '' : 'about '}${lasts(s.seconds)}`),
+        (good || s.problem) && h('span', { class: 'big-state' }, mark(good ? 'approved' : 'missing'), good ? 'Can be played' : 'Cannot be read')),
       s.problem && h('p', { class: 'show-why' }, s.problem),
-      s.stops.length > 0 && h('ul', { class: 'show-stops' }, s.stops.map((line) => h('li', {},
-        h('a', { href: songHref(s.ref, line.piece), 'data-focus': `show-${s.ref}-${line.piece}` }, h('strong', {}, line.title), h('span', {}, line.next_action))))),
-      s.waits.length > 0 && h('p', { class: 'quiet show-why' }, `Still to finish: ${s.waits.map((w) => w.title.toLowerCase()).join(', ')}.`));
+      s.stops.length > 0 && h('ul', { class: 'show-stops s-check_again', 'aria-label': `Missing for ${s.title}` }, h('li', { class: 'show-missing' }, 'Missing'), s.stops.map((line) => h('li', {},
+        h('a', { href: songHref(s.ref, line.piece), 'data-focus': `show-${s.ref}-${line.piece}` }, SHORT[line.piece] || line.title)))));
   }
 
   function download() {
@@ -66,8 +65,8 @@ export async function showScreen(root, route, app) {
       onchange: () => { click = box.checked; draw(); } });
     return h('section', { class: 'show-export', 'aria-labelledby': 'export-title' },
       h('h2', { id: 'export-title' }, 'The show for Reaper'),
-      h('p', {}, 'One zip with every song in this order: backing tracks, count-ins, videos and pedal changes, and a script that puts them in place in Reaper. It works on Windows and on a Mac. The file "READ ME FIRST" in it says how.'),
-      missing.length > 0 && h('p', { class: 'notice' }, `You can try it already, but it is not complete: ${missing.length > 5 ? `${missing.length} songs` : missing.map((s) => s.title).join(', ')} ${missing.length === 1 ? 'has' : 'have'} something missing. The list is above, and in the zip too.`),
+      h('p', {}, 'One zip with every song in this order, and a script that puts them in place. "READ ME FIRST" in it says how.'),
+      missing.length > 0 && h('p', { class: 'notice' }, `Not complete yet: ${missing.length > 5 ? `${missing.length} songs` : missing.map((s) => s.title).join(', ')} ${missing.length === 1 ? 'has' : 'have'} something missing.`),
       h('label', { class: 'check' }, box, h('span', {}, 'With the click track of each song, muted')),
       h('a', { class: 'btn primary', href: `${API}/show/export?${query}`, download: '', 'data-focus': 'show-download' },
         `Download the show, about ${weighs(show.export.bytes)}`));

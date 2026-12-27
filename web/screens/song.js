@@ -59,36 +59,37 @@ export async function songScreen(root, route, app) {
     },
   };
 
-  const head = h('div', { class: 'song-head' });
   const rail = h('nav', { class: 'rail', 'aria-label': 'Pieces of this song' });
   const stack = h('div', { class: 'cards' });
   const cards = new Map();
   const history = historyPanel(song, ctx);
-  const title = h('div', {});
+  const title = h('div', { class: 'song-head' });
   const listen = songPlayer(song, ctx);
   /** What the rail offers: the pieces, with Sections after Facts. */
   const entries = () => song.pieces.flatMap((p) => (p.key === 'facts' ? [p.key, 'sections'] : [p.key]));
   const known = (key) => entries().includes(key);
   let selected = known(route.piece) ? route.piece : entries()[0];
-  fill(head, title, listen.el);
-  fill(root, head, h('div', { class: 'song' }, rail, h('div', {}, stack, history)));
+  // On a phone in this order, with the rail as a strip that stays at the top; wider, on a grid.
+  fill(root, title, rail, listen.el, h('div', { class: 'song-main' }, stack, history));
+  /** The strip slides sideways: the open piece is never out of sight. Moves the strip only. */
+  function slide() {
+    const on = rail.querySelector('[aria-current]');
+    if (on && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = on.offsetLeft - (rail.clientWidth - on.offsetWidth) / 2;
+  }
 
   function drawHead() {
     const left = song.total - song.approved;
     const f = song.facts || {};
     const facts = [Number(f.bpm) > 0 && `${f.bpm} BPM`, f.time_signature, keyLine(f),
-      Number(f.bars) > 0 && plural(Number(f.bars), 'bar'), Number(f.count_in_bars) > 0 && `${f.count_in_bars}-bar count-in`].filter((x) => x && song.pieces.some((p) => p.key === 'facts'));
-    const step = (to, word) => {
-      return to && h('a', { class: 'step', href: songHref(to) }, word);
-    };
+      Number(f.bars) > 0 && plural(Number(f.bars), 'bar')].filter((x) => x && song.pieces.some((p) => p.key === 'facts'));
+    const step = (to, word, arrow) => to && h('a', { class: 'step', href: songHref(to), 'aria-label': `${word} song` }, word === 'Next' ? [h('span', { class: 'step-word' }, `${word} `), arrow] : [arrow, h('span', { class: 'step-word' }, ` ${word}`)]);
     listen.update(song);
     keepFocus(title, () => fill(title,
-      h('nav', { class: 'steps', 'aria-label': 'Songs' }, h('a', { class: 'step', href: '#/' }, 'All songs'),
-        step(song.prev, 'Previous song'), step(song.next, 'Next song')),
+      h('nav', { class: 'steps', 'aria-label': 'Songs' }, h('a', { class: 'step step-all', href: '#/' }, 'All songs'),
+        step(song.prev, 'Previous', '‹'), step(song.next, 'Next', '›')),
       h('h1', { tabindex: -1 }, song.title),
-      h('p', { class: 'lead' }, !song.total ? 'This song is left out of the set, so it needs nothing.'
-        : left > 0 ? `${song.approved} of ${song.total} pieces done` : 'Every piece is done. This song is ready for the gig.'),
-      facts.length > 0 && h('p', { class: 'quiet' }, facts.join(', ')),
+      (!song.total || left <= 0) && h('p', { class: 'lead' }, !song.total ? 'This song is left out of the set, so it needs nothing.' : 'Every piece is done. This song is ready for the gig.'),
+      h('p', { class: 'quiet' }, [left > 0 && `${song.approved} of ${song.total} pieces done`, ...facts].filter(Boolean).join(', ')),
       // One for the whole song: every player on the page, and in the editors over it, obeys it.
       pitchSwitch(song)));
   }
@@ -104,6 +105,7 @@ export async function songScreen(root, route, app) {
       const p = song.pieces.find((x) => x.key === key);
       return item(key, shown(p), SHORT[key] || p.title, STATES[shown(p)].word);
     }))));
+    slide();
   }
 
   /** Sections are approved with the facts, so they only say how many there are. */
@@ -217,7 +219,7 @@ export async function songScreen(root, route, app) {
       globalThis.history?.replaceState?.(null, '', songHref(song.ref, key));
       // Somebody far down a long piece starts the next one at its top.
       const c = cards.get(key);
-      if (c.el.getBoundingClientRect?.().top < 0) c.el.scrollIntoView({ block: 'start' });
+      if (c.el.getBoundingClientRect?.().top < 60) c.el.scrollIntoView({ block: 'start' });
     }
     return true;
   }

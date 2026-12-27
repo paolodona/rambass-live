@@ -59,7 +59,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const status = h('div', { class: 'dr-said', role: 'status' });
   const dialog = h('dialog', { class: 'drums', 'aria-labelledby': 'dr-title' },
     // The song's own switch, over the song page it covers: the band moves, the drums never do.
-    h('header', { class: 'dr-top' }, h('h1', { id: 'dr-title' }, `${song.title}: drums`), pitchSwitch(song), button('Close', { class: 'small', onclick: () => leave() })), body);
+    h('header', { class: 'dr-top' }, h('h1', { id: 'dr-title' }, song.title, h('span', { class: 'dr-what' }, ': drums')), pitchSwitch(song), button('Close', { class: 'small', onclick: () => leave() })), body);
   document.body.append(dialog);
   dialog.showModal();
   document.documentElement.classList.add('drums-open');
@@ -301,7 +301,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const sign = `${text}|${why}|${lined}|${long}|${rough}|${rec}|${st.credit}`;
     if (box.help.sign === sign) return;
     box.help.sign = sign;
-    fill(box.help, h('p', {}, text), rough && h('p', { class: 'quiet' }, rough), why && h('p', { class: 'quiet' }, why), lined && h('p', { class: 'quiet' }, lined), long && h('p', { class: 'quiet' }, long), rec && recording(),
+    fill(box.help, h('p', {}, text), rough && h('p', { class: 'quiet' }, rough), why && h('p', { class: 'quiet' }, why), lined && h('details', { class: 'dr-more' }, h('summary', {}, 'How well it lines up'), h('p', { class: 'quiet' }, lined)), long && h('p', { class: 'quiet' }, long), rec && recording(),
       st.credit && h('p', { class: 'quiet' }, st.credit, ' ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Licence')));
   }
   /** A recording nobody lined up with the grid still helps: on its own, with its own controls. */

@@ -93,20 +93,20 @@ export function pedalEditor(el, piece, song, ctx, data) {
   function draw() {
     paints = [];
     const parts = P.bySection(rows, song.sections);
-    const sayOn = (c) => { const said = c && [c.memory.trim().toUpperCase(), c.name.trim()].filter(Boolean).join(', '); return said ? `${said} is on` : 'no sound chosen yet'; };
+    const sayOn = (c) => { const said = c && [c.memory.trim().toUpperCase(), c.name.trim()].filter(Boolean).join(', '); return said ? `${said} is on` : ''; };
     // Follows what is typed above it, without drawing the fields again under somebody's fingers.
     const head = (section, own, coming) => {
       const said = h('span', { class: 'quiet' });
-      paints.push(() => { said.textContent = `bar ${rulerBar(section.bar, facts)}${section.beat > 1 ? ` beat ${Number(section.beat.toFixed(2))}` : ''}${own.some((r) => r.bar === section.bar) ? '' : `, ${sayOn(coming)}`}`; });
+      paints.push(() => { said.textContent = `bar ${rulerBar(section.bar, facts)}${section.beat > 1 ? ` beat ${Number(section.beat.toFixed(2))}` : ''}${own.some((r) => r.bar === section.bar) ? '' : [', ', sayOn(coming)].filter((x, _, all) => all[1]).join('')}`; });
       return said;
     };
     keepFocus(body, () => fill(body,
-      parts.map(({ section, rows: own, coming }) => h('section', { class: 'pedal-part' },
+      parts.map(({ section, rows: own, coming }) => h('section', { class: `pedal-part${own.length ? '' : ' none'}` },
         h('div', { class: 'pedal-head' }, h('h4', {}, section ? section.name : 'Before the first section'),
           section && head(section, own, coming)),
         section && section.beat > 1 && own.length > 0 && h('p', { class: 'quiet' }, `This part starts in the middle of a bar, and the pedal can only change at the start of one: choose bar ${rulerBar(section.bar, facts)}, a little early, or ${rulerBar(section.bar + 1, facts)}, a little late.`),
         own.length > 0 && h('ol', { class: 'plain-list' }, own.map(rowItem)),
-        section && button(own.length ? 'Another change in this part' : 'Change the sound here', { class: 'small', 'aria-label': `${own.length ? 'Another change in' : 'Change the sound in'} ${section.name}`, 'data-focus': `ped-add-${section.bar}-${section.beat}`, onclick: () => add(section.bar) }))),
+        section && button(own.length ? 'Another change' : 'Choose', { class: 'small', 'aria-label': `${own.length ? 'Another change in' : 'Change the sound in'} ${section.name}`, 'data-focus': `ped-add-${section.bar}-${section.beat}`, onclick: () => add(section.bar) }))),
       !(song.sections || []).length && button('Add a pedal change', { 'data-focus': 'ped-add', onclick: () => add(1) })));
     paint();
   }
@@ -125,9 +125,9 @@ export function pedalEditor(el, piece, song, ctx, data) {
     [...new Set(data.changes.map((c) => c.problem).filter(Boolean))].map((p) => h('p', { class: 'notice bad' }, p)),
     moved && h('div', { class: 'notice' }, h('p', {}, `Somebody saved other pedal changes while you were working. Saved now: ${list.map((c) => `bar ${c.bar} ${c.memory}${c.name ? ` (${c.name})` : ''}`).join(', ') || 'none'}. Yours are below; saving replaces the others.`)),
     sheetBox, making,
-    h('p', { class: 'quiet' }, 'Every change comes at the start of a bar and stays until the next one. Write the sound as the pedal shows it.'),
+    h('p', { class: 'quiet' }, 'A sound stays on until the next one.'),
     h('div', { class: 'buttons' }, none), body, foot, slot,
-    h('p', { class: 'quiet' }, 'The site sends the pedal a number, and the pedal looks the sound up in its own table. Always try the changes on the pedal once: only the pedal knows what is in that table.'));
+    h('p', { class: 'quiet' }, 'Try the changes on the pedal once: it looks each sound up in its own table.'));
   draw();
 }
 

@@ -24,7 +24,7 @@ function noWords(song, ctx, says) {
     toast(says ? 'Saved: no words in this song' : 'The words can be written again');
     await ctx.refresh();
   }, { onReload: ctx.refresh }) });
-  return h('div', { class: 'ly-none' }, says && h('p', { class: 'quiet' }, 'Nobody sings here? Then the screen only needs a title card.'), btn, slot);
+  return h('div', { class: 'ly-none' }, btn, slot);
 }
 
 export function render(el, piece, song, ctx) {

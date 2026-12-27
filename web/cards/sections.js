@@ -7,7 +7,7 @@ const boxes = new WeakMap();
 export function render(el, piece, song, ctx) {
   let box = boxes.get(el);
   if (!box || el.childNodes[0] !== box.head) {
-    box = { head: h('p', { class: 'quiet' }, 'Marking Song facts as done covers the sections too.'), ear: h('div', { class: 'ear-box' }) };
+    box = { head: h('p', { class: 'quiet' }, 'Marked as done together with Song facts.'), ear: h('div', { class: 'ear-box' }) };
     boxes.set(el, box);
     fill(el, box.head, box.ear);
   }

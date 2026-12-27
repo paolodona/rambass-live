@@ -19,8 +19,8 @@ export function action(piece, song, ctx) {
 
 const STUDIO = {
   current: 'Studio kit recording: up to date.',
-  old: 'Studio kit recording: older than the drum part, so it does not have the last corrections.',
-  none: 'Studio kit recording: not made yet. The grid plays the part on a simple kit.',
+  old: 'Studio kit recording: older than the drum part.',
+  none: 'Studio kit recording: not made yet.',
 };
 
 /** How the recording stands, and where it is not current, the job that makes it. */
@@ -30,7 +30,7 @@ function studio(piece, song, ctx) {
   if (piece.studio === 'current') return h('p', { class: 'quiet' }, words);
   const job = jobWidget({ ref: song.ref, kind: 'drums_render', ctx, quietDone: true, primary: false,
     label: 'Record it on the studio kit', again: piece.studio === 'old' ? 'Record it again' : 'Record it on the studio kit' });
-  return h('div', {}, h('p', { class: 'notice' }, words), job.el);
+  return h('div', {}, h('p', { class: piece.studio === 'old' ? 'notice' : 'quiet' }, words), job.el);
 }
 
 export function render(el, piece, song, ctx) {

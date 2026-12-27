@@ -5,7 +5,7 @@ import { shown, STATES, STACK, SHORT, PIECES, setSummary, rowLine, todoFilters, 
 import { api } from '../api.js';
 import { songHref } from '../lib/route.js';
 
-const FEW = 5;
+const FEW = 3;
 let filter = '';
 let all = false;
 
@@ -18,9 +18,9 @@ export async function setScreen(root, route, app) {
 
   function drawTop() {
     const s = setSummary(set);
-    const lines = [`${s.approved} of ${plural(s.total, 'piece')} done.`, `${s.songsDone} of ${plural(s.songs, 'song')} finished.`,
+    const lines = [`${s.songsDone} of ${plural(s.songs, 'song')} finished.`,
       s.unreadable > 0 && `${plural(s.unreadable, 'song')} cannot be read and ${s.unreadable === 1 ? 'is' : 'are'} not counted.`,
-      s.toCheck > 0 && `${s.toCheck} only ${s.toCheck === 1 ? 'needs' : 'need'} somebody to check ${s.toCheck === 1 ? 'it' : 'them'}.`].filter(Boolean);
+      s.toCheck > 0 && `${plural(s.toCheck, 'piece')} only to check.`].filter(Boolean);
     fill(top,
       h('h1', { tabindex: -1 }, s.total === 0 ? 'No songs in the set yet' : s.left ? `${plural(s.left, 'piece')} left until the set is ready` : s.unreadable ? 'Some songs cannot be read' : 'The set is ready'),
       s.total > 0 && h('p', { class: 'lead' }, lines.join(' ')),

@@ -67,3 +67,8 @@ test('a card ends with links to what it puts in Google Drive, and only to Google
     ['https://drive.google.com/file/d/abc/view', 'https://drive.google.com/drive/folders/def']);
   assert.equal(s.cards()[2].childNodes.at(-1).querySelectorAll('a').length, 0);
 });
+
+test('the rail comes before the player, right on the page: on a phone it is the strip that stays at the top', async () => {
+  const s = await open();
+  assert.deepEqual(s.root.childNodes.map((n) => n.className || n.attrs.class), ['song-head', 'rail', 'now', 'song-main']);
+});
