@@ -62,13 +62,15 @@ $userValues = @(
 $machineValues = @(
     @('updates', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', 'NoAutoUpdate', 'DWord', 1),
     @('updates', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU', 'NoAutoRebootWithLoggedOnUsers', 'DWord', 1),
+    # Sharing updates with other computers. Windows protects that service (DoSvc), but not its setting.
+    @('updates', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 'DWord', 99),
     @('updates', 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore', 'AutoDownload', 'DWord', 2),
     @('maintenance', 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance', 'MaintenanceDisabled', 'DWord', 1),
     @('sleep', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'InactivityTimeoutSecs', 'DWord', 0)
 )
 # --- programs of Windows that work in the background: group, name ---
 $services = @(
-    @('updates', 'wuauserv'), @('updates', 'UsoSvc'), @('updates', 'BITS'), @('updates', 'DoSvc'),
+    @('updates', 'wuauserv'), @('updates', 'UsoSvc'), @('updates', 'BITS'),
     @('updates', 'edgeupdate'), @('updates', 'edgeupdatem'), @('updates', 'gupdate'), @('updates', 'gupdatem'),
     @('updates', 'AdobeARMservice'), @('updates', 'MapsBroker'),
     @('indexing', 'WSearch'), @('indexing', 'SysMain'),
