@@ -93,6 +93,8 @@ $facts = [ordered]@{
     fastStart = Ask { [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power').HiberbootEnabled -eq 1 } $null
     days = [Math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 2)
     usbSleep = Ask { @(Get-CimInstance -Namespace root/wmi -ClassName MSPower_DeviceEnable -ErrorAction Stop | Where-Object { $_.Enable -and $_.InstanceName -match '^USB\\ROOT_HUB' }).Count } $null
+    # 1235 is Focusrite. A device straight on the computer has a root hub as its parent.
+    onHub = [bool](Ask { @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -match '^USB\\VID_1235' -and $_.InstanceId -notmatch '&MI_' } | Where-Object { (Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_Parent').Data -notmatch 'ROOT_HUB' }).Count -gt 0 } $false)
     badDevices = @(Ask { Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode <> 0' | Where-Object { $_.ConfigManagerErrorCode -notin 22, 45 } | ForEach-Object { "$($_.Name)" } } | Where-Object { $_ })
     background = (Ask { [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl').Win32PrioritySeparation } 2) -eq 24
     startup = @(Ask { Get-CimInstance Win32_StartupCommand | Where-Object { $_.Name -notmatch 'SecurityHealth|Ramba' } | ForEach-Object { "$($_.Name)" } | Select-Object -Unique } | Where-Object { $_ })

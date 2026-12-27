@@ -43,7 +43,7 @@ export function machine(f, { keepNetwork = false } = {}) {
   if (f.wireless.length || f.airplane !== null) say(f.wireless.length && !f.airplane && !keepNetwork, 'airplane', f.wireless.length && keepNetwork ? 'Wireless is on, as you wanted' : 'Airplane mode, or as good as', 'Wireless is on', `${f.wireless.join(', ')}. Switch airplane mode on, or press "Get it ready for the gig".`, 'stop');
   if (f.bluetoothInput) out.push(line('btinput', 'A Bluetooth keyboard or mouse is in use', 'look', 'It would be lost in airplane mode. Take one with a cable or with its own USB stick.'));
   say(f.freeMemory < 2000, 'memory', `Enough memory: ${(f.freeMemory / 1000).toFixed(1)} GB free`, 'Little memory is free', `${(f.freeMemory / 1000).toFixed(1)} GB. Close programs, or restart.`, f.freeMemory < 1000 ? 'stop' : 'look');
-  say(f.paging > 200, 'paging', 'Memory is not swapped to the disk', 'Memory is being swapped to the disk', `${Math.round(f.paging)} pages a second. That is a computer short of memory, or a program just starting. Check again in a few minutes.`, 'stop');
+  say(f.paging > 200 && f.freeMemory < 2000, 'paging', 'Memory is not swapped to the disk', 'Memory is being swapped to the disk', `${Math.round(f.paging)} pages a second. That is a computer short of memory, or a program just starting. Check again in a few minutes.`, 'stop');
   if (f.pageFile === false) out.push(line('pagefile', 'The page file is switched off', 'look', 'Let Windows manage it: without one, a full memory ends programs, this one too.'));
   say(f.diskBusy > 30, 'disk', 'The disk is quiet', 'The disk is busy', `${Math.round(f.diskBusy)} % of the time.`, 'stop');
   if (f.badDisks.length) out.push(line('health', 'A disk is failing', 'stop', `${f.badDisks.join(', ')}. Copy what is on it and replace it.`));
@@ -52,6 +52,8 @@ export function machine(f, { keepNetwork = false } = {}) {
   if (f.fastStart !== null) say(f.fastStart, 'faststart', 'Shutting down really shuts down', 'Fast start is on', 'After "Shut down" Windows then goes on with its old state. "Get it ready for the gig" switches it off.');
   say(f.days > 2, 'restart2', 'Restarted lately', `Not restarted for ${Math.floor(f.days)} days`, 'Restart it on the day of the gig.');
   if (f.usbSleep !== null) say(f.usbSleep > 0, 'usb', 'USB ports stay awake', `${f.usbSleep} USB ports may go to sleep`, '"Get it ready for the gig" keeps them awake.');
+  // The Scarlett Solo takes its power from the USB port, and a hub without its own supply is too weak.
+  if (f.onHub) out.push(line('hub', 'The sound card is on a USB hub', 'look', 'A Scarlett takes its power from the USB port. Plug it straight into the computer.'));
   if (f.badDevices.length) out.push(line('devices', 'Windows has trouble with a device', 'look', `${f.badDevices.slice(0, 5).join(', ')}. Put its driver right, or switch it off in the Device Manager.`));
   if (f.background) out.push(line('scheduling', 'Windows puts background programs first', 'look', 'System, Advanced, Performance: choose "Programs".'));
   if (f.startup.length) out.push(line('startup', `${f.startup.length} ${f.startup.length === 1 ? 'program starts' : 'programs start'} with Windows`, 'look', `${f.startup.slice(0, 8).join(', ')}. They come back at every restart. Switch off what the gig does not need: Task Manager, Startup apps.`));

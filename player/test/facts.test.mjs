@@ -35,3 +35,5 @@ test('memory, disk, heat and what comes back at a restart', () => {
   const got = bad(machine({ ...fit(), freeMemory: 700, paging: 900, diskBusy: 80, throttled: 60, fastStart: true, days: 9, usbSleep: 2, startup: ['Teams'] }));
   assert.deepEqual(got, [['memory', 'stop'], ['paging', 'stop'], ['disk', 'stop'], ['heat', 'stop'], ['faststart', 'look'], ['restart2', 'look'], ['usb', 'look'], ['startup', 'look']]);
 });
+test('programs starting read from the disk too: that is only trouble when memory is short', () => { assert.deepEqual(bad(machine({ ...fit(), paging: 900 })), []); });
+test('a sound card fed through a hub', () => { assert.deepEqual(bad(machine({ ...fit(), onHub: true })), [['hub', 'look']]); });

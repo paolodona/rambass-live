@@ -86,11 +86,11 @@ without it. Run it after "Get it ready for the gig", with everything plugged in 
 | screens, show file | both screens there, every file as the site sent it |
 | airplane mode, or as good | Wi-Fi and Bluetooth off, no network cable |
 | sleep, screen saver, notifications, updates, indexing, scans | see gig mode |
-| memory | 2 GB free, nothing swapped to the disk, the page file left to Windows |
+| memory | 2 GB free, and not swapping to the disk when there is less, the page file left to Windows |
 | disk | quiet, healthy, an SSD, not full |
 | processor | not held back by heat or power saving |
 | drivers | time taken on the busiest core: that is what makes sound crackle |
-| USB | hubs do not go to sleep |
+| USB | ports do not go to sleep; a Focusrite is not on a hub |
 | Windows | restarted in the last two days, no restart waiting, fast start off, no device in trouble, what starts by itself |
 | **every program that runs** | assistants (Claude, ChatGPT, Copilot), chats, sync, browsers, remote control, other virus scanners, updaters, game shops, VPNs, "clean-up" and lights programs; anything unknown; and anything at all, Windows included, over 3 % of the processor or 5 MB a second |
 
@@ -114,6 +114,23 @@ Searched on 2026-12-27; the pages could only be read through search results from
 * [Glitch Free](https://download.cantabilesoftware.com/GlitchFree.pdf), by the maker of a live rig program: Windows does not count sound as activity, so sleep must be switched off; Bluetooth off.
 * [Chromium's count of dropouts](https://developer.mozilla.org/en-US/docs/Web/API/AudioPlaybackStats).
 * [GX-100 MIDI Implementation](https://static.roland.com/assets/media/pdf/GX-100_MIDI_Implementation.pdf): who it is, and where the memory number lies. **Not tried on a real pedal**: that address was read from a garbled extract, so until a pedal has answered, "did not say where it went" may be our fault and not the pedal's.
+
+### The Scarlett Solo
+
+Most likely the sound card of the gig. It has one stereo output, which is what the player needs.
+
+* Install Focusrite's own driver for its generation at home, while there is internet.
+  [Focusrite's list](https://support.focusrite.com/hc/en-gb/articles/14369604878738-Focusrite-compatibility-on-Windows).
+* Plug it straight into the computer: it
+  [takes its power from USB](https://support.focusrite.com/hc/en-gb/articles/206849399-The-gain-USB-LEDs-are-constantly-flashing-on-my-interface).
+* 48 kHz, and a large buffer if the check finds gaps
+  ([Focusrite suggests 1024](https://support.focusrite.com/hc/en-gb/articles/23199757297298-Troubleshooting-glitchy-audio-on-Windows)).
+  The delay does not matter here, nobody plays through it.
+* Windows likes to make a new sound card its own: choose another for Windows, the check says so.
+* The big knob sets the level to the PA. Mark it with tape after the sound check.
+* Direct monitor off, nothing in the inputs.
+
+Not tried yet with a real one.
 
 Left to a person: C-states in the BIOS, and only if the check finds gaps or busy drivers. Reports
 differ on whether that helps.
