@@ -2,6 +2,7 @@
 
 /** Known trouble: [what, why, name or maker]. The first that fits counts. */
 const KNOWN = [
+  ['assistant', 'An assistant: it keeps a browser of its own running, updates itself and shows messages.', /claude|chatgpt|openai|copilot|gemini|perplexity|cursor|ollama|lm ?studio/i],
   ['remote', 'Lets somebody take over the screen from outside.', /teamviewer|anydesk|rustdesk|splashtop|logmein|vncserver|winvnc|remoting_host|screenconnect|parsec/i],
   ['scanner', 'A virus scanner of its own: it can start a scan in the middle of a song.', /avast|\bavg|mcafee|norton|nortonsecurity|kaspersky|\bavp\b|bitdefender|\besets?\b|ekrn|sophos|malwarebytes|mbam|trend micro|f-secure|avira|webroot/i],
   ['sync', 'Copies files over the network by itself.', /onedrive|googledrivefs|dropbox|icloud|megasync|nextcloud|syncthing|backblaze|carbonite|\bbox\b|creative ?cloud|adobecollabsync|acronis|backup/i],
@@ -37,6 +38,7 @@ export function judge(found, { own = '', fine = [] } = {}) {
   const groups = new Map();
   for (const p of found.processes) {
     if (own && lower(p.path) === lower(own)) continue;
+    if (/^(wmiprvse|wmiapsrv)\.exe$/i.test(p.name)) continue;          // it answers this very check
     const key = lower(p.name); const g = groups.get(key) || { key, cpu: 0, disk: 0, list: [] };
     g.cpu += p.cpu; g.disk += p.disk; g.list.push(p); groups.set(key, g);
   }

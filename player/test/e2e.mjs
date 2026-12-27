@@ -30,6 +30,11 @@ try {
   if (pictures) { await page('control').setViewportSize({ width: 1180, height: 1500 }); await page('control').screenshot({ path: path.join(pictures, 'player-control.png') }); }
   step('the show is open and measured');
 
+  await page('control').click('text=Run the prerequisites check');
+  await until('the prerequisites check', async () => /to put right|to look at|Ready for the gig/.test(await page('control').textContent('#check')), 90_000);
+  const told = await page('control').textContent('#check'); assert.match(told, /No gap in the sound|gaps? in the sound/); step(`the prerequisites check: ${/\d+ gaps? in the sound|No gap in the sound/.exec(told)[0]}`);
+  if (pictures) await page('control').screenshot({ path: path.join(pictures, 'player-check.png'), fullPage: true });
+
   await page('control').click('text=Start the show');
   await until('the teleprompter', async () => (await page('prompter').textContent('.wait h1')) === 'Uno');
   if (pictures) await page('prompter').screenshot({ path: path.join(pictures, 'player-ready.png') });
@@ -39,7 +44,7 @@ try {
   step('it counts in');
   await wait(800); await key('Space'); await wait(200); assert.equal(state().phase, 'playing', 'a second tap stops nothing');
 
-  await until('the words', async () => (await page('wall').textContent('.words')).startsWith('Riga'), 4000);
+  await until('the words', async () => (await page('wall').textContent('.words')).startsWith('Riga'), 6000).catch(async (err) => { console.log(await heard()); throw err; });
   await wait(300); if (pictures) for (const p of ['wall', 'prompter']) await page(p).screenshot({ path: path.join(pictures, `player-${p}.png`) });
   const before = await heard(); await crash('wall'); await crash('prompter');
   await until('wall and teleprompter back', async () => (await page('wall').textContent('.words')).startsWith('Riga') && (await page('prompter').textContent('.bar b')) === 'Uno', 6000);

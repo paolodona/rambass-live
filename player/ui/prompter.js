@@ -19,8 +19,9 @@ function open(next) {
   stage.open({ lines: lines.map((l) => ({ ...l, parts: [{ text: l.text }] })), bar_seconds: song.bar_seconds, clicks: song.clicks, count_in: song.count_in });
   sung.textContent = song.words || (song.silent && song.prompter.length ? song.prompter.map((l) => l.text).join('\n') : song.title);
 }
+// Chromium stops the frames of a window it thinks nobody sees; the second hand never stops.
+function frame() { requestAnimationFrame(frame); draw(); }
 function draw() {
-  requestAnimationFrame(draw);
   if (!song) return;
   const { phase, index } = view.state; const waiting = phase === 'waiting' || phase === 'over'; const still = song.silent && !waiting;
   const on = !waiting && !still; const running = clock.running && at === index;
@@ -52,4 +53,4 @@ gig.on((what, data) => {
   }
   if (what === 'clock') { at = data.index; clock.hear(data.at, performance.now(), data.running); }
 });
-draw(); gig.send('ready');
+frame(); setInterval(draw, 200); gig.send('ready');

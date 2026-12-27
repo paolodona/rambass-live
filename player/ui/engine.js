@@ -4,6 +4,7 @@
 import { PEDAL_LEAD, pedalBytes, soundAt } from '/lib/clock.js';
 import { footswitch, learn, meaning } from '/lib/footswitch.js';
 import { gains } from '/lib/loudness.js';
+import { isGx100, memory, number, where, WHERE, WHO } from '/lib/pedal.js';
 
 const { gig } = window;
 const RATE = 48000; const FADE = 1.6;
@@ -131,7 +132,7 @@ setInterval(() => { if (ctx) report(); }, 100);
 let midi = null; let out = null; let foot = footswitch(null); let learning = null;
 async function pedals() {
   if (!midi) {
-    try { midi = await navigator.requestMIDIAccess({ sysex: false }); midi.onstatechange = () => { clearTimeout(pedals.turn); pedals.turn = setTimeout(pedals, 300); }; } catch (err) { gig.send('says', { midi: false }); gig.send('log', `no MIDI: ${err.message}`); return; }
+    try { midi = await navigator.requestMIDIAccess({ sysex: true }); midi.onstatechange = () => { clearTimeout(pedals.turn); pedals.turn = setTimeout(pedals, 300); }; } catch (err) { gig.send('says', { midi: false }); gig.send('log', `no MIDI: ${err.message}`); return; }
   }
   const there = (list) => [...list.values()].filter((p) => p.state === 'connected');
   const outs = there(midi.outputs); const ins = there(midi.inputs); const before = out;
@@ -193,13 +194,62 @@ function beep() {
   });
 }
 
+// ── the prerequisites check: the real card and the real pedal, silently ──
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+/** Send, and wait for the first answer `read` understands; null when none comes. */
+async function talk(bytes, read) {
+  const ins = [...midi.inputs.values()].filter((p) => p.state === 'connected'); let hear_;
+  const answer = new Promise((done) => { hear_ = (e) => { const got = read([...e.data]); if (got !== null && got !== false) done(got); }; });
+  await Promise.all(ins.map((p) => p.open().catch(() => {}))); ins.forEach((p) => p.addEventListener('midimessage', hear_));
+  try { out.send(bytes); } catch { /* no answer then */ }
+  const got = await Promise.race([answer, wait(1200).then(() => null)]); ins.forEach((p) => p.removeEventListener('midimessage', hear_)); return got;
+}
+async function tryPedal() {
+  const said = { there: !!out, who: false, changes: [], last: '' }; if (!out) return said;
+  said.who = !!await talk(WHO, isGx100);
+  // Up to four sounds of the show, never the same twice in a row; the first one at the end again.
+  const all = songs.flatMap((s) => (s.pedal || []).map((p) => ({ ...p, channel: s.channel }))); const list = all.filter((p, i) => all.findIndex((x) => x.memory === p.memory) === i).slice(0, 4);
+  if (list.length > 1) list.push(list[0]);
+  for (const p of list) {
+    for (const b of pedalBytes(p, p.channel)) out.send(b);
+    await wait(700); const at = said.who && number(p.memory) !== null ? await talk(WHERE, where) : null;
+    said.changes.push({ want: p.memory, got: at === null ? null : memory(at) }); said.last = p.memory;
+  }
+  sent = null; if (!playing.length) pedal(songs[index], 0); return said;
+}
+/** Twelve seconds of sound nobody hears, with the worst this program can do to itself meanwhile. */
+async function trySound() {
+  const stats = () => { const s = ctx.playbackStats; return s ? { events: s.underrunEvents, lost: s.underrunDuration } : null; };
+  const song = songs.findIndex((s) => !s.silent && s.files.backing); const before = stats(); const from = ctx.currentTime; const start = performance.now(); let stood = false; let last = from;
+  const mute = ctx.createGain(); mute.gain.value = 0; mute.connect(ctx.destination); const sources = [];
+  while (performance.now() - start < 12_000) {
+    if (song >= 0) {      // a whole song read and decoded again and again, as before every song
+      const f = songs[song].files.backing;
+      try { const r = await fetch(`show://${id}/${f.path}`); const s = ctx.createBufferSource(); s.buffer = await ctx.decodeAudioData(await r.arrayBuffer()); s.connect(mute); s.start(); sources.push(s); if (sources.length > 2) sources.shift().stop(); } catch { /* the show section says so */ }
+    }
+    let waste = []; for (let i = 0; i < 200_000; i += 1) waste.push({ i, s: `x${i}` }); waste = null;      // for the garbage collector
+    await wait(150); if (ctx.currentTime === last) stood = true; last = ctx.currentTime;
+  }
+  await wait(1200); for (const s of sources) s.stop(); mute.disconnect(); const after = stats();
+  return { seconds: Math.round((performance.now() - start) / 1000), gaps: before && after ? after.events - before.events : null, lost: before && after ? after.lost - before.lost : 0, stood };
+}
+async function prerequisites() {
+  await card(); await pedals(); const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
+  const sound = await trySound(); const mine = all.find((d) => d.deviceId === ctx.sinkId && d.deviceId);
+  const input = midi && [...midi.inputs.values()].some((p) => p.state === 'connected' && p.name === settings.pedalIn);
+  gig.send('tried', { ...sound, card: mine?.label || null, usual: all.find((d) => d.deviceId === 'default')?.label?.replace(/^\S+ - /, '') || '', channels: ctx.destination.maxChannelCount, latency: late(), wants: songs.some((s) => s.pedal?.length), pedal: await tryPedal(), input: !!input, taps: gesture.n || 0 });
+}
+// Gaps while the band plays go into the diary: the only honest answer to "was that us?"
+let gapsBefore = 0;
+setInterval(() => { const n = ctx?.playbackStats?.underrunEvents || 0; if (n > gapsBefore && playing.length) gig.send('log', `${n - gapsBefore} gaps at ${(ctx.currentTime - playing[0].zero).toFixed(1)} s of ${playing[0].song.title}`); gapsBefore = n; }, 1000);
+
 function take(v) { songs = v.show?.songs || []; settings = v.settings; }
 const hear = {
   show(v) { const same = id === (v.show?.id || ''); take(v); id = v.show?.id || ''; index = v.index; if (!same) { buffers = new Map(); measureAll(); } foot = footswitch(settings.foot); card(); pedals(); keep(index); },
   settings(v) { take(v); foot = footswitch(settings.foot); card(); pedals(); for (const p of playing) p.gain.gain.setTargetAtTime(db(songs[p.index].gain || 0), ctx.currentTime, 0.05); },
   view(v) { if (v.show?.id === id) take(v); },
   select(d) { asked += 1; index = d.index; phase = 'waiting'; if (!playing.some((p) => p.last)) silence(); sent = null; keep(index); pedal(songs[index], 0); report(); },
-  play, stop, beep,
+  play, stop, beep, prerequisites: () => { if (!playing.length) prerequisites().catch((err) => { gig.send('log', `prerequisites: ${err.message}`); gig.send('tried', null); }); },
   learn() { learning = { list: [] }; pedals(); setTimeout(() => { if (learning) { learning = null; pedals(); gig.send('says', { learned: { none: true, n: Date.now() } }); } }, 15_000); },
 };
 gig.on((name, data) => hear[name]?.(data));

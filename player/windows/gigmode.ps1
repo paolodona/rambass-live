@@ -57,6 +57,7 @@ $userValues = @(
     @('popups', 'HKCU:\Control Panel\Accessibility\StickyKeys', 'Flags', 'String', '506'),
     @('popups', 'HKCU:\Control Panel\Accessibility\ToggleKeys', 'Flags', 'String', '58'),
     @('popups', 'HKCU:\Control Panel\Accessibility\Keyboard Response', 'Flags', 'String', '122'),
+    @('speed', 'HKCU:\Software\Microsoft\GameBar', 'AutoGameModeEnabled', 'DWord', 0),
     @('screensaver', 'HKCU:\Control Panel\Desktop', 'ScreenSaveActive', 'String', '0')
 )
 $machineValues = @(
@@ -66,6 +67,8 @@ $machineValues = @(
     @('updates', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 'DWord', 99),
     @('updates', 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore', 'AutoDownload', 'DWord', 2),
     @('maintenance', 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance', 'MaintenanceDisabled', 'DWord', 1),
+    # Fast start: with it, "Shut down" only puts the old state of Windows on the disk.
+    @('speed', 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power', 'HiberbootEnabled', 'DWord', 0),
     @('sleep', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'InactivityTimeoutSecs', 'DWord', 0)
 )
 # --- programs of Windows that work in the background: group, name ---
@@ -85,6 +88,9 @@ $tasks = @(
     @('maintenance', '\Microsoft\Windows\DiskCleanup\', 'SilentCleanup'),
     @('maintenance', '\Microsoft\Windows\Diagnosis\', 'Scheduled'),
     @('maintenance', '\Microsoft\Windows\Maintenance\', 'WinSAT'),
+    @('maintenance', '\Microsoft\Windows\SystemRestore\', 'SR'),
+    @('maintenance', '\Microsoft\Windows\Chkdsk\', 'ProactiveScan'),
+    @('maintenance', '\Microsoft\Windows\Servicing\', 'StartComponentCleanup'),
     @('antivirus', '\Microsoft\Windows\Windows Defender\', '*')
 )
 
@@ -245,6 +251,31 @@ function Do-Antivirus {
     if ($Do -ne 'Off' -and [int](Get-MpPreference).ScanScheduleDay -ne 8) { Wrong 'antivirus' 'a scan can start by itself' }
 }
 
+# --- USB: a hub that saves power takes the sound card and the pedal with it ---
+function Do-Usb {
+    Wrong 'speed' ''
+    $hubs = @()
+    try { $hubs = @(Get-CimInstance -Namespace root/wmi -ClassName MSPower_DeviceEnable -ErrorAction Stop | Where-Object { $_.InstanceName -match '^USB\\ROOT_HUB' }) } catch { return }
+    if ($Do -eq 'On') {
+        $awake = @($hubs | Where-Object { $_.Enable })
+        if ($awake.Count) {
+            Try-It 'speed' 'USB' {
+                $was = @($before['usb']) + @($awake | ForEach-Object { $_.InstanceName }) | Where-Object { $_ } | Select-Object -Unique
+                $before['usb'] = @($was); Save-Before
+                foreach ($h in $awake) { Set-CimInstance -InputObject $h -Property @{ Enable = $false } }
+            }
+        }
+        $hubs = @(Get-CimInstance -Namespace root/wmi -ClassName MSPower_DeviceEnable | Where-Object { $_.InstanceName -match '^USB\\ROOT_HUB' })
+    }
+    if ($Do -eq 'Off' -and $before.ContainsKey('usb')) {
+        Try-It 'speed' 'USB' {
+            foreach ($h in $hubs) { if (@($before['usb']) -contains $h.InstanceName) { Set-CimInstance -InputObject $h -Property @{ Enable = $true } } }
+            Forget 'usb'
+        }
+    }
+    if ($Do -ne 'Off' -and @($hubs | Where-Object { $_.Enable }).Count) { Wrong 'speed' 'a USB port may go to sleep' }
+}
+
 # --- network: without it nothing arrives, not even what nobody thought of ---
 function Do-Network {
     Wrong 'network' ''
@@ -255,6 +286,19 @@ function Do-Network {
             if ($up.Count) { $before['network'] = @($was); Save-Before }
             $up | Disable-NetAdapter -Confirm:$false
         }
+        Try-It 'network' 'Bluetooth' {
+            # Not when the keyboard or the mouse comes in over it: that is the spare for the footswitch.
+            $typing = @(Get-PnpDevice -Class Keyboard, Mouse -PresentOnly -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match 'BTH' -or $_.InstanceId -match '\{00001124|\{00001812' })
+            $blue = @(Get-PnpDevice -Class Bluetooth -PresentOnly -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match '^(USB|PCI|ACPI)' })
+            if ($blue.Count -and -not $typing.Count) {
+                $was = @($before['bluetooth']) + @($blue | ForEach-Object { $_.InstanceId }) | Where-Object { $_ } | Select-Object -Unique
+                $before['bluetooth'] = @($was); Save-Before
+                $blue | Disable-PnpDevice -Confirm:$false
+            }
+        }
+    }
+    if ($Do -eq 'Off' -and $before.ContainsKey('bluetooth')) {
+        Try-It 'network' 'Bluetooth' { foreach ($id in @($before['bluetooth'])) { Enable-PnpDevice -InstanceId $id -Confirm:$false }; Forget 'bluetooth' }
     }
     if ($Do -eq 'Off' -and $before.ContainsKey('network')) {
         Try-It 'network' 'network' {
@@ -302,7 +346,7 @@ function Do-Programs {
     Wrong 'programs' ''
     # These only copy files or wait for messages: they lose nothing when they are ended, and come
     # back at the next sign-in. Anything somebody works in is named and left alone.
-    $quiet = 'OneDrive', 'GoogleDriveFS', 'Dropbox', 'ms-teams', 'Teams', 'Slack', 'Discord', 'WhatsApp', 'Skype', 'PhoneExperienceHost', 'steam', 'EpicGamesLauncher', 'AdobeCollabSync', 'CreativeCloud', 'Widgets', 'GameBar', 'GameBarFTServer'
+    $quiet = 'claude', 'ChatGPT', 'Copilot', 'Telegram', 'Signal', 'iCloudServices', 'iCloudDrive', 'OneDrive', 'GoogleDriveFS', 'Dropbox', 'ms-teams', 'Teams', 'Slack', 'Discord', 'WhatsApp', 'Skype', 'PhoneExperienceHost', 'steam', 'EpicGamesLauncher', 'AdobeCollabSync', 'CreativeCloud', 'Widgets', 'GameBar', 'GameBarFTServer'
     $work = 'reaper', 'chrome', 'msedge', 'firefox', 'spotify', 'zoom', 'BOSS TONE STUDIO*', 'EXCEL', 'WINWORD', 'OUTLOOK', 'olk', 'obs64'
     if ($Do -eq 'On') { foreach ($p in $quiet) { Get-Process -Name $p -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue } ; Start-Sleep -Milliseconds 300 }
     if ($Do -ne 'Off') {
@@ -329,6 +373,7 @@ if ($Scope -eq 'User') {
     Try-It 'updates' 'services' { Do-Services }
     Try-It 'maintenance' 'tasks' { Do-Tasks }
     Try-It 'antivirus' 'antivirus' { Do-Antivirus }
+    Try-It 'speed' 'USB' { Do-Usb }
     Try-It 'network' 'network' { Do-Network }
 }
 foreach ($group in $wrong.Keys) {

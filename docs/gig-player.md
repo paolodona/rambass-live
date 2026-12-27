@@ -72,20 +72,51 @@ The player plays the first of these a song has:
 
 ## The prerequisites check
 
-"Run the prerequisites check", under This computer. It takes about half a minute, changes nothing, and
-is for the gig: while trying things out it is not needed, nothing runs by itself and the show starts
-without it. It looks at
+"Run the prerequisites check", under This computer. It takes about a minute, changes nothing, and is
+for the gig: while trying things out it is not needed, nothing runs by itself and the show starts
+without it. Run it after "Get it ready for the gig", with everything plugged in as it will be on stage.
 
-* everything gig mode sets (below), and whether Windows waits to restart;
-* **every program that runs**. Named are: any that works hard (over 3 % of the processor or 5 MB a
-  second), Windows' own included; known trouble (remote control, other virus scanners, sync, updaters,
-  game shops, messages, browsers, VPNs, "clean-up" and lights programs); and anything that is not part
-  of Windows and not a helper of a part of the computer;
-* **the drivers**: a bad one takes time no program can give back, and that is what makes sound crackle.
+| what | how |
+|---|---|
+| sound card | connected, stereo, not the one Windows plays its own sounds on |
+| **gaps in the sound** | twelve silent seconds on the real card, while the player decodes a whole song over and over and floods its own memory, so the garbage collector runs too. The engine counts every dropout. Any gap is a fault |
+| **pedal** | asks the GX-100 who it is |
+| **patch changes** | sends up to four sounds of the show, asks the pedal after each which memory it is on, and goes back to the first. If the pedal does not say, it tells you what the pedal has to show now |
+| footswitch | connected, and pressed once since the player was opened |
+| screens, show file | both screens there, every file as the site sent it |
+| airplane mode, or as good | Wi-Fi and Bluetooth off, no network cable |
+| sleep, screen saver, notifications, updates, indexing, scans | see gig mode |
+| memory | 2 GB free, nothing swapped to the disk, the page file left to Windows |
+| disk | quiet, healthy, an SSD, not full |
+| processor | not held back by heat or power saving |
+| drivers | time taken on the busiest core: that is what makes sound crackle |
+| USB | hubs do not go to sleep |
+| Windows | restarted in the last two days, no restart waiting, fast start off, no device in trouble, what starts by itself |
+| **every program that runs** | assistants (Claude, ChatGPT, Copilot), chats, sync, browsers, remote control, other virus scanners, updaters, game shops, VPNs, "clean-up" and lights programs; anything unknown; and anything at all, Windows included, over 3 % of the processor or 5 MB a second |
 
-Next to each program: "Close it" (one with a window is asked, so no work is lost) or "This one is
-fine", which it remembers, until that program works hard. The rules are in `player/lib/processes.js`.
-Run it again after "Get it ready for the gig", with everything plugged in that will be plugged in.
+"Quit it" and "Quit all" ask a program with a window to close, and end what only hides next to the
+clock (Teams does). A program that still asks something, such as to save, is left alone and named.
+"This one is fine" is remembered until that program works hard.
+
+During the show the engine goes on counting: a gap is written in the diary with the song and second.
+
+### Where this comes from
+
+Searched on 2026-12-27; the pages could only be read through search results from here, not whole.
+
+* Microsoft's own music developer, Pete Brown, [part 1](https://devblogs.microsoft.com/windows-music-dev/unofficial-windows-10-audio-workstation-build-and-tweak-guide-part-1/),
+  [part 2](https://devblogs.microsoft.com/windows-music-dev/unofficial-windows-10-audio-workstation-build-and-tweak-guide-part-2/),
+  [part 3](https://devblogs.microsoft.com/windows-music-dev/unofficial-windows-10-and-11-audio-workstation-build-and-tweak-guide-part-3/):
+  high performance plan, Wi-Fi and Bluetooth off, sound card not on a hub with mouse and webcam. Do
+  **not** touch the page file, "background services" scheduling or hyperthreading, and be wary of
+  switching the virus scanner off. So gig mode does none of these.
+* [Focusrite](https://support.focusrite.com/hc/en-gb/articles/207355205-Optimising-Windows-for-audio): a power plan of its own, USB selective suspend off.
+* [Glitch Free](https://download.cantabilesoftware.com/GlitchFree.pdf), by the maker of a live rig program: Windows does not count sound as activity, so sleep must be switched off; Bluetooth off.
+* [Chromium's count of dropouts](https://developer.mozilla.org/en-US/docs/Web/API/AudioPlaybackStats).
+* [GX-100 MIDI Implementation](https://static.roland.com/assets/media/pdf/GX-100_MIDI_Implementation.pdf): who it is, and where the memory number lies. **Not tried on a real pedal**: that address was read from a garbled extract, so until a pedal has answered, "did not say where it went" may be our fault and not the pedal's.
+
+Left to a person: C-states in the BIOS, and only if the check finds gaps or busy drivers. Reports
+differ on whether that helps.
 
 ## Gig mode: keeping Windows quiet
 
@@ -99,8 +130,9 @@ and "Put everything back" restores it. Windows asks once for permission.
 | indexing, clean-up | search indexing, SysMain, telemetry, defragmenting, automatic maintenance |
 | virus scanner | **stays on**; it starts no scan by itself, and leaves the show files alone |
 | notifications, pop-ups, sounds | off, with tips, "finish setting up", error windows, sticky keys, screen saver |
-| network | switched off, unless "Leave the network on" is ticked |
-| other programs | OneDrive, Drive, Teams and the like are closed; Reaper and browsers are only named |
+| network | cable, Wi-Fi and Bluetooth switched off, unless "Leave the network and Bluetooth on" is ticked. Bluetooth stays when the keyboard or mouse needs it |
+| full speed | Game Mode and fast start off, USB hubs kept awake |
+| other programs | OneDrive, Drive, Teams, Claude, ChatGPT and the like are ended; Reaper and browsers are only named |
 
 It checks but cannot fix: a restart Windows is waiting for, running on battery, a full disk. It never
 runs while a song plays. Do it the day before, restart once, and run the check again.

@@ -18,8 +18,9 @@ async function open(next) {
     try { const r = await fetch(base + song.files.video.path); const url = URL.createObjectURL(await r.blob()); if (song === next) { film.src = url; loaded = url; } else URL.revokeObjectURL(url); } catch (err) { gig.send('log', `${next.title}: ${err.message}`); }
   }
 }
+// Chromium stops the frames of a window it thinks nobody sees; the second hand never stops.
+function frame() { requestAnimationFrame(frame); draw(); }
 function draw() {
-  requestAnimationFrame(draw);
   if (!song) return;
   const t = clock.at(performance.now()) - (view.settings.wallDelay || 0) / 1000; const on = clock.running && at === view.state.index;
   const watch = on && loaded && t < film.duration;
@@ -41,4 +42,4 @@ gig.on((name, data) => {
   if (name === 'clock') { at = data.index; clock.hear(data.at, performance.now(), data.running); }
   if (name === 'dark') night = !night;
 });
-draw(); gig.send('ready');
+frame(); setInterval(draw, 200); gig.send('ready');

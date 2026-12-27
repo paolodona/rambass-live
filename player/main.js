@@ -14,6 +14,7 @@ import { assign, describe } from './lib/screens.js';
 import { read, write } from './lib/state.js';
 import { close, gigmode, processes } from './lib/gigmode.js';
 import { judge } from './lib/processes.js';
+import { machine as machineFacts, tried } from './lib/facts.js';
 
 const HERE = import.meta.dirname;
 const shared = app.isPackaged ? path.join(process.resourcesPath, 'shared') : path.join(HERE, '..', 'web');
@@ -35,7 +36,7 @@ protocol.registerSchemesAsPrivileged(['app', 'show'].map((scheme) => ({ scheme, 
 let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, fine: [], keepNetwork: false, ...read(SETTINGS) };
 let show = null; let state = machine.start([]); let onStage = false; let quitting = false; let awake = null;
 let heard = { at: 0, running: false, index: -1 }; let engineSays = {}; let damaged = []; let measured = {};
-const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let found = null; let busy = '';
+const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let found = null; let trial = null; let busy = '';
 
 export const log = (...what) => {
   const line = `${new Date().toISOString()} ${what.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))).join(' ')}\n`;
@@ -221,6 +222,7 @@ ipcMain.on('gig', (event, name, data) => {
     if (name === 'says') { engineSays = { ...engineSays, ...data }; tell('control', 'engine', engineSays); }
     if (name === 'alarm') alarm(data.id, data.text);
     if (name === 'levels' && show && data.id === show.id) { measured = data.levels; write(path.join(SHOWS, show.id, 'levels.json'), measured); publish(); }
+    if (name === 'tried') answered?.(data);
     if (name === 'gesture' && onStage) act(data, 0, 'foot');
     if (name === 'log') log('sound:', data);
   }
@@ -229,7 +231,7 @@ ipcMain.on('gig', (event, name, data) => {
 
 const FREE = 5e9;
 const answers = {
-  async start() { return { ...view(), engine: engineSays, damaged, checks, programs: programs(), checkNow: process.argv.includes('--check'), shows: await library.list(SHOWS), screens: screens(), version: app.getVersion(), windows: process.platform === 'win32' }; },
+  async start() { return { ...view(), engine: engineSays, damaged, checks, programs: programs(), facts: facts(), checkNow: process.argv.includes('--check'), shows: await library.list(SHOWS), screens: screens(), version: app.getVersion(), windows: process.platform === 'win32' }; },
   async open(file) {
     let from = typeof file === 'string' ? file : null;
     if (!from) {
@@ -258,16 +260,18 @@ const answers = {
   },
   /** The prerequisites check: how Windows is set, and what else runs. Only when somebody asks. */
   async check() {
-    const { checks: list } = await answers.gigmode('Check'); found = await processes(LOOK);
-    const all = programs(); log('prerequisites check', `${found.processes.length} programs, drivers ${found.drivers} %`, all.filter((p) => p.level !== 'fine').map((p) => `${p.key}: ${p.why}`));
-    return { checks: list, programs: all };
-  },
-  async close(key) {
     if (onStage) throw new Error('Not during the show.');
-    if (!programs()?.some((p) => p.key === key && p.close)) throw new Error('No such program.');
-    log('close', key); await close(key); found = await processes(LOOK, 3);
-    if (programs().some((p) => p.key === key)) throw new Error('It is still open. It may be asking something in its own window, or it starts again by itself: then remove it in the settings of Windows, under Apps.');
-    return { programs: programs() };
+    const say = (text) => tell('control', 'step', text); const real = process.platform === 'win32';
+    if (real) { say('1 of 3: the settings of Windows'); await answers.gigmode('Check'); say('2 of 3: every program that runs. Leave the computer alone meanwhile'); found = await processes(LOOK, 15, SHOWS); }
+    say('3 of 3: the sound and the pedal'); trial = await tryOut();
+    const all = programs(); log('prerequisites check', found ? `${found.processes.length} programs, drivers ${found.drivers} %` : '', (all || []).filter((p) => p.level !== 'fine').map((p) => `${p.key}: ${p.why}`), facts().filter((f) => f.level !== 'ok').map((f) => `${f.title}. ${f.text}`), trial);
+    return { checks, programs: all, facts: facts() };
+  },
+  async close(keys) {
+    if (onStage) throw new Error('Not during the show.');
+    const mine = (programs() || []).filter((p) => keys.includes(p.key) && p.close);
+    log('close', mine.map((p) => p.key)); await close(mine.map((p) => p.key)); found = await processes(LOOK, 3, SHOWS);
+    return { programs: programs(), facts: facts(), left: programs().filter((p) => keys.includes(p.key)).map((p) => p.title) };
   },
   async computer() {
     const disk = await statfs(DATA).catch(() => null); const free = disk ? disk.bavail * disk.bsize : null;
@@ -283,6 +287,10 @@ const answers = {
   },
   async log() { await shell.openPath(LOG); },
 };
+const facts = () => (trial || found ? [...tried(trial, settings), ...machineFacts(found?.facts, settings)] : null);
+/** The engine tries the sound and the pedal; null when it says nothing. */
+let answered = null;
+const tryOut = () => new Promise((done) => { const late = setTimeout(() => done(null), 40_000); answered = (data) => { clearTimeout(late); done(data); }; tell('engine', 'prerequisites'); });
 const programs = () => found && judge(found, { own: process.execPath, fine: settings.fine });
 const screens = () => { const all = screen.getAllDisplays(); const list = all.map(describe); return { list, now: assign(list, settings.screens, screen.getPrimaryDisplay().id) }; };
 async function openShow(from) {

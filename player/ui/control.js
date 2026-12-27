@@ -47,28 +47,34 @@ function draw() {
       h('div', { class: 'fields' }, pick('Pedal that changes its sounds', settings.pedalOut, (engine.outs || []).map((n) => [n, n]), (n) => set({ pedalOut: n }), 'None')),
       h('div', { class: 'row' }, button(learning ? 'Now press the footswitch once' : settings.foot ? 'Learn another footswitch' : 'Learn the footswitch', () => { learning = true; gig.send('engine', { name: 'learn' }); draw(); }), settings.foot ? h('span', { class: 'good' }, foot || 'Press it to try it') : null),
       h('p', { class: 'quiet' }, 'A tap starts the song. Held for a second and a half, it stops a song that plays, or goes back to the song before. A tap while a song plays does nothing, so nobody stops the band by accident.')),
-    s.windows ? machine(list) : null);
+    machine(list));
   if (spot >= 0) document.querySelectorAll('button, select, input')[spot]?.focus();
 }
-const checkIt = async () => { const got = await ask('check', null, 'Checking this computer, about half a minute. Leave it alone meanwhile'); if (got) s = { ...s, ...got }; await look(); };
+const checkIt = async () => { const got = await ask('check', null, 'Checking'); if (got) s = { ...s, ...got }; await look(); document.querySelector('#check')?.scrollIntoView(); };
+/** One line of the check, whatever it is about. */
+const said = (level, title, text, more) => h('li', { class: level }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, title), text ? h('p', { class: 'quiet' }, text) : null, more));
 function machine(list) {
-  const { settings, checks, programs } = s; const extra = list.filter((x) => x.where === 'computer' && !(checks || []).some((c) => x.text.startsWith(c.title)));
-  const others = (programs || []).filter((p) => p.level !== 'fine'); const fine = (programs || []).filter((p) => p.level === 'fine');
-  const close = async (p) => { const got = await ask('close', p.key, `Closing ${p.title}`); if (got) { s = { ...s, ...got }; draw(); } };
-  const one = (p) => h('li', { class: p.level === 'fine' ? 'ok' : p.level }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, p.title), h('p', { class: 'quiet' }, p.why),
-    p.level !== 'fine' && p.close ? h('div', { class: 'row' }, button('Close it', () => close(p), { 'aria-label': `Close ${p.title}` }), settings.fine.includes(p.key) ? null : button('This one is fine', () => set({ fine: [...settings.fine, p.key] }), { 'aria-label': `${p.title} is fine` })) : null));
-  return h('section', {}, h('h2', {}, 'This computer'), told(extra, 'computer'),
-    h('p', { class: 'quiet' }, 'For the gig, not needed to try things out. The check changes nothing: it looks at the settings of Windows and at every program that runs, for about half a minute.'),
+  const { settings, checks, programs, facts } = s; const extra = list.filter((x) => x.where === 'computer' && !(checks || []).some((c) => x.text.startsWith(c.title)));
+  const quit = async (all) => { const got = await ask('close', all.map((p) => p.key), all.length === 1 ? `Quitting ${all[0].title}` : 'Quitting them all'); if (got) { s = { ...s, ...got }; if (got.left.length) error = `Still open: ${got.left.join(', ')}. It may be asking something in its own window, or it starts again by itself: then remove it in the settings of Windows, under Apps.`; draw(); } };
+  const set_ = (checks || []).map((c) => ({ level: c.ok || (c.id === 'network' && settings.keepNetwork) ? 'ok' : ['sleep', 'updates', 'restart', 'notifications', 'screensaver', 'network'].includes(c.id) ? 'stop' : 'look', title: c.ok ? c.title : `${c.title}: not yet`, text: c.ok ? c.text : c.detail || c.text }));
+  const rank = { stop: 0, look: 1, ok: 2 }; const near = facts ? list.filter((x) => x.where === 'screens' || x.where === 'show' || /battery/.test(x.text)).map((x) => ({ level: x.level, title: x.text, text: '' })) : [];
+  const lines = [...near, ...(facts || []), ...set_].sort((x, y) => rank[x.level] - rank[y.level]); const right = lines.filter((l) => l.level === 'ok');
+  const others = (programs || []).filter((p) => p.level !== 'fine'); const fine = (programs || []).filter((p) => p.level === 'fine'); const open_ = others.filter((p) => p.close);
+  const one = (p) => said(p.level === 'fine' ? 'ok' : p.level, p.title, p.why, p.level !== 'fine' && p.close ? h('div', { class: 'row' }, button('Quit it', () => quit([p]), { 'aria-label': `Quit ${p.title}` }), settings.fine.includes(p.key) ? null : button('This one is fine', () => set({ fine: [...settings.fine, p.key] }), { 'aria-label': `${p.title} is fine` })) : null);
+  const stops = lines.filter((l) => l.level === 'stop').length + others.filter((p) => p.level === 'stop').length; const looks = lines.filter((l) => l.level === 'look').length + others.filter((p) => p.level === 'look').length;
+  return h('section', { id: 'check' }, h('h2', {}, 'This computer'), told(extra, 'computer'),
+    h('p', { class: 'quiet' }, 'For the gig, not needed to try things out. The check takes about a minute and changes nothing. It tries the sound card for gaps, sends the patch changes to the pedal, and looks at Windows, the memory, the disk and every program that runs.'),
     h('div', { class: 'row' }, button('Run the prerequisites check', checkIt, { class: 'primary' })),
-    programs ? h('h2', {}, others.length ? 'Programs that could disturb' : 'No program disturbs') : null,
-    programs && others.length ? h('ul', { class: 'checks' }, others.map(one)) : null,
-    fine.length ? h('details', {}, h('summary', {}, `${fine.length} more that ${fine.length === 1 ? 'is' : 'are'} fine`), h('ul', { class: 'checks' }, fine.map(one)), settings.fine.length ? button('Forget what I said is fine', () => set({ fine: [] })) : null) : null,
+    facts ? h('p', { class: stops ? 'err' : 'good' }, stops ? `Not ready: ${stops} to put right${looks ? `, ${looks} to look at` : ''}` : looks ? `Nothing in the way, ${looks} to look at` : 'Ready for the gig') : null,
+    facts ? h('ul', { class: 'checks' }, lines.filter((l) => l.level !== 'ok').map((l) => said(l.level, l.title, l.text))) : null,
+    others.length ? h('h2', {}, 'Programs that could disturb') : null, open_.length > 1 ? h('div', { class: 'row' }, button(`Quit all ${open_.length}`, () => quit(open_))) : null,
+    others.length ? h('ul', { class: 'checks' }, others.map(one)) : null,
+    right.length || fine.length ? h('details', {}, h('summary', {}, `${right.length + fine.length} ${right.length + fine.length === 1 ? 'thing is' : 'things are'} right`), h('ul', { class: 'checks' }, right.map((l) => said('ok', l.title, l.text)), fine.map(one)), settings.fine.length ? button('Forget what I said is fine', () => set({ fine: [] })) : null) : null,
     h('h2', {}, 'Quiet Windows'),
-    h('p', { class: 'quiet' }, 'Turns off sleep, updates, indexing, scans, notifications and the sounds of Windows. How everything was is written down first, so it can all be put back.'),
-    h('div', { class: 'row' }, button('Get it ready for the gig', () => mode('On', 'Getting Windows ready. Say yes to its question.')), computer?.saved ? button('Put everything back', () => mode('Off', 'Putting everything back. Say yes to the question of Windows.')) : null),
-    h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.keepNetwork, onchange: (e) => set({ keepNetwork: e.target.checked }) }), 'Leave the network on'),
+    h('p', { class: 'quiet' }, 'Turns off sleep, updates, indexing, scans, notifications, the sounds of Windows, Wi-Fi and Bluetooth, and quits assistants, chats and file copiers. How everything was is written down first, so it can all be put back.'),
+    h('div', { class: 'row' }, button('Get it ready for the gig', async () => { await mode('On', 'Getting Windows ready. Say yes to its question.'); if (s.facts) checkIt(); }), computer?.saved ? button('Put everything back', () => mode('Off', 'Putting everything back. Say yes to the question of Windows.')) : null),
+    h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.keepNetwork, onchange: (e) => set({ keepNetwork: e.target.checked }) }), 'Leave the network and Bluetooth on'),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.autostart, onchange: (e) => set({ autostart: e.target.checked }) }), 'Go straight to the show when this computer starts'),
-    checks ? h('ul', { class: 'checks' }, checks.map((c) => h('li', { class: c.ok ? 'ok' : '' }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, c.title, c.ok ? '' : ': not yet'), h('p', { class: 'quiet' }, c.ok ? c.text : c.detail || c.text))))) : null,
     h('h2', {}, 'By hand, once'), h('ul', { class: 'checks' }, [
       ['A UPS between the wall and this computer', 'A power cut is the one thing no program can help with. Put the sound card and the teleprompter on it too.'],
       ['In the BIOS: switch on after a power cut', 'Usually called "Restore on AC power loss". With "Go straight to the show" and signing in without a password, the show comes back by itself.'],
@@ -92,6 +98,7 @@ gig.on((name, data) => {
   if (name === 'screens') { s = { ...s, screens: data }; draw(); }
   if (name === 'damaged') { s = { ...s, damaged: data }; draw(); }
   if (name === 'opened') { s = data; busy = ''; draw(); } if (name === 'failed') { error = data; busy = ''; draw(); }
+  if (name === 'step') { busy = data; head.querySelector('p').textContent = busy; }
   if (name === 'taking') { busy = `Copying the show to this computer: ${Math.round(data * 100)} %`; head.querySelector('p').textContent = busy; }
 });
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });

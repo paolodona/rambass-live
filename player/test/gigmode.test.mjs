@@ -29,9 +29,10 @@ test('Windows PowerShell can read the script, and every group it names has words
 test('on, twice, and off again leaves Windows exactly as it was', { skip: process.env.RAMBA_GIGMODE_TEST !== 'yes' && 'needs a Windows to spare', timeout: 280_000 }, async () => {
   const look = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', [
     'powercfg /getactivescheme', "Get-CimInstance Win32_Service | Where-Object Name -in 'wuauserv','UsoSvc','BITS','DoSvc','WSearch','SysMain','DiagTrack','WerSvc','MapsBroker','edgeupdate','edgeupdatem' | Sort-Object Name | ForEach-Object { \"$($_.Name) $($_.StartMode)\" }",
-    "foreach ($k in 'HKCU:\\Control Panel\\Desktop','HKCU:\\Control Panel\\Accessibility\\StickyKeys','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications','HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU') { if (Test-Path $k) { $i = Get-Item $k; foreach ($n in ($i.GetValueNames() | Sort-Object)) { \"$k $n $($i.GetValue($n))\" } } }",
+    "foreach ($k in 'HKCU:\\Control Panel\\Desktop','HKCU:\\Control Panel\\Accessibility\\StickyKeys','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications','HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU','HKCU:\\Software\\Microsoft\\GameBar','HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power') { if (Test-Path $k) { $i = Get-Item $k; foreach ($n in ($i.GetValueNames() | Sort-Object)) { \"$k $n $($i.GetValue($n))\" } } }",
     "Get-ChildItem 'HKCU:\\AppEvents\\Schemes\\Apps' | Get-ChildItem | ForEach-Object { $c = Join-Path $_.PSPath '.Current'; if (Test-Path $c) { \"$($_.PSChildName) $((Get-Item $c).GetValue(''))\" } }",
     "Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Defrag\\' | ForEach-Object { \"$($_.TaskName) $($_.State -eq 'Disabled')\" }",
+    "Get-CimInstance -Namespace root/wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | Where-Object InstanceName -match 'ROOT_HUB' | Sort-Object InstanceName | ForEach-Object { \"$($_.InstanceName) $($_.Enable)\" }",
     '[int](Get-MpPreference).ScanScheduleDay'].join('; ')], { encoding: 'utf8' })
     // Windows itself moves this one between the two, whenever it has nothing to fetch.
     .replace(/BITS (Auto|Manual)/, 'BITS can start');
@@ -42,7 +43,7 @@ test('on, twice, and off again leaves Windows exactly as it was', { skip: proces
   const on = await gigmode('On', where); await gigmode('On', where);
   console.log('ON', JSON.stringify(on.map((l) => [l.id, l.ok, l.detail]), null, 1));
   assert.notEqual(look(), before);
-  for (const id of ['sleep', 'indexing', 'notifications', 'popups', 'sounds', 'screensaver']) assert.ok(on.find((l) => l.id === id).ok, `${id}: ${on.find((l) => l.id === id).detail}`);
+  for (const id of ['sleep', 'speed', 'indexing', 'notifications', 'popups', 'sounds', 'screensaver']) assert.ok(on.find((l) => l.id === id).ok, `${id}: ${on.find((l) => l.id === id).detail}`);
   const off = await gigmode('Off', where); console.log('OFF', JSON.stringify(off.filter((l) => !l.ok)));
   assert.equal(look(), before);
   for (const f of ['gig-before-user.json', 'gig-before-machine.json']) assert.ok(!existsSync(path.join(dir, f)), `${f} is left: ${existsSync(path.join(dir, f)) && readFileSync(path.join(dir, f))}`);

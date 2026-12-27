@@ -8,6 +8,7 @@ import path from 'node:path';
 /** What each group is called, in the order of the screen. `hand`: the player cannot do it. */
 export const TITLES = {
   sleep: ['It never goes to sleep', 'The screens stay on, the USB ports stay awake, and the power button does nothing.'],
+  speed: ['Full speed', 'Game Mode off, USB ports awake, and shutting down really shuts down.'],
   updates: ['No updates', 'Windows, the Store and the browsers do not look for updates.'],
   indexing: ['No indexing', 'Windows does not read through the files for its search.'],
   maintenance: ['No clean-up jobs', 'No disk clean-up, no reports, no automatic maintenance.'],
@@ -16,7 +17,7 @@ export const TITLES = {
   popups: ['No questions from Windows', 'No tips, no "finish setting up", no error windows.'],
   sounds: ['No sounds of Windows', 'No dings through the PA.'],
   screensaver: ['No screen saver', ''],
-  network: ['No network', 'Nothing can arrive. The player needs none.'],
+  network: ['No network', 'As good as airplane mode: no cable, no Wi-Fi, no Bluetooth. The player needs none.'],
   programs: ['Nothing else open', 'Close what is named here.'],
   restart: ['Windows is not waiting to restart', 'Restart now, long before the gig.'],
 };
@@ -46,16 +47,18 @@ const run = (args) => new Promise((done, fail) => {
 });
 
 /** What runs here and how hard it works, as `lib/processes.js` takes it. About 15 seconds. */
-export async function processes(script, seconds = 15) {
+export async function processes(script, seconds = 15, shows = '') {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'ramba-look-'));
-  try { const out = path.join(tmp, 'p.json'); await run(['-File', script, '-Out', out, '-Seconds', String(seconds)]); return JSON.parse(await readFile(out, 'utf8')); } finally { await rm(tmp, { recursive: true, force: true }); }
+  try { const out = path.join(tmp, 'p.json'); await run(['-File', script, '-Out', out, '-Seconds', String(seconds), '-Shows', shows]); return JSON.parse(await readFile(out, 'utf8')); } finally { await rm(tmp, { recursive: true, force: true }); }
 }
 const NAME = /^[^\\/:*?"<>|\0']{1,120}\.exe$/i;
-/** Close a program: one with a window is asked, so nothing somebody works on is lost. */
-export async function close(name) {
-  if (!NAME.test(name)) throw new Error('No such program.');
-  const plain = quote(name.replace(/\.exe$/i, ''));
-  await run(['-Command', `$p = @(Get-Process -Name ${plain} -ErrorAction SilentlyContinue); $w = @($p | Where-Object { $_.MainWindowHandle -ne 0 }); if ($w.Count) { $w | ForEach-Object { [void]$_.CloseMainWindow() } } else { $p | Stop-Process -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 1500`]);
+/** Quit programs completely. One with a window is asked first, so nothing somebody works on is lost:
+ *  while it still shows a window after that (a question to save), it is left alone. One that only
+ *  hides next to the clock then, as Teams does, is ended. */
+export async function close(names) {
+  if (!names.length || names.some((n) => !NAME.test(n))) throw new Error('No such program.');
+  const list = names.map((n) => quote(n.replace(/\.exe$/i, ''))).join(',');
+  await run(['-Command', `$n = @(${list}); $w = @(Get-Process -Name $n -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }); $w | ForEach-Object { [void]$_.CloseMainWindow() }; if ($w.Count) { Start-Sleep -Seconds 4 }; foreach ($one in $n) { $p = @(Get-Process -Name $one -ErrorAction SilentlyContinue); if (-not @($p | Where-Object { $_.MainWindowHandle -ne 0 }).Count) { $p | Stop-Process -Force -ErrorAction SilentlyContinue } }; Start-Sleep -Milliseconds 1000; exit 0`]);
 }
 
 /** `act`: 'Check', 'On' or 'Off'. */
