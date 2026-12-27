@@ -56,6 +56,10 @@ class Item:
     file: str = ""
     midi: tuple[str, ...] = ()
     offset: float = 0.0
+    #: Semitones, done by Reaper: the file keeps the pitch of the record.
+    pitch: int = 0
+    #: Which one it is, on a track that has more than one.
+    role: str = ""
 
 
 @dataclass(frozen=True)
@@ -79,6 +83,8 @@ class Wanted:
 
 SOURCES = {".wav": "WAVE", ".aif": "WAVE", ".aiff": "WAVE", ".mp3": "MP3", ".flac": "FLAC",
            ".ogg": "VORBIS", **dict.fromkeys(VIDEO | IMAGES | {".m4a"}, "VIDEO")}
+#: The track of the script route that the original recording goes on here.
+ORIGINAL = "REF aligned"
 PART_COLOR = (120, 200, 160)
 
 
@@ -106,6 +112,8 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
             _kind, name, volume, _pan, color = record
             track = Track(name, name, float(volume), tuple(map(int, color.split(","))),
                           name in muted)
+            if name == ORIGINAL:
+                track = replace(track, name="ORIGINAL (on the grid)")
             if name == "BACKING" and own_drums:
                 # The finished stereo file already has these drums and these parts in it.
                 track = replace(track, name="BOUNCE (finished mix)", muted=True)
@@ -114,7 +122,7 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
                 out.tracks += [Track(key, path.stem, color=PART_COLOR,
                                      muted=not (own_drums and key.startswith("render/")))
                                for key, path in parts]
-        elif record[0] in ("ITEM", "MIDI"):
+        elif record[0] in ("ITEM", "MIDI") and record[1] != ORIGINAL:
             _add(out, record[1], Path(record[2]), float(record[3]), place, length)
         elif record[0] == "MARKER":
             out.markers.append(Marker(float(record[1]), record[2]))
@@ -122,12 +130,31 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
             out.markers.append(Marker(float(record[1]), record[3], float(record[2])))
     for key, path in parts:
         _add(out, key, path, start, place, length)
+    _original(out, song, start, place, length)
     out.tracks.append(Track("VIDEO", "VIDEO", color=(200, 160, 240)))
     if screen := found.get("screen"):
         whole = start + song.timeline().bar_beat_to_seconds(song.total_bars() + 1, 1.0)
         still = screen.suffix.lower() in IMAGES
         _add(out, "VIDEO", screen, 0.0, place, (lambda _path: whole) if still else length)
     return out
+
+
+def _original(out: Wanted, song: Song, start: float, place: Callable[[Path], str],
+              length: Callable[[Path], float | None]) -> None:
+    """The record, stretched onto the grid, at the pitch of the gig: its band and its drums, one
+    over the other on one track. Two items because drums are never shifted (`hosted/pitch.py`),
+    and so that muting one leaves the band alone to hear the new drums with."""
+    shift = song.pitch_shift() or 0
+    for role, what, pitch in (("no_drums", "band", shift), ("drums", "drums", 0)):
+        path = song.path("practice", f"{role}-aligned.wav")
+        if not path.is_file():
+            continue
+        before = len(out.items)
+        _add(out, ORIGINAL, path, start, place, length)
+        if len(out.items) > before:
+            moved = f" ({pitch:+d} semitone{'' if abs(pitch) == 1 else 's'})" if pitch else ""
+            out.items[-1] = replace(out.items[-1], name=f"Original {what}{moved}", pitch=pitch,
+                                    role=role)
 
 
 def _parts(song: Song, base: Path | None) -> list[tuple[str, Path]]:
@@ -369,7 +396,7 @@ def _new_track(guid: str, spec: Track) -> Block:
 
 
 def _items(track: Block, spec: Track | None, want: Wanted) -> None:
-    wanted_items = {make_id(want.ref, "item", item.track): item
+    wanted_items = {make_id(want.ref, "item", item.track, item.role): item
                     for item in want.items if spec and item.track == spec.key}
     body: list[str | Block] = []
     for x in track.body:
@@ -399,6 +426,9 @@ def _refresh(block: Block, item: Item, want: Wanted) -> None:
     block.put("LENGTH", _num(item.length))
     block.put("NAME", quote(item.name))
     block.put("SOFFS", _num(item.offset))
+    rate = block.get("PLAYRATE").split()
+    rate[2] = str(item.pitch)
+    block.put("PLAYRATE", " ".join(rate))
     block.put("GUID", guid)
     source = Block(f"<SOURCE {item.source}",
                    list(item.midi) if item.midi else [f"FILE {quote(item.file)}"])

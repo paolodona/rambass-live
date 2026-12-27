@@ -168,6 +168,30 @@ def test_tempo_and_sections_follow_the_song(full):
     assert len(ends) == 1  # no end of a region that is gone
 
 
+def test_the_original_is_on_the_grid_at_the_pitch_of_the_gig_and_muted(full):
+    song = load_song(full.dir)
+    song.key, song.recording_key = "Dm", "Ebm"
+    save_song(song, song.dir)
+    text = merge(None, want(full))
+    for name in ("no_drums", "drums"):
+        sound(full.path("practice", f"{name}-aligned.wav"), 60)
+
+    def original(text):
+        found = next(t for t in parse(text).blocks("TRACK") if "ORIGINAL" in t.get("NAME"))
+        assert found.get("MUTESOLO")[0] == "1"
+        return [(i.get("NAME"), i.get("POSITION"), i.get("PLAYRATE").split()[1:3])
+                for i in found.blocks("ITEM")]
+
+    assert original(text) == []
+    text = merge(text, want(full))
+    assert original(text) == [('"Original band (-1 semitone)"', "4", ["1", "-1"]),
+                              ('"Original drums"', "4", ["1", "0"])]  # drums are never shifted
+    assert merge(text, want(full)) == text
+    song.recording_key = "Dm"
+    save_song(song, song.dir)
+    assert original(merge(text, want(full)))[0] == ('"Original band"', "4", ["1", "0"])
+
+
 def test_a_recording_that_starts_before_the_project_is_cut_not_moved(full):
     song = load_song(full.dir)
     song.count_in_bars = 0

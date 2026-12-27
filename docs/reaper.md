@@ -15,6 +15,7 @@ date by itself:
 | an audio file added to `render/` | a track of its own, from bar 1. Taken away, the track goes, unless it has plugins or items of yours |
 | an audio file dropped in Drive's `Audio` folder | the same, but muted (unless its name has the word "base") |
 | the finished stereo mix | BOUNCE (finished mix), muted when the song has its own drums, or you would hear them twice |
+| the record stretched onto the grid, or its key | ORIGINAL (on the grid), muted: the band moved to the gig's pitch by Reaper, and its drums, which are never shifted, as two items one over the other. Mute the drums item to hear the new drums with the original band |
 | sections | a marker and a region each, numbered like Reaper's ruler |
 | tempo, count-in, video, pedal changes | follow |
 
