@@ -32,7 +32,9 @@ test('on, twice, and off again leaves Windows exactly as it was', { skip: proces
     "foreach ($k in 'HKCU:\\Control Panel\\Desktop','HKCU:\\Control Panel\\Accessibility\\StickyKeys','HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications','HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU') { if (Test-Path $k) { $i = Get-Item $k; foreach ($n in ($i.GetValueNames() | Sort-Object)) { \"$k $n $($i.GetValue($n))\" } } }",
     "Get-ChildItem 'HKCU:\\AppEvents\\Schemes\\Apps' | Get-ChildItem | ForEach-Object { $c = Join-Path $_.PSPath '.Current'; if (Test-Path $c) { \"$($_.PSChildName) $((Get-Item $c).GetValue(''))\" } }",
     "Get-ScheduledTask -TaskPath '\\Microsoft\\Windows\\Defrag\\' | ForEach-Object { \"$($_.TaskName) $($_.State -eq 'Disabled')\" }",
-    '[int](Get-MpPreference).ScanScheduleDay'].join('; ')], { encoding: 'utf8' });
+    '[int](Get-MpPreference).ScanScheduleDay'].join('; ')], { encoding: 'utf8' })
+    // Windows itself moves this one between the two, whenever it has nothing to fetch.
+    .replace(/BITS (Auto|Manual)/, 'BITS can start');
   const dir = mkdtempSync(path.join(os.tmpdir(), 'gig mode ')); const where = { script, userData: dir, programData: dir, shows: dir, keepNetwork: true, elevate: false };
   const before = look();
   const first = await gigmode('Check', where); assert.equal(look(), before, 'looking changes nothing');
