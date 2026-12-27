@@ -1,5 +1,8 @@
 # Live playback
 
+> For the next gig the plan is a dedicated player app on a mini PC: see
+> [gig-player.md](gig-player.md). The Reaper show session described here becomes its backup.
+
 Four things have to happen together on stage: the backing track plays, the lyric
 video runs, the GX-100 changes patch, and the band gets a count-in. The guitarist
 runs all of it while playing. So the design goal is not features — it is **the
