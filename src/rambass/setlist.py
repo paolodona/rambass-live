@@ -28,6 +28,8 @@ class Setlist:
     #: worth reviewing — that is how you learn what to do differently — but its
     #: findings are not failures.
     historical: bool = False
+    #: Songs that go straight into the next one, written `- {song: ..., run_on: true}`.
+    run_on: list[str] = field(default_factory=list)
     path: Path | None = None
 
     @classmethod
@@ -39,9 +41,12 @@ class Setlist:
             data = yaml.safe_load(handle) or {}
         entries = data.get("songs") or []
         songs: list[str] = []
+        run_on: list[str] = []
         for entry in entries:
             if isinstance(entry, dict):        # allow `- song: x` with extras
                 songs.append(str(entry.get("song") or entry.get("slug")))
+                if entry.get("run_on") is True:
+                    run_on.append(songs[-1])
             else:
                 songs.append(str(entry))
         return cls(
@@ -51,8 +56,12 @@ class Setlist:
             venue=str(data.get("venue", "")),
             notes=str(data.get("notes", "")),
             historical=bool(data.get("historical", False)),
+            run_on=run_on,
             path=path,
         )
+
+    def runs_on(self, reference: str) -> bool:
+        return reference in self.run_on
 
     def resolve(self, project: Project) -> list[Song]:
         out: list[Song] = []

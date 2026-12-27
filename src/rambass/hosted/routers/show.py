@@ -9,8 +9,10 @@ from fastapi.responses import StreamingResponse
 
 from ..deps import CurrentUser, Db, StoreDep
 from ..errors import ApiError
+from ..gigfile import gig_file
 from ..page import People
 from ..show import export, show_page
+from ..zipstream import ZipStream
 
 router = APIRouter(tags=["show"])
 #: The repo's own script; the Dockerfile puts it in the same place.
@@ -39,7 +41,18 @@ def get_export(request: Request, db: Db, store: StoreDep, _user: CurrentUser,
     found = export(store, People.read(db), setlist, SCRIPTS, click)
     if found is None:
         raise _no_list()
-    stream, name = found
+    return _send(*found)
+
+
+@router.get("/show/gig")
+def get_gig(store: StoreDep, _user: CurrentUser, setlist: str | None = Name) -> StreamingResponse:
+    """The gig file, for the player on stage (docs/gig-player.md)."""
+    if (found := gig_file(store, setlist)) is None:
+        raise _no_list()
+    return _send(*found)
+
+
+def _send(stream: ZipStream, name: str) -> StreamingResponse:
     return StreamingResponse(iter(stream), media_type="application/zip", headers={
         "Content-Length": str(stream.length), "Cache-Control": "no-store",
         "Content-Disposition": f'attachment; filename="{name}"',

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 from typing import TYPE_CHECKING
 
 import yaml
@@ -35,6 +36,7 @@ SITE = "The site"
 LYRICS, DRAFT, MAP = "lyrics.srt", "lyrics.draft.srt", "practice/align.yaml"
 FIELDS = ("tempo", "count_in", "sections")
 TIMED = "Timed on {path}{bar1}, count-in {count_in:.3f} s"
+COUNTED = re.compile(r"count-in [\d.]+ s")
 WATCHED = frozenset({LYRICS, DRAFT, HEARD_NAME, MAP, MANIFEST_NAME})
 
 
@@ -64,6 +66,28 @@ def to_show(pairs: list[list[float]], at: float) -> float:
     after = next((i for i, p in enumerate(pairs) if p[0] > at), len(pairs) - 1)
     p, q = pairs[max(0, after - 1)], pairs[max(1, after)]
     return p[1] + (at - p[0]) * (q[1] - p[1]) / (q[0] - p[0])
+
+
+def follow_count_in(store: Store, ref: str, before: Song, after: Song, author: str) -> None:
+    """The words are in seconds from the first click, so a longer count-in moves them all. Only the
+    count-in's bars: a new tempo moves the words against each other, which is for the editor."""
+    if before.count_in_bars == after.count_in_bars:
+        return
+    by = after.timeline().count_in_seconds - before.timeline().count_in_seconds
+    with store.lock(ref):
+        version = store.version(ref, LYRICS)
+        path = inside(after, after.path(LYRICS))
+        cues, broken = _cues(after, path) if version and path else ([], "")
+        if broken or not cues or not by:
+            return
+        # What the times rested on is still true, with the new count-in.
+        said = next((r.note or "" for r in store.history(ref, LYRICS, limit=200)
+                     if r.sha256 == version and COUNTED.search(r.note or "")), "")
+        now = f"count-in {after.timeline().count_in_seconds:.3f} s"
+        moved = [LyricLine(max(0.0, c.start + by), max(0.001, c.end + by), c.text) for c in cues]
+        store.write(ref, LYRICS, cues_of.format_srt(moved).encode("utf-8"), author=author,
+                    base_version=version,
+                    note=COUNTED.sub(now, said) if said else f"Moved with the {now}")
 
 
 # ── the teleprompter ─────────────────────────────────────────────────────
@@ -158,5 +182,5 @@ def at_start(jobs: Jobs) -> None:
             keep_current(jobs, ref, SITE)
 
 
-__all__ = ["KIND", "as_file", "at_start", "chosen", "keep_current", "make", "needs", "on_change",
-           "recording_clock", "starts_of", "to_show"]
+__all__ = ["KIND", "as_file", "at_start", "chosen", "follow_count_in", "keep_current", "make",
+           "needs", "on_change", "recording_clock", "starts_of", "to_show"]

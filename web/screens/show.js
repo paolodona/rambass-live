@@ -64,11 +64,14 @@ export async function showScreen(root, route, app) {
     const box = h('input', { type: 'checkbox', checked: click, 'data-focus': 'show-click',
       onchange: () => { click = box.checked; draw(); } });
     return h('section', { class: 'show-export', 'aria-labelledby': 'export-title' },
-      h('h2', { id: 'export-title' }, 'The show for Reaper'),
-      h('p', {}, 'One zip with every song in this order, and a script that puts them in place. "READ ME FIRST" in it says how.'),
+      h('h2', { id: 'export-title' }, 'The show for the player'),
+      h('p', {}, 'One file for Ramba Player on the stage computer: every song in this order, with the count-in, the words, the pedal changes and the screens. Download it again after every change here.'),
       missing.length > 0 && h('p', { class: 'notice' }, `Not complete yet: ${missing.length > 5 ? `${missing.length} songs` : missing.map((s) => s.title).join(', ')} ${missing.length === 1 ? 'has' : 'have'} something missing.`),
+      h('a', { class: 'btn primary', href: `${API}/show/gig?${new URLSearchParams({ setlist: show.chosen })}`, download: '', 'data-focus': 'show-gig' }, 'Download for the player'),
+      h('h2', {}, 'The show for Reaper'),
+      h('p', {}, 'One zip with every song in this order, and a script that puts them in place. "READ ME FIRST" in it says how.'),
       h('label', { class: 'check' }, box, h('span', {}, 'With the click track of each song, muted')),
-      h('a', { class: 'btn primary', href: `${API}/show/export?${query}`, download: '', 'data-focus': 'show-download' },
+      h('a', { class: 'btn', href: `${API}/show/export?${query}`, download: '', 'data-focus': 'show-download' },
         `Download the show, about ${weighs(show.export.bytes)}`));
   }
 

@@ -1,0 +1,197 @@
+"""The gig file: everything the player on stage needs, in one zip called `<setlist>.rambashow`.
+
+Every place in it is in seconds from the first click of the count-in, worked out here through
+`Timeline` and nowhere in the player: changing a tempo or a count-in means downloading it again.
+The count-in is made fresh from the song's own numbers, and the words come as text, so a count-in
+changed after a rehearsal needs nothing rendered. docs/gig-player.md describes the format.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import logging
+import os
+import wave
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+
+from ..click import render_sticks
+from ..gx100 import ProgramMap, load_program_map, resolve_patch_changes
+from ..lyrics import LyricLine, prompter_lines
+from ..manifest import Song
+from ..pieces import _cues, inside
+from ..project import ProjectError
+from .lyrics_jobs import DRAFT, LYRICS, starts_of
+from .page import ref_of
+from .show import Show, the_show
+from .store import Store
+from .zipstream import Entry, ZipStream
+
+log = logging.getLogger("live.gigfile")
+
+FORMAT = 1
+RATE = 48000
+SUFFIX = ".rambashow"
+
+
+def gig_file(store: Store, chosen: str | None) -> tuple[ZipStream, str] | None:
+    """The zip and what to call it, or None when there is no such setlist. Every file is opened
+    now, so somebody replacing one while it is on its way changes nothing about this zip."""
+    found = the_show(store, chosen)
+    if found is None:
+        return None
+    show, _lists = found
+    entries: list[Entry] = []
+    try:
+        data = describe(store, show, entries)
+        first = Entry.of("show.json", json.dumps(data, ensure_ascii=False, indent=1).encode())
+        return ZipStream([first, *entries]), f"{show.setlist.path.stem}{SUFFIX}"
+    except BaseException:
+        for entry in entries:
+            entry.file.close()
+        raise
+
+
+def describe(store: Store, show: Show, entries: list[Entry]) -> dict:
+    try:
+        programs = load_program_map(store.project)
+    except (ProjectError, ValueError, KeyError, TypeError):
+        programs = None
+    songs = [_song(store, show, slot.song, slot.index, slot.found, programs, entries)
+             for slot in show.slots]
+    # The same show is the same id, whenever it is downloaded: the player keeps its levels by song
+    # and knows a file it has already prepared.
+    same = hashlib.sha256(json.dumps(songs, sort_keys=True).encode()).hexdigest()
+    return {"format": FORMAT, "id": same[:16], "name": show.setlist.name,
+            "venue": show.setlist.venue, "date": show.setlist.date,
+            "made": datetime.now(UTC).isoformat(timespec="seconds"), "songs": songs,
+            "problems": [f"{ref} is on the list, but the site does not have this song."
+                         for ref in show.unknown]}
+
+
+def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Path],
+          programs: ProgramMap | None, entries: list[Entry]) -> dict:
+    ref = ref_of(song)
+    folder = f"media/{number:02d}-{song.slug}"
+    timeline = song.timeline()
+    count_in = timeline.count_in_seconds
+    sung = song.drums_origin == "a-cappella"
+    problems: list[str] = []
+    files: dict[str, dict] = {}
+
+    def add(role: str, path: Path) -> None:
+        name = f"{folder}/{role}{path.suffix.lower()}"
+        try:
+            handle = path.open("rb")
+        except OSError:
+            problems.append(f"The {role} is not there.")
+            return
+        stat = os.fstat(handle.fileno())
+        entries.append(Entry(name, handle, stat.st_size, stat.st_mtime))
+        files[role] = {"path": name, "bytes": stat.st_size, "sha256": _sha(store, song, path)}
+
+    if not sung:
+        if "backing" in found:
+            add("backing", found["backing"])
+        else:
+            problems.append("There is no backing track.")
+        if count_in and "backing" in found:
+            data = _sticks(timeline)
+            name = f"{folder}/count.wav"
+            entries.append(Entry.of(name, data))
+            files["count"] = {"path": name, "bytes": len(data),
+                              "sha256": hashlib.sha256(data).hexdigest()}
+    cues, _broken = _cues(song, inside(song, song.path(LYRICS)))
+    video = found.get("video")
+    # The site's own video is these same words. Drawn on stage they are never behind; a film
+    # somebody made is played.
+    if video is not None and (not cues or _by_hand(store, song, video)):
+        add("video", video)
+    card = song.path("video", f"{song.slug}-card.png")
+    if inside(song, card) and card.is_file():
+        add("card", card)
+    if not cues and not song.no_words:
+        problems.append("The words are a draft nobody has used yet."
+                        if song.path(DRAFT).is_file() else "There are no timed words.")
+    out = {
+        "ref": ref, "number": number, "title": song.title, "bpm": song.bpm, "key": song.key,
+        # Nothing to play: sung without instruments, or the backing track is still missing.
+        "silent": "backing" not in files,
+        "run_on": show.setlist.runs_on(ref),
+        "count_in": round(count_in, 4), "clicks": timeline.count_in_beats(),
+        "bar_seconds": round(timeline.bar_length_seconds(1), 4),
+        "beats": _beats(song, count_in),
+        "sections": [{"name": s.name, "bar": s.bar,
+                      "at": round(timeline.bar_beat_to_seconds(s.bar, s.beat) + count_in, 4)}
+                     for s in song.sections],
+        "wall": [_line(c) for c in cues],
+        "prompter": [_line(c) for c in prompter_lines(cues, starts_of(store, song, ref, cues))]
+        if cues else [],
+        "words": _words(song) if not cues else "",
+        "pedal": _pedal(song, programs, count_in, problems),
+        "channel": song.gx100_channel, "files": files, "problems": problems,
+    }
+    return out
+
+
+def _line(cue: LyricLine) -> dict:
+    return {"start": round(cue.start, 3), "end": round(cue.end, 3), "text": cue.text}
+
+
+def _beats(song: Song, count_in: float) -> list[list[float]]:
+    """`[seconds, bar, beat]` of the song itself, for the beat light and the bars left."""
+    bars = song.bars or max((s.bar for s in song.sections), default=0) + 8
+    return [[round(at + count_in, 4), bar, beat]
+            for bar, beat, at in song.timeline().beats_between(1, bars + 1)]
+
+
+def _words(song: Song) -> str:
+    path = inside(song, song.path("lyrics.txt"))
+    try:
+        return path.read_text(encoding="utf-8-sig").strip() if path else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def _pedal(song: Song, programs: ProgramMap | None, count_in: float,
+           problems: list[str]) -> list[dict]:
+    if not song.patch_changes:
+        if not song.gx100_not_needed and song.drums_origin != "a-cappella":
+            problems.append("There are no pedal changes, and nobody said it needs none.")
+        return []
+    try:
+        if programs is None:
+            raise ProjectError("the pedal's list of sounds cannot be read")
+        return [{"at": round(max(0.0, e.seconds + count_in), 4), "bank": e.bank,
+                 "program": e.program, "memory": e.memory, "name": e.name}
+                for e in resolve_patch_changes(song, programs)]
+    except (ProjectError, ValueError, KeyError, TypeError) as exc:
+        problems.append(f"The pedal changes cannot be sent: {exc}")
+        return []
+
+
+def _sticks(timeline) -> bytes:
+    samples = render_sticks(timeline, sample_rate=RATE)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(RATE)
+        handle.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+def _by_hand(store: Store, song: Song, path: Path) -> bool:
+    rows = store.history(ref_of(song), path.relative_to(song.dir).as_posix(), limit=1)
+    return bool(rows) and rows[0].source != "job"
+
+
+def _sha(store: Store, song: Song, path: Path) -> str:
+    return store.version(ref_of(song), path.relative_to(song.dir).as_posix()) or ""
+
+
+__all__ = ["FORMAT", "SUFFIX", "gig_file"]

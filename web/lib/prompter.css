@@ -1,0 +1,11 @@
+/* The teleprompter: big, white, and nothing else. The top line is the one to sing. */
+.tp { --tp: 11cqh; position: relative; aspect-ratio: 16 / 9; width: 100%; background: #000; color: #b9b4d6; overflow: hidden; container-type: size; }
+.tp-words { position: absolute; inset: 12cqh 5cqw auto; font-weight: 750; font-size: var(--tp); line-height: 1.15; transition: top .35s ease-out; will-change: transform; }
+.tp-words p { margin: 0 0 .45em; overflow-wrap: anywhere; } .tp-words p.now { color: #fff; }
+.tp-wait { position: absolute; right: 3cqw; top: 1.5cqh; font-size: 7cqh; line-height: 1.2; font-weight: 750; color: var(--amber); }
+.tp-count { position: absolute; inset: 0 0 30cqh; display: grid; place-content: center; justify-items: center; color: #fff; } .tp-count[hidden] { display: none; }
+/* The digit flares on the beat and fades until the next, so it can be followed from the corner of an eye. */
+/* While it counts, the first line to sing waits under the digit. */
+.tp.counting .tp-words { top: 73cqh; }
+.tp-count b { font-size: 52cqh; line-height: .95; font-weight: 900; font-variant-numeric: tabular-nums; opacity: calc(.45 + .55 * var(--fresh, 1)); } .tp-count span { font-size: 9cqh; letter-spacing: .1em; }
+.tp-count.last { background: color-mix(in srgb, #1d7a3a calc(100% * var(--fresh, 1)), #000); }

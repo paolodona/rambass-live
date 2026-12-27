@@ -174,3 +174,23 @@ def test_the_words_wait_until_the_voice_is_split_off(client, sung):
     assert jobs.claim(EAR, {"lyrics_draft": ""})["kind"] == "lyrics_draft"
 
 
+
+
+# ── a count-in changed after a rehearsal ─────────────────────────────────
+def test_a_longer_count_in_moves_every_word_with_it(client, store, settle):
+    got = client.put(f"{API}/lyrics", json={"base_version": None, "cues": [
+        {"start": 8, "end": 9, "text": "Uno"}, {"start": 9, "end": 10, "text": "due"}],
+        "timed_on": {"path": "render/manlio.wav", "bar1": None}})
+    assert got.status_code == 200, got.text
+    facts = {"base_version": client.get(API).json()["version"], "count_in_bars": 4}
+    assert client.patch(f"{API}/facts", json=facts).status_code == 200
+    settle()
+    assert [c.start for c in read(store, "lyrics.srt")] == [16, 17]
+    assert read(store, PROMPTER_NAME)[0].start == 16
+    page = client.get(f"{API}/lyrics").json()
+    assert page["timed_on"]["count_in"] == page["count_in"] == 16.0
+    # Another fact changes nothing about the words.
+    version = page["version"]
+    facts = {"base_version": client.get(API).json()["version"], "notes": "ciao"}
+    client.patch(f"{API}/facts", json=facts)
+    assert client.get(f"{API}/lyrics").json()["version"] == version

@@ -95,7 +95,7 @@ songs:
   - tutti-in-fila/07-la-canzone-del-tonno               # a cappella breather
   - tutti-in-fila/04-ampiamente-contestabile            # restart
   - covers/04-john-holmes                                # COVER · fast comedic detour, Orologiaio's role, away from Orologiaio
-  - tutti-in-fila/05-intro-vibratore                    # attached to the next
+  - {song: tutti-in-fila/05-intro-vibratore, run_on: true}  # straight into the next
   - tutti-in-fila/06-la-vera-storia-del-vibratore       # deep cuts, mid-set
   - covers/05-danneggia-l-erezione                      # COVER · genuine deep cut, tempo unverified
   - tutti-in-fila/08-skizzo-sonovabic                   # the long epic

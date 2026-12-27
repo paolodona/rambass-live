@@ -19,6 +19,7 @@ from ..deps import CurrentUser, Db, StoreDep, require_same_origin
 from ..drum_edits import after_restore
 from ..drum_jobs import RESTORED, build
 from ..errors import ApiError
+from ..lyrics_jobs import follow_count_in
 from ..page import song_page
 from ..pitch import clip_shift
 from ..previews import DIRECT, copy_name
@@ -151,8 +152,10 @@ def patch_facts(request: Request, album: str, folder: str, body: Facts, store: S
                 and (problem := song.recording_pitch().problem):
             raise ProjectError(problem)
 
+    before = store.song(album, folder)
     store.edit_song(f"{album}/{folder}", edit, author=user.name, base_version=body.base_version,
                     note="Song facts")
+    follow_count_in(store, f"{album}/{folder}", before, store.song(album, folder), user.name)
     return song_page(request.app, db, store.song(album, folder), user)
 
 
