@@ -78,6 +78,8 @@ without it. Run it after "Get it ready for the gig", with everything plugged in 
 
 | what | how |
 |---|---|
+| **files** | every file of the show on this computer, read whole and compared with its checksum |
+| **Google Drive** | see below |
 | sound card | connected, stereo, not the one Windows plays its own sounds on |
 | **gaps in the sound** | twelve silent seconds on the real card, while the player decodes a whole song over and over and floods its own memory, so the garbage collector runs too. The engine counts every dropout. Any gap is a fault |
 | **pedal** | asks the GX-100 who it is |
@@ -99,6 +101,26 @@ clock (Teams does). A program that still asks something, such as to save, is lef
 "This one is fine" is remembered until that program works hard.
 
 During the show the engine goes on counting: a gap is written in the diary with the song and second.
+
+### The files and Google Drive
+
+The player plays its own copy of the show, so Drive is not needed at the gig and is closed by gig
+mode. The check compares the two **before** that:
+
+* The show file says where Drive keeps every file the show was made from (backing track, count-in,
+  video, card, timed words), by the names in Drive, with its checksum.
+* The player finds the synced folder "Rambass Live" by itself (My Drive or Il mio Drive); otherwise
+  press "Choose the Google Drive folder".
+* It reads each file whole. So it notices one that is missing, in the wrong folder, half synced,
+  still only in the cloud, or **different from the show**: then somebody changed it after the show
+  was downloaded, and the show has to be downloaded again.
+* When all was right, that is remembered for this show, so after Drive is closed it still counts.
+
+It cannot see a changed tempo, section or pedal sound: those live on the site, not in Drive. After
+any change on the site, download the show again. If Drive streams its files, make Rambass Live
+available offline.
+
+So, in this order: let Drive finish, run the check, "Get it ready for the gig", run it again.
 
 ### Where this comes from
 

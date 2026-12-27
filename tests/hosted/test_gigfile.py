@@ -121,3 +121,35 @@ def test_the_same_show_has_the_same_id(gig, songs):
 
 def test_only_for_the_band(anonymous, full):  # noqa: F811
     assert anonymous.get(f"{API}/show/gig").status_code == 401
+
+
+def test_the_player_is_told_where_drive_keeps_every_file(client, gig, songs):
+    """By the names Drive has now, somebody's renamed folder included, and only what is up there."""
+    from sqlmodel import Session
+
+    from rambass.hosted.drive.models import DriveFile, DriveFolder
+
+    lyrics.save(songs / SUPERMAN / "lyrics.srt", [LyricLine(4, 5, "Ciao")])
+    before = gig()[0]
+    assert before["drive"] is None, "no Drive, nothing to compare"
+    store = client.app.state.store
+    backing = next(p for p in store.files(SUPERMAN) if p.startswith("render/")
+                   and store.version(SUPERMAN, p)
+                   == gig()[2][SUPERMAN]["files"]["backing"]["sha256"])
+    with Session(store.engine) as db:
+        for i, (key, name, parent) in enumerate((
+                ("root", "Rambass Live", None), ("songs", "Songs", "0"),
+                ("album:x", "Album", "1"), (f"song:{SUPERMAN}", "Superman (new)", "2"),
+                (f"song:{SUPERMAN}/Audio", "Audio", "3"))):
+            db.add(DriveFolder(folder_id=str(i), key=key, name=name, parent_id=parent))
+        db.add(DriveFile(ref=SUPERMAN, path=backing, folder=f"song:{SUPERMAN}/Audio",
+                         name="Base.wav", file_id="f", synced_sha=store.version(SUPERMAN, backing)))
+        db.add(DriveFile(ref=SUPERMAN, path="lyrics.srt", folder=f"song:{SUPERMAN}/Lyrics",
+                         name="lyrics.srt", file_id="g", synced_sha="older"))
+        db.commit()
+    data = gig()[0]
+    found = {d["file"]: d for d in data["drive"] if d["file"] in (backing, "lyrics.srt")}
+    assert found[backing]["path"] == "Songs/Album/Superman (new)/Audio/Base.wav"
+    assert found[backing]["bytes"] and len(found[backing]["sha256"]) == 64
+    assert found["lyrics.srt"]["path"] is None, "Drive has an older one"
+    assert data["id"] == before["id"], "Drive says nothing about how the show plays"

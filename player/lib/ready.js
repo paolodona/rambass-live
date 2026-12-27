@@ -23,7 +23,7 @@ export function ready({ show, damaged = [], engine = {}, screens, settings, chec
   if (computer?.battery) say('stop', 'computer', 'This computer runs on its battery. Plug it in.');
   if (computer?.low) say('look', 'computer', `The disk is nearly full: ${(computer.disk / GB).toFixed(1)} GB left.`);
   // What was said above already is not said twice.
-  for (const f of facts || []) if (f.level !== 'ok' && !['card', 'usual', 'foot'].includes(f.id)) say(f.level, 'facts', `${f.title}. ${f.text}`);
+  for (const f of facts || []) if (f.level !== 'ok' && !['card', 'usual', 'foot', 'files'].includes(f.id)) say(f.level, 'facts', `${f.title}. ${f.text}`);
   if (windows) {
     // Nothing about Windows until somebody runs the check: at home, trying things out, it is not needed.
     if (checks) for (const c of checks) if (!c.ok && !(c.id === 'network' && settings.keepNetwork)) say(['sleep', 'updates', 'restart', 'notifications'].includes(c.id) ? 'stop' : 'look', 'computer', `${c.title}: not yet${c.detail ? ` (${c.detail})` : ''}.`);

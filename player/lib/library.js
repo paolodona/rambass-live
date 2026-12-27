@@ -49,6 +49,7 @@ export function check(show) {
   if (show?.format !== FORMAT) throw bad(show?.format > FORMAT ? 'This show is newer than this player. Install the newest player first.' : 'This is not a show.');
   if (!/^[0-9a-f]{16}$/.test(show.id) || !Array.isArray(show.songs) || !show.songs.length) throw bad('There are no songs in this show.');
   if (!files(show).every((f) => safe(f.path) && f.path.startsWith('media/'))) throw bad('This is not a show from the site.');
+  if (show.drive && !(Array.isArray(show.drive) && show.drive.every((d) => d && typeof d.sha256 === 'string'))) throw bad('This is not a show from the site.');
   return show;
 }
 

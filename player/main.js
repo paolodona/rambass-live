@@ -14,7 +14,8 @@ import { assign, describe } from './lib/screens.js';
 import { read, write } from './lib/state.js';
 import { close, gigmode, processes } from './lib/gigmode.js';
 import { judge } from './lib/processes.js';
-import { machine as machineFacts, tried } from './lib/facts.js';
+import { filed, machine as machineFacts, tried } from './lib/facts.js';
+import * as drive from './lib/drive.js';
 
 const HERE = import.meta.dirname;
 const shared = app.isPackaged ? path.join(process.resourcesPath, 'shared') : path.join(HERE, '..', 'web');
@@ -33,10 +34,10 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,HardwareMediaKeyHandling,MediaSessionService,Translate');
 protocol.registerSchemesAsPrivileged(['app', 'show'].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } })));
 
-let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, fine: [], keepNetwork: false, ...read(SETTINGS) };
+let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, fine: [], keepNetwork: false, driveFolder: '', driveRight: {}, ...read(SETTINGS) };
 let show = null; let state = machine.start([]); let onStage = false; let quitting = false; let awake = null;
 let heard = { at: 0, running: false, index: -1 }; let engineSays = {}; let damaged = []; let measured = {};
-const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let found = null; let trial = null; let busy = '';
+const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let found = null; let trial = null; let files = null; let busy = '';
 
 export const log = (...what) => {
   const line = `${new Date().toISOString()} ${what.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))).join(' ')}\n`;
@@ -90,7 +91,7 @@ function alarm(id, text) {
 }
 
 async function useShow(next, { index = 0 } = {}) {
-  show = next; settings.show = next?.id || null; saveSettings();
+  show = next; files = null; settings.show = next?.id || null; saveSettings();
   measured = next ? read(path.join(SHOWS, next.id, 'levels.json')) : {};
   state = machine.start(show?.songs || [], index);
   damaged = next ? await library.verify(path.join(SHOWS, next.id), next) : [];
@@ -262,10 +263,17 @@ const answers = {
   async check() {
     if (onStage) throw new Error('Not during the show.');
     const say = (text) => tell('control', 'step', text); const real = process.platform === 'win32';
-    if (real) { say('1 of 3: the settings of Windows'); await answers.gigmode('Check'); say('2 of 3: every program that runs. Leave the computer alone meanwhile'); found = await processes(LOOK, 15, SHOWS); }
-    say('3 of 3: the sound and the pedal'); trial = await tryOut();
+    say('1 of 4: the files'); files = await lookAtFiles((n, all) => say(`1 of 4: the files in Google Drive, ${n} of ${all}`));
+    if (real) { say('2 of 4: the settings of Windows'); await answers.gigmode('Check'); say('3 of 4: every program that runs. Leave the computer alone meanwhile'); found = await processes(LOOK, 15, SHOWS); }
+    say('4 of 4: the sound and the pedal'); trial = await tryOut();
     const all = programs(); log('prerequisites check', found ? `${found.processes.length} programs, drivers ${found.drivers} %` : '', (all || []).filter((p) => p.level !== 'fine').map((p) => `${p.key}: ${p.why}`), facts().filter((f) => f.level !== 'ok').map((f) => `${f.title}. ${f.text}`), trial);
     return { checks, programs: all, facts: facts() };
+  },
+  async driveFolder() {
+    const got = await dialog.showOpenDialog(windows.control, { title: 'The folder Rambass Live of Google Drive on this computer', properties: ['openDirectory'] });
+    if (!got.filePaths[0]) return null;
+    const dir = await drive.root(got.filePaths[0]); if (!dir) throw new Error('This is not the folder Rambass Live: it has a folder Songs in it.');
+    settings.driveFolder = dir; saveSettings(); return answers.start();
   },
   async close(keys) {
     if (onStage) throw new Error('Not during the show.');
@@ -287,7 +295,20 @@ const answers = {
   },
   async log() { await shell.openPath(LOG); },
 };
-const facts = () => (trial || found ? [...tried(trial, settings), ...machineFacts(found?.facts, settings)] : null);
+/** The show's own files read again, and the folder Google Drive syncs compared with the show. */
+async function lookAtFiles(tell_) {
+  if (!show) return null;
+  const mine = show; damaged = await library.verify(path.join(SHOWS, mine.id), mine);
+  const out = { damaged, count: mine.songs.reduce((n, s) => n + Object.keys(s.files || {}).length, 0), drive: mine.drive && true, before: settings.driveRight[mine.id] || '' };
+  if (mine.drive === null) out.drive = null;
+  if (!out.drive) return out;
+  out.folder = await drive.find(settings.driveFolder, app.getPath('home')); if (!out.folder) return out;
+  out.list = await drive.compare(out.folder, mine.drive, tell_);
+  // Drive is closed for the gig, and with it its folder may go: that it was right is remembered.
+  if (out.list.every((x) => x.state === 'ok')) settings.driveRight = { [mine.id]: new Date().toLocaleString() }; else delete settings.driveRight[mine.id];
+  saveSettings(); return out;
+}
+const facts = () => (trial || found ? [...filed(files), ...tried(trial, settings), ...machineFacts(found?.facts, settings)] : null);
 /** The engine tries the sound and the pedal; null when it says nothing. */
 let answered = null;
 const tryOut = () => new Promise((done) => { const late = setTimeout(() => done(null), 40_000); answered = (data) => { clearTimeout(late); done(data); }; tell('engine', 'prerequisites'); });

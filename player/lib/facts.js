@@ -36,6 +36,31 @@ export function tried(t, settings = {}) {
   return out;
 }
 
+const names = (list) => `${list.slice(0, 5).map((x) => `${x.song}: ${x.path || x.file}`).join('. ')}${list.length > 5 ? `. And ${list.length - 5} more` : ''}`;
+const many = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+/** The files. `f`: {count, damaged} of the show on this computer, and its Drive folder: `drive` is
+ *  undefined for a show from before the site told, null when the site has no Drive; `folder`, `list`
+ *  (lib/drive.js, `compare`), and `before`, the last day everything there was right. */
+export function filed(f) {
+  if (!f) return [];
+  const out = [f.damaged.length ? line('files', 'Files of the show are damaged', 'stop', `${f.damaged.slice(0, 5).join(' ')} Open the show file again.`)
+    : line('files', `The show is whole: ${many(f.count)}`, 'ok', 'On this computer, checked one by one. The player plays these and needs no Drive during the gig.')];
+  if (f.drive === null) return [...out, line('drive', 'Google Drive is not compared', 'look', 'The site was not connected to Drive when this show was downloaded.')];
+  if (!f.drive) return [...out, line('drive', 'Google Drive is not compared', 'look', 'This show is from before the site wrote down where its files are in Drive. Download it again.')];
+  if (!f.folder) {
+    return [...out, f.before ? line('drive', 'Google Drive is closed', 'ok', `Its folder was complete for this show on ${f.before}.`)
+      : line('drive', 'The Google Drive folder is not here', 'stop', 'Start Google Drive on this computer and sign in, or choose the folder "Rambass Live" with the button above.')];
+  }
+  const of = (state) => f.list.filter((x) => x.state === state); const bad = (state, title, text) => { const l = of(state); if (l.length) out.push(line(`drive-${state}`, title(l), 'stop', `${text} ${state === 'moved' ? l.slice(0, 5).map((x) => `${x.song}: ${x.found}, and belongs in ${x.path}`).join('. ') : names(l)}.`)); };
+  if (f.list.every((x) => x.state === 'ok')) out.push(line('drive', `Google Drive is complete: ${many(f.list.length)}`, 'ok', `All in the right folder, and the same as in the show. ${f.folder}`));
+  bad('missing', (l) => `${many(l.length)} not in the Drive folder`, 'Let Google Drive finish, or look whether somebody deleted or renamed it.');
+  bad('moved', (l) => `${many(l.length)} in the wrong folder`, 'Move it back in Drive.');
+  bad('cloud', (l) => `${many(l.length)} still only in the cloud`, 'In Google Drive, choose "Available offline" for Rambass Live, or "Mirror files" in its settings, with internet.');
+  bad('other', (l) => `${many(l.length)} not the same as in the show`, 'Either Google Drive has not finished, or it was changed after this show was downloaded. Let Drive finish; if it stays, download the show again.');
+  bad('unsent', (l) => `${many(l.length)} not in Google Drive when the show was downloaded`, 'Look at the Drive page of the site, then download the show again.');
+  return out;
+}
+
 /** `f`: the facts of windows/processes.ps1. What Windows does not tell is null, and not a fault. */
 export function machine(f, { keepNetwork = false } = {}) {
   if (!f) return [];

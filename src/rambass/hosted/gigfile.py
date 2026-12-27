@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+from sqlmodel import Session, select
 
 from ..click import render_sticks
 from ..gx100 import ProgramMap, load_program_map, resolve_patch_changes
@@ -27,6 +28,7 @@ from ..lyrics import LyricLine, prompter_lines
 from ..manifest import Song
 from ..pieces import _cues, inside
 from ..project import ProjectError
+from .drive.models import DriveFile, DriveFolder
 from .lyrics_jobs import DRAFT, LYRICS, starts_of
 from .page import ref_of
 from .show import Show, the_show
@@ -63,7 +65,8 @@ def describe(store: Store, show: Show, entries: list[Entry]) -> dict:
         programs = load_program_map(store.project)
     except (ProjectError, ValueError, KeyError, TypeError):
         programs = None
-    songs = [_song(store, show, slot.song, slot.index, slot.found, programs, entries)
+    used: list[tuple[Song, Path]] = []
+    songs = [_song(store, show, slot.song, slot.index, slot.found, programs, entries, used)
              for slot in show.slots]
     # The same show is the same id, whenever it is downloaded: the player keeps its levels by song
     # and knows a file it has already prepared.
@@ -71,12 +74,14 @@ def describe(store: Store, show: Show, entries: list[Entry]) -> dict:
     return {"format": FORMAT, "id": same[:16], "name": show.setlist.name,
             "venue": show.setlist.venue, "date": show.setlist.date,
             "made": datetime.now(UTC).isoformat(timespec="seconds"), "songs": songs,
+            "drive": _in_drive(store, used),
             "problems": [f"{ref} is on the list, but the site does not have this song."
                          for ref in show.unknown]}
 
 
 def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Path],
-          programs: ProgramMap | None, entries: list[Entry]) -> dict:
+          programs: ProgramMap | None, entries: list[Entry],
+          used: list[tuple[Song, Path]]) -> dict:
     ref = ref_of(song)
     folder = f"media/{number:02d}-{song.slug}"
     timeline = song.timeline()
@@ -96,6 +101,7 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
         entries.append(Entry(name, handle, stat.st_size, stat.st_mtime))
         files[role] = {"path": name, "bytes": stat.st_size, "sha256": _sha(store, song, path),
                        **more}
+        used.append((song, path))
 
     final, own = inside(song, song.final_mix_path()), inside(song, song.own_count_in_path())
     if not sung:
@@ -115,6 +121,8 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
             files["count"] = {"path": name, "bytes": len(data),
                               "sha256": hashlib.sha256(data).hexdigest(), "at": 0}
     cues, _broken = _cues(song, inside(song, song.path(LYRICS)))
+    if cues:
+        used.append((song, song.path(LYRICS)))
     video = found.get("video")
     # The site's own video is these same words. Drawn on stage they are never behind; a film
     # somebody made is played.
@@ -144,6 +152,40 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
         "pedal": _pedal(song, programs, count_in, problems),
         "channel": song.gx100_channel, "files": files, "problems": problems,
     }
+    return out
+
+
+def _in_drive(store: Store, used: list[tuple[Song, Path]]) -> list[dict] | None:
+    """Where Drive keeps every file the show was made from, so the player can compare the folder
+    Google synced to its computer. None when the site has no Drive. `path` is inside Rambass Live,
+    by the names Drive has now, and null for a file Drive does not have in this version yet."""
+    with Session(store.engine) as db:
+        rows = db.exec(select(DriveFolder).where(DriveFolder.made == 1))
+        folders = {f.folder_id: f for f in rows}
+        links = {(x.ref, x.path): x for x in db.exec(select(DriveFile))}
+    if not any(f.key == "root" for f in folders.values()):
+        return None
+    by_key = {f.key: f for f in sorted(folders.values(), key=lambda f: f.ours)}
+
+    def place(link: DriveFile) -> str | None:
+        parts, folder = [link.name], by_key.get(link.folder)
+        for _ in range(20):
+            if folder is None:
+                return None
+            if folder.key == "root":
+                return "/".join(reversed(parts))
+            parts.append(folder.name)
+            folder = folders.get(folder.parent_id or "")
+        return None
+
+    out = []
+    for song, path in used:
+        name = path.relative_to(song.dir).as_posix()
+        sha = _sha(store, song, path)
+        link = links.get((ref_of(song), name))
+        there = link is not None and link.file_id and sha and link.synced_sha == sha
+        out.append({"song": song.title, "file": name, "path": place(link) if there else None,
+                    "bytes": path.stat().st_size, "sha256": sha})
     return out
 
 

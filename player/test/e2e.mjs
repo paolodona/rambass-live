@@ -1,7 +1,7 @@
 // The real program with a real show, and somebody kicking it. On Linux: xvfb-run -a npm run e2e.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron } from 'playwright-core';
@@ -9,6 +9,7 @@ import { _electron } from 'playwright-core';
 const here = path.resolve(import.meta.dirname, '..'); const data = mkdtempSync(path.join(os.tmpdir(), 'ramba player ')); const file = path.join(data, 'test.rambashow');
 const python = process.platform === 'win32' ? 'python' : 'python3'; const pictures = process.env.RAMBA_PICTURES;
 const made = spawnSync(python, [path.join(here, 'test', 'make_show.py'), file, path.join(here, '..', 'src')], { encoding: 'utf8' }); assert.equal(made.status, 0, made.stderr);
+writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ driveFolder: path.join(data, 'Rambass Live') }));
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (err) { last = err; } await wait(50); } throw new Error(`${what} (${last?.stack || JSON.stringify(last)})\n${log()}`); };
 const log = () => (existsSync(path.join(data, 'log.txt')) ? readFileSync(path.join(data, 'log.txt'), 'utf8') : '');
@@ -33,6 +34,7 @@ try {
   await page('control').click('text=Run the prerequisites check');
   await until('the prerequisites check', async () => /to put right|to look at|Ready for the gig/.test(await page('control').textContent('#check')), 90_000);
   const told = await page('control').textContent('#check'); assert.match(told, /No gap in the sound|gaps? in the sound/); step(`the prerequisites check: ${/\d+ gaps? in the sound|No gap in the sound/.exec(told)[0]}`);
+  assert.match(told, /The show is whole: 6 files/); assert.match(told, /1 file not the same as in the show/); assert.match(told, /Due: Songs\/Test\/02 Due\/Audio\/backing\.wav/); step('one half synced file in the Drive folder was found');
   if (pictures) await page('control').screenshot({ path: path.join(pictures, 'player-check.png'), fullPage: true });
 
   await page('control').click('text=Start the show');
