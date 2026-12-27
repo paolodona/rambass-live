@@ -344,7 +344,7 @@ def test_a_card_that_asks_for_a_file_says_where_it_goes(client, songs):
     page = _uploads(client, SUPERMAN)
     assert page["backing"]["path"] == "render/superman.wav"  # the one that is there now
     assert page["backing"]["base_version"] and page["backing"]["accept"] == [".wav"]
-    assert page["count_in"]["path"] == "render/sticks.wav"
+    assert page["count_in"]["path"] == "render/count-in"
     assert page["count_in"]["base_version"] is None
     assert page["video"]["path"] == "video/superman.mp4"
     assert page["pedal"]["path"] == "midi/gx100.mid"

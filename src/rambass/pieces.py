@@ -339,8 +339,10 @@ def _and(names: list[str]) -> str:
 
 def _backing(song: Song) -> _Found:
     base = inside(song, song.backing_track_path())
+    final = inside(song, song.final_mix_path())
+    apart = (base, final, song.own_count_in_path())
     mixes = [p for p in _files(song, "render", AUDIO)
-             if p != base and p.name not in ("sticks.wav", "click.wav")]
+             if p not in apart and p.name not in ("sticks.wav", "click.wav")]
     has_drums = "drums" in applicable(song)
     stems = [(path, f"From the recording: {path.stem}")
              for path in _files(song, "stems", AUDIO)
@@ -352,6 +354,7 @@ def _backing(song: Song) -> _Found:
         fields={"origin": song.drums_origin, **_tempo_fields(song)},
         outputs=_outputs(song, [
             (base, "Backing track"),
+            (final, "Final mix for the gig, with the count-in"),
             *((path, f"Mix {path.name}") for path in mixes),
             (song.source_path(), "Original recording"),
             *((path, f"Practice: {path.stem}")
@@ -389,14 +392,17 @@ def _backing(song: Song) -> _Found:
 
 
 def _count_in(song: Song) -> _Found:
-    sticks = song.path("render", "sticks.wav")
+    guide = song.path("render", "sticks.wav")
+    own = inside(song, song.own_count_in_path())
+    sticks = own or guide
     bars = song.count_in_bars
     counted = f"{bars} bar{'' if bars == 1 else 's'}"
     found = _Found(
         "missing", f"No count-in yet. It should be {counted}.",
         "Make the count-in.",
         fields={"bars": bars},
-        outputs=_outputs(song, [(sticks, "Count-in"),
+        outputs=_outputs(song, [(own, "Your own count-in"),
+                                (guide, "Sticks, the guide" if own else "Count-in"),
                                 (song.path("render", "click.wav"), "Click track")]),
     )
     if bars == 0:
@@ -411,6 +417,10 @@ def _count_in(song: Song) -> _Found:
         if broken:
             return _unreadable(found, broken, "Make the count-in again.")
         found.state = "complete"
+        if own:       # a voice may start late, or ring on into the song: its length says nothing
+            found.summary = f"Your own count-in over {counted}{_clock(seconds)}."
+            found.next_action = "Listen to it with the start of the song, then mark it as done."
+            return found
         found.summary = f"{counted} of sticks{_clock(seconds)}."
         found.next_action = "Listen to the count-in and check it is the right speed."
         wanted = song.timeline().count_in_seconds

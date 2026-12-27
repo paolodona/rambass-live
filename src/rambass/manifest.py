@@ -925,6 +925,24 @@ class Song:
                 return path
         return None
 
+    def _render_named(self, stem: str) -> Path | None:
+        from .songfiles import AUDIO
+
+        folder = self.path("render")
+        return next((p for p in sorted(folder.glob(f"{stem}.*")) if p.suffix.lower() in AUDIO),
+                    None) if folder.is_dir() else None
+
+    def own_count_in_path(self) -> Path | None:
+        """``render/count-in.*``: a count-in the band made for this song, a voice or a joke instead
+        of sticks. It starts at the first click, and it is used instead of ``render/sticks.wav``,
+        which stays the guide it was made to."""
+        return self._render_named("count-in")
+
+    def final_mix_path(self) -> Path | None:
+        """``render/final.*``: the whole song bounced for the gig, from the first click, with the
+        count-in in it. The player plays it alone."""
+        return self._render_named("final")
+
     def backing_track_path(self) -> Path | None:
         """The finished backing track, if there is one on disk.
 

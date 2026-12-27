@@ -3,6 +3,7 @@ person did in it."""
 
 from __future__ import annotations
 
+import shutil
 import wave
 
 import pytest
@@ -74,7 +75,8 @@ def test_a_new_project_has_the_tracks_the_tempo_and_the_media(full):
     found = parse_rpp(text)
     assert (found.bpm, found.time_signature) == (120, (4, 4))
     names = [t.name for t in found.tracks]
-    assert names[:4] == ["STICKS", "CLICK", "BOUNCE (finished mix)", "DRUMS MIDI"]
+    assert names[:3] == ["STICKS", "COUNT-IN (make your own here)", "CLICK"]
+    assert names[3:5] == ["BOUNCE (finished mix)", "DRUMS MIDI"]
     assert {"GX-100 MIDI", "VIDEO", "REF mix"} <= set(names)
     [sticks], [click], [part] = (track(text, n).items for n in ("STICKS", "CLICK", "DRUMS MIDI"))
     assert (sticks.position, sticks.length, sticks.source_file) == (0, 4, "../render/sticks.wav")
@@ -83,6 +85,24 @@ def test_a_new_project_has_the_tracks_the_tempo_and_the_media(full):
     assert text.startswith("<REAPER_PROJECT 0.1") and text.endswith(">\r\n")
     muted = {t.get("NAME").strip('"'): t.get("MUTESOLO")[0] for t in parse(text).blocks("TRACK")}
     assert (muted["CLICK"], muted["STICKS"], muted["DRUMS MIDI"]) == ("1", "0", "0")
+
+
+def test_the_bands_own_count_in_is_heard_and_the_sticks_become_its_guide(full):
+    """Paolo, 2026-12-27: "Keep the reaper click track and add a separate count in track"."""
+    empty = track(merge(None, want(full)), "COUNT-IN (make your own here)")
+    assert empty.items == []
+    shutil.copy(full.path("render", "sticks.wav"), full.path("render", "count-in.wav"))
+    shutil.copy(full.path("render", "sticks.wav"), full.path("render", "final.wav"))
+    text = merge(None, want(full))
+    [own] = track(text, "COUNT-IN (make your own here)").items
+    assert (own.position, own.source_file) == (0, "../render/count-in.wav")
+    [sticks] = track(text, "STICKS").items
+    assert sticks.source_file == "../render/sticks.wav"
+    muted = {t.get("NAME").strip('"'): t.get("MUTESOLO")[0] for t in parse(text).blocks("TRACK")}
+    assert (muted["CLICK"], muted["STICKS"], muted["COUNT-IN (make your own here)"]) == (
+        "1", "1", "0")
+    # The final bounce is what comes out of this project; it does not go back in.
+    assert "final" not in " ".join(t.name for t in parse_rpp(text).tracks)
 
 
 def test_every_section_has_a_marker_and_a_region_numbered_like_the_ruler(full):

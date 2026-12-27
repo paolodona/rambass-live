@@ -79,6 +79,7 @@ You get:
 | track | contents |
 |---|---|
 | STICKS | `render/sticks.wav` — the drumstick count-in, at 0. Unmuted; may go to the PA |
+| COUNT-IN | the band's own count-in, `render/count-in.*`, at 0. Empty until somebody makes one: record or drag sounds onto it over the sticks, solo it, render from 0 to bar 1 and upload that as the song's count-in. From then on it is heard and STICKS is muted, as its guide |
 | BACKING | the finished base, starting after the count-in |
 | CLICK | `render/click.wav` — the song click. **Muted on build**; rehearsal and overdubs only |
 | DRUMS MIDI | the quantised drum MIDI — put your drum VST here |
@@ -182,3 +183,12 @@ and mysterious patch changes mid-song.
 * Turn off every autosave, backup and "check for updates" prompt.
 * Test the whole set once, start to finish, on the actual gig laptop, with the
   actual interface, on battery.
+
+## The final bounce for the gig
+
+There is no click in anybody's ears at the gig, so the count-in is part of the show. When a song is
+finished, render the whole project from 0 (count-in, drums and backing, without CLICK and ORIGINAL)
+to one stereo file, and put it in the song's Audio folder in Google Drive as `final.wav`. The player
+on stage then plays that file alone. Until there is one, it plays the backing track with the count-in
+in front. After a change to the drums, the backing or the count-in, bounce it again: nothing can see
+from the outside that a bounce is behind.

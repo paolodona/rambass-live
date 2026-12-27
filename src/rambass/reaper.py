@@ -295,7 +295,7 @@ def song_artifacts(song: Song) -> dict[str, Path]:
     """
     candidates = {
         "backing": song.backing_track_path(),
-        "sticks": song.path("render", "sticks.wav"),
+        "sticks": song.own_count_in_path() or song.path("render", "sticks.wav"),
         "click": song.path("render", "click.wav"),
         "gx100": song.path("midi", "gx100.mid"),
         "card": existing_card(song),

@@ -2,8 +2,10 @@
 
 Every place in it is in seconds from the first click of the count-in, worked out here through
 `Timeline` and nowhere in the player: changing a tempo or a count-in means downloading it again.
-The count-in is made fresh from the song's own numbers, and the words come as text, so a count-in
-changed after a rehearsal needs nothing rendered. docs/gig-player.md describes the format.
+The count-in is the band's own when there is one (`render/count-in.*`), and else sticks made fresh
+from the song's own numbers; a final bounce (`render/final.*`) has it in it and is played alone. The
+words come as text, so a count-in changed after a rehearsal needs nothing rendered.
+docs/gig-player.md describes the format.
 """
 
 from __future__ import annotations
@@ -83,7 +85,7 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
     problems: list[str] = []
     files: dict[str, dict] = {}
 
-    def add(role: str, path: Path) -> None:
+    def add(role: str, path: Path, **more: object) -> None:
         name = f"{folder}/{role}{path.suffix.lower()}"
         try:
             handle = path.open("rb")
@@ -92,19 +94,26 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
             return
         stat = os.fstat(handle.fileno())
         entries.append(Entry(name, handle, stat.st_size, stat.st_mtime))
-        files[role] = {"path": name, "bytes": stat.st_size, "sha256": _sha(store, song, path)}
+        files[role] = {"path": name, "bytes": stat.st_size, "sha256": _sha(store, song, path),
+                       **more}
 
+    final, own = inside(song, song.final_mix_path()), inside(song, song.own_count_in_path())
     if not sung:
-        if "backing" in found:
-            add("backing", found["backing"])
+        # `at`: where in the show's seconds the file starts.
+        if final:
+            add("backing", final, at=0)
+        elif "backing" in found:
+            add("backing", found["backing"], at=round(count_in, 4))
         else:
             problems.append("There is no backing track.")
-        if count_in and "backing" in found:
+        if count_in and own and not final and "backing" in files:
+            add("count", own, at=0)
+        elif count_in and not final and "backing" in files:
             data = _sticks(timeline)
             name = f"{folder}/count.wav"
             entries.append(Entry.of(name, data))
             files["count"] = {"path": name, "bytes": len(data),
-                              "sha256": hashlib.sha256(data).hexdigest()}
+                              "sha256": hashlib.sha256(data).hexdigest(), "at": 0}
     cues, _broken = _cues(song, inside(song, song.path(LYRICS)))
     video = found.get("video")
     # The site's own video is these same words. Drawn on stage they are never behind; a film

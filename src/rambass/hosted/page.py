@@ -233,6 +233,11 @@ def recording_place(store: Store, song: Song) -> dict | None:
                   if there else f"source/{song.source_audio or song.slug}", RECORDINGS)
 
 
+def _own_count_in(song: Song) -> str:
+    own = inside(song, song.own_count_in_path())
+    return own.relative_to(song.dir).as_posix() if own else "render/count-in"
+
+
 def upload_place(store: Store, song: Song, piece: Piece) -> dict | None:
     """Where a finished file for this piece goes, for the card's Upload button: the very name
     `rambass.pieces` looks for. None where a file is not what the piece needs.
@@ -243,7 +248,7 @@ def upload_place(store: Store, song: Song, piece: Piece) -> dict | None:
     places = {
         "backing": ("the backing track", base.relative_to(song.dir).as_posix() if base else
                     f"render/{song.backing_track or f'{song.slug}.wav'}", None),
-        "count_in": ("the count-in", "render/sticks.wav", None),
+        "count_in": ("your own count-in", _own_count_in(song), RECORDINGS),
         "video": ("the title card", f"video/{card.name if card else f'{song.slug}-card.png'}",
                   None) if unsung else ("the video", f"video/{song.slug}.mp4", None),
         "pedal": ("the pedal changes", "midi/gx100.mid", None),

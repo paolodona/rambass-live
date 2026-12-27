@@ -11,7 +11,7 @@ import zipfile
 
 import pytest
 from hosted_helpers import MANLIO, SUPERMAN, TONNO
-from test_show import change, full  # noqa: F401 -- a fixture
+from test_show import change, full, sound  # noqa: F401 -- a fixture
 
 from rambass import lyrics
 from rambass.lyrics import LyricLine
@@ -55,6 +55,20 @@ def test_the_count_in_is_made_from_the_songs_own_numbers_not_from_an_old_file(gi
     assert song["count_in"] == pytest.approx(4 * 60 / 140, abs=1e-3)
     assert seconds == pytest.approx(song["count_in"] + 0.15, abs=0.01)
     assert len(song["clicks"]) == 4 and song["beats"][0] == [song["count_in"], 1, 1]
+
+
+def test_the_bands_own_count_in_and_then_the_final_bounce(gig, songs):
+    folder = songs / SUPERMAN / "render"
+    sound(folder / "count-in.wav", 3)
+    song = gig()[2][SUPERMAN]
+    assert song["files"]["count"]["bytes"] == (folder / "count-in.wav").stat().st_size
+    assert (song["files"]["count"]["at"], song["files"]["backing"]["at"]) == (0, song["count_in"])
+    sound(folder / "final.wav", 103)
+    song = gig()[2][SUPERMAN]
+    assert "count" not in song["files"], "it is in the bounce already"
+    assert song["files"]["backing"]["at"] == 0
+    assert song["files"]["backing"]["bytes"] == (folder / "final.wav").stat().st_size
+    assert len(song["clicks"]) == 8, "the teleprompter still counts"
 
 
 def test_places_are_seconds_from_the_first_click(gig, songs):

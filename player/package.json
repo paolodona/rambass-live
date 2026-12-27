@@ -1,0 +1,32 @@
+{
+  "name": "ramba-player",
+  "productName": "Ramba Player",
+  "version": "0.1.0",
+  "description": "Plays the whole show from a computer on stage: sound, LED wall, teleprompter and pedal.",
+  "author": "Ramba S.S.",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "e2e": "node test/e2e.mjs",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.rambass.player",
+    "files": ["main.js", "preload.cjs", "watchdog.js", "lib/**", "ui/**", "package.json"],
+    "extraResources": [
+      { "from": "../web/lib", "to": "shared/lib", "filter": ["dom.js", "prompter*.js", "prompter.css"] },
+      { "from": "../web/fonts", "to": "shared/fonts", "filter": ["*.woff2"] },
+      { "from": "windows", "to": "windows" }
+    ],
+    "fileAssociations": [{ "ext": "rambashow", "name": "Ramba show", "role": "Viewer" }],
+    "win": { "target": "nsis" },
+    "nsis": { "oneClick": false, "perMachine": true, "allowToChangeInstallationDirectory": false, "deleteAppDataOnUninstall": false, "artifactName": "Ramba-Player-Setup-${version}.exe" }
+  }
+}
