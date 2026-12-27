@@ -1,0 +1,359 @@
+// Ramba Player. This process holds the show together: it decides what happens next, keeps the
+// windows on their screens and brings back whatever falls over. It is never in the way of the
+// sound: the engine window gets a whole song and plays it by itself (docs/gig-player.md).
+import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, rmSync, statSync, renameSync, writeFileSync } from 'node:fs';
+import { rm, statfs } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import * as machine from './lib/machine.js';
+import * as library from './lib/library.js';
+import { assign, describe } from './lib/screens.js';
+import { read, write } from './lib/state.js';
+import { gigmode } from './lib/gigmode.js';
+
+const HERE = import.meta.dirname;
+const shared = app.isPackaged ? path.join(process.resourcesPath, 'shared') : path.join(HERE, '..', 'web');
+const script = app.isPackaged ? path.join(process.resourcesPath, 'windows', 'gigmode.ps1') : path.join(HERE, 'windows', 'gigmode.ps1');
+if (process.env.RAMBA_PLAYER_DATA) app.setPath('userData', process.env.RAMBA_PLAYER_DATA);
+const DATA = app.getPath('userData');
+const SHOWS = path.join(DATA, 'shows'); const SETTINGS = path.join(DATA, 'settings.json');
+const STATE = path.join(DATA, 'state.json'); const LOG = path.join(DATA, 'log.txt'); const CLOSED = path.join(DATA, 'closed');
+const PROGRAM_DATA = path.join(process.env.ProgramData || DATA, 'Ramba Player');
+const PAGES = ['control', 'engine', 'wall', 'prompter'];
+
+// Chromium saves power in windows it thinks nobody looks at. Here every window counts.
+for (const s of ['disable-renderer-backgrounding', 'disable-background-timer-throttling', 'disable-backgrounding-occluded-windows', 'disable-gpu-process-crash-limit']) app.commandLine.appendSwitch(s);
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,HardwareMediaKeyHandling,MediaSessionService,Translate');
+protocol.registerSchemesAsPrivileged(['app', 'show'].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } })));
+
+let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, keepNetwork: false, ...read(SETTINGS) };
+let show = null; let state = machine.start([]); let onStage = false; let quitting = false; let awake = null;
+let heard = { at: 0, running: false, index: -1 }; let engineSays = {}; let damaged = []; let measured = {};
+const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let busy = '';
+
+export const log = (...what) => {
+  const line = `${new Date().toISOString()} ${what.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))).join(' ')}\n`;
+  try {
+    mkdirSync(DATA, { recursive: true });
+    if (existsSync(LOG) && statSync(LOG).size > 5e6) renameSync(LOG, `${LOG}.old`);
+    appendFileSync(LOG, line);
+  } catch { /* the show matters more than its diary */ }
+  if (process.env.RAMBA_PLAYER_SAY) process.stdout.write(line);
+};
+process.on('uncaughtException', (err) => log('ERROR', err.stack || String(err)));
+process.on('unhandledRejection', (err) => log('ERROR', err?.stack || String(err)));
+
+// ── the show ─────────────────────────────────────────────────────────────
+const tell = (who, name, data) => { const w = windows[who]; if (w && !w.isDestroyed() && !w.webContents.isCrashed()) w.webContents.send('gig', name, data); };
+const tellAll = (name, data) => PAGES.forEach((p) => tell(p, name, data));
+const saveSettings = () => write(SETTINGS, settings);
+const lengthOf = (song) => measured[song.ref]?.seconds;
+const songs = () => (show?.songs || []).map((s) => ({ ...s, length: lengthOf(s), gain: (measured[s.ref]?.gain || 0) + (settings.trims[s.ref] || 0) }));
+const view = () => ({ show: show && { ...show, songs: songs() }, state: { index: state.index, phase: state.phase }, onStage, alarms: [...alarms.values()], settings });
+const publish = () => tellAll('view', view());
+
+function saveState(sure = false) {
+  try { write(STATE, { show: show?.id, index: state.index, phase: state.phase, at: heard.running ? heard.at : null, wall: Date.now(), onStage }, { sure }); } catch (err) { log('state not saved', String(err)); }
+}
+function act(what, n, from = '') {
+  const before = state; const done = machine.press(state, what, performance.now(), n);
+  state = done.state;
+  if (before === state) return;
+  log(from || 'press', what, `${before.index + 1} ${before.phase} -> ${state.index + 1} ${state.phase}`);
+  follow(done.act);
+}
+/** Make the sound do what the show says. */
+function follow(what, at = 0) {
+  if (what === 'play') tell('engine', 'play', { index: state.index, at });
+  if (what === 'stop') tell('engine', 'stop');
+  if (what === 'select') { heard = { at: 0, running: false, index: state.index }; tell('engine', 'select', { index: state.index }); }
+  saveState(); publish();
+}
+function songEnded() {
+  const before = state; state = machine.ended(state, performance.now()).state;
+  if (before === state) return;
+  log('ended', show.songs[before.index].title, '->', state.phase, state.index + 1);
+  if (state.phase !== 'playing') follow('select'); else { saveState(); publish(); }
+}
+/** Something the band has to know, kept small on the teleprompter. null: it is over. */
+function alarm(id, text) {
+  if ((alarms.get(id) || null) === text) return;
+  if (text) alarms.set(id, text); else alarms.delete(id);
+  log('alarm', id, text || 'over'); publish();
+}
+
+async function useShow(next, { index = 0 } = {}) {
+  show = next; settings.show = next?.id || null; saveSettings();
+  measured = next ? read(path.join(SHOWS, next.id, 'levels.json')) : {};
+  state = machine.start(show?.songs || [], index);
+  damaged = next ? await library.verify(path.join(SHOWS, next.id), next) : [];
+  if (damaged.length) log('damaged', damaged);
+  tell('engine', 'show', { ...view(), index: state.index });
+  publish();
+}
+
+// ── windows ──────────────────────────────────────────────────────────────
+const ready = {};      // the page has said it is there
+function make(who) {
+  const w = new BrowserWindow({
+    title: { control: 'Ramba Player', wall: 'Wall', prompter: 'Teleprompter', engine: 'Sound' }[who], show: false, backgroundColor: '#000000',
+    ...(who === 'control' ? { width: 1180, height: 820, minWidth: 720, backgroundColor: '#130f2e' } : { frame: false, skipTaskbar: true, width: 960, height: 540 }),
+    webPreferences: { preload: path.join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: false, devTools: !app.isPackaged, spellcheck: false },
+  });
+  windows[who] = w; born[who] = Date.now(); w.removeMenu?.(); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  w.webContents.on('will-navigate', (e) => e.preventDefault());
+  w.webContents.on('before-input-event', (event, input) => keys(event, input));
+  w.webContents.on('render-process-gone', (_e, why) => { if (!quitting) { log(who, 'fell over:', why.reason); bring(who); } });
+  w.on('close', (e) => {
+    if (quitting) return;
+    if (who === 'control' && !onStage) { quit(); return; }
+    e.preventDefault();       // nothing on the stage closes by an accident of the keyboard
+  });
+  w.on('query-session-end', (e) => { if (onStage) { e.preventDefault(); log('Windows wanted to shut down; held back'); } });
+  w.on('blur', () => { if (onStage && who === 'prompter') setTimeout(() => { if (onStage && windows.prompter === w && !w.isDestroyed() && w.isVisible() && !w.isFocused()) w.focus(); }, 300); });
+  w.on('unresponsive', () => { log(who, 'does not answer'); if (who === 'wall' || who === 'prompter') w.webContents.forcefullyCrashRenderer(); });
+  w.on('closed', () => { if (!quitting && windows[who] === w) bring(who); });
+  w.loadURL(`app://player/${who}.html`);
+  if (who === 'control') w.once('ready-to-show', () => { if (!onStage) w.show(); });
+  return w;
+}
+const again = {};
+function bring(who) {
+  ready[who] = false;
+  // The first time at once; a window that keeps falling over is given a moment more every time.
+  const list = (again[who] = (again[who] || []).filter((t) => Date.now() - t < 60_000)); list.push(Date.now());
+  setTimeout(() => {
+    if (quitting) return;
+    const old = windows[who]; windows[who] = null; if (old && !old.isDestroyed()) old.destroy();
+    make(who); place();
+  }, Math.min(5000, 250 * (list.length - 1)));
+}
+let where = {};
+function place() {
+  const all = screen.getAllDisplays(); const screens = all.map(describe);
+  where = assign(screens, settings.screens, screen.getPrimaryDisplay().id);
+  for (const who of ['prompter', 'wall']) {
+    const w = windows[who]; const to = onStage && where[who] && all.find((d) => d.id === where[who].id);
+    if (!w || w.isDestroyed()) continue;
+    if (!to) { w.setFullScreen(false); w.hide(); continue; }
+    const { bounds } = to; const now = w.getBounds();
+    if (!w.isVisible() || ['x', 'y', 'width', 'height'].some((k) => now[k] !== bounds[k])) {
+      w.setFullScreen(false); w.setBounds(bounds); w.showInactive(); w.setBounds(bounds); w.setFullScreen(true);
+    }
+    w.setAlwaysOnTop(true, 'screen-saver');
+  }
+  if (onStage) {
+    const missing = ['prompter', 'wall'].filter((r) => settings.screens[r] && !where[r]);
+    alarm('screens', missing.length ? `${missing.map((m) => (m === 'wall' ? 'The LED wall' : 'The teleprompter')).join(' and ')} is not connected` : null);
+    (windows.prompter?.isVisible() ? windows.prompter : windows.wall)?.focus();
+  }
+  publish();
+}
+
+function goOnStage(index = state.index, at = null) {
+  if (!show) return;
+  onStage = true; rmSync(CLOSED, { force: true });
+  state = at === null ? { ...machine.start(show.songs, index) } : { ...machine.start(show.songs, index), phase: 'playing', since: performance.now() };
+  log('ON STAGE', show.name, `song ${index + 1}`, at === null ? '' : `at ${at.toFixed(1)} s`);
+  if (awake === null) awake = powerSaveBlocker.start('prevent-display-sleep');
+  place(); windows.control?.hide(); first();
+  follow('select'); if (at !== null) follow('play', at);
+}
+function offStage() {
+  if (!onStage || state.phase === 'playing' || state.phase === 'stopping') return;
+  onStage = false; log('OFF STAGE'); alarms.clear();
+  if (awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
+  place(); windows.control?.show(); windows.control?.focus(); saveState();
+}
+/** Our programs go first on this computer. */
+function first() {
+  for (const p of [process.pid, ...app.getAppMetrics().map((m) => m.pid)]) try { os.setPriority(p, os.constants.priority.PRIORITY_HIGH); } catch { /* not allowed: it plays all the same */ }
+}
+
+// ── the keyboard: the spare for the footswitch ───────────────────────────
+let escape = null;
+function keys(event, input) {
+  if (!onStage) return;
+  const k = input.key;
+  if (k === 'Escape') {
+    if (input.type === 'keyDown' && !input.isAutoRepeat && !escape) escape = setTimeout(() => { if (state.phase === 'playing') act('stop', 0, 'Esc'); else offStage(); }, 1500);
+    if (input.type === 'keyUp') { clearTimeout(escape); escape = null; }
+  }
+  if (input.type === 'keyDown' && !input.isAutoRepeat) {
+    if ([' ', 'Enter', 'PageDown'].includes(k)) act('go', 0, 'key');
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) act('back', 0, 'key');
+    else if (['ArrowRight', 'ArrowDown'].includes(k)) act('next', 0, 'key');
+    else if (k === 'b' || k === 'B') tell('wall', 'dark');
+  }
+  event.preventDefault();      // no F11, no Alt+F4, no Ctrl+W
+}
+
+// ── what the windows say ─────────────────────────────────────────────────
+ipcMain.on('gig', (event, name, data) => {
+  const who = PAGES.find((p) => windows[p]?.webContents === event.sender);
+  if (!who) return;
+  if (name === 'ready') {
+    ready[who] = true; tell(who, 'view', view());
+    if (who === 'engine') {
+      tell('engine', 'show', { ...view(), index: state.index });
+      // The sound fell over in the middle of a song: on again, where the band is by now.
+      if (onStage && state.phase === 'playing' && !show.songs[state.index].silent) {
+        const at = heard.at + (performance.now() - heard.when) / 1000;
+        if (heard.running && at < (lengthOf(show.songs[state.index]) ?? Infinity)) { log('sound again at', at.toFixed(2)); follow('play', at); } else songEnded();
+      } else if (state.phase === 'stopping') songEnded();
+      if (onStage) first();
+    } else tell(who, 'clock', { ...heard, at: heard.running ? heard.at + (performance.now() - heard.when) / 1000 : heard.at });
+  }
+  if (who === 'engine') {
+    if (name === 'clock') {
+      if (data.running && data.index !== state.index && data.index === state.index + 1 && show.songs[state.index].run_on) songEnded();
+      heard = { ...data, when: performance.now() }; tell('wall', 'clock', data); tell('prompter', 'clock', data); tell('control', 'clock', data);
+    }
+    if (name === 'ended') { heard = { ...heard, running: false }; songEnded(); }
+    if (name === 'says') { engineSays = { ...engineSays, ...data }; tell('control', 'engine', engineSays); }
+    if (name === 'alarm') alarm(data.id, data.text);
+    if (name === 'levels' && show && data.id === show.id) { measured = data.levels; write(path.join(SHOWS, show.id, 'levels.json'), measured); publish(); }
+    if (name === 'gesture' && onStage) act(data, 0, 'foot');
+    if (name === 'log') log('sound:', data);
+  }
+  if (who === 'control' && name === 'engine') tell('engine', data.name, data.data);
+});
+
+const FREE = 5e9;
+const answers = {
+  async start() { return { ...view(), engine: engineSays, damaged, checks, shows: await library.list(SHOWS), screens: screens(), version: app.getVersion(), windows: process.platform === 'win32' }; },
+  async open(file) {
+    let from = typeof file === 'string' ? file : null;
+    if (!from) {
+      const got = await dialog.showOpenDialog(windows.control, { title: 'Open a show', filters: [{ name: 'Ramba show', extensions: ['rambashow'] }], properties: ['openFile'] });
+      [from] = got.filePaths; if (!from) return null;
+    }
+    return openShow(from);
+  },
+  async choose(id) { const next = await library.load(SHOWS, id); if (next) await useShow(next); return answers.start(); },
+  async forget(id) { if (/^[0-9a-f]{16}$/.test(id) && id !== show?.id) await rm(path.join(SHOWS, id), { recursive: true, force: true }); return answers.start(); },
+  async settings(change) {
+    const allowed = Object.keys(settings).filter((k) => k !== 'show');
+    settings = { ...settings, ...Object.fromEntries(Object.entries(change).filter(([k]) => allowed.includes(k))) }; saveSettings();
+    if ('autostart' in change && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.autostart, args: ['--at-start'] });
+    tell('engine', 'settings', view()); if ('screens' in change) place(); publish(); return answers.start();
+  },
+  async stage(index) { goOnStage(Number.isInteger(index) ? index : 0); },
+  async gigmode(what) {
+    if (process.platform !== 'win32') throw new Error('This only works on Windows.');
+    if (onStage && state.phase === 'playing') throw new Error('Not while a song plays.');
+    if (!['Check', 'On', 'Off'].includes(what)) throw new Error('No such thing.');
+    mkdirSync(SHOWS, { recursive: true }); busy = what; log('gig mode', what);
+    try { checks = await gigmode(what, { script, userData: DATA, programData: PROGRAM_DATA, shows: SHOWS, keepNetwork: settings.keepNetwork }); } finally { busy = ''; }
+    log('gig mode', what, checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`));
+    return { checks };
+  },
+  async computer() {
+    const disk = await statfs(DATA).catch(() => null); const free = disk ? disk.bavail * disk.bsize : null;
+    return { battery: powerMonitor.isOnBatteryPower(), memory: os.freemem(), disk: free, days: os.uptime() / 86400, saved: existsSync(path.join(PROGRAM_DATA, 'gig-before-machine.json')) || existsSync(path.join(DATA, 'gig-before-user.json')), low: free !== null && free < FREE };
+  },
+  async which() {      // a big name on each screen for a few seconds
+    const all = screen.getAllDisplays(); const list = [];
+    for (const [i, d] of all.entries()) {
+      const w = new BrowserWindow({ ...d.bounds, frame: false, skipTaskbar: true, focusable: false, show: false, backgroundColor: '#130f2e', webPreferences: { sandbox: true } });
+      w.setAlwaysOnTop(true, 'screen-saver'); w.loadURL(`app://player/which.html#${i + 1}`); w.once('ready-to-show', () => w.showInactive()); list.push(w);
+    }
+    setTimeout(() => list.forEach((w) => w.destroy()), 4000);
+  },
+  async log() { await shell.openPath(LOG); },
+};
+const screens = () => { const all = screen.getAllDisplays(); const list = all.map(describe); return { list, now: assign(list, settings.screens, screen.getPrimaryDisplay().id) }; };
+async function openShow(from) {
+  mkdirSync(SHOWS, { recursive: true }); let last = 0;
+  const next = await library.take(from, SHOWS, (part) => { if (Date.now() - last > 100) { last = Date.now(); tell('control', 'taking', part); } });
+  log('show opened', next.name, next.id); await useShow(next); return answers.start();
+}
+ipcMain.handle('gig', async (event, name, data) => {
+  if (windows.control?.webContents !== event.sender || !Object.hasOwn(answers, name)) return null;
+  try { return { ok: await answers[name](data) }; } catch (err) { log('ERROR', name, String(err)); return { error: err.message || String(err) }; }
+});
+
+// ── files for the windows ────────────────────────────────────────────────
+const inside = (root, rest) => { const p = path.normalize(path.join(root, decodeURIComponent(rest))); return p.startsWith(root + path.sep) ? p : null; };
+const CSP = "default-src 'self'; img-src 'self' show: blob:; media-src blob:; connect-src 'self' show:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'";
+function serve() {
+  const send = async (file, headers = {}) => {
+    if (!file || !existsSync(file)) return new Response('', { status: 404 });
+    const got = await net.fetch(pathToFileURL(file).toString()); const h = new Headers(got.headers);
+    const type = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.woff2': 'font/woff2' }[path.extname(file)];
+    if (type) h.set('Content-Type', type);
+    for (const [k, v] of Object.entries(headers)) h.set(k, v);
+    return new Response(got.body, { status: 200, headers: h });
+  };
+  protocol.handle('app', (req) => {
+    const { pathname } = new URL(req.url); const rest = pathname.slice(1);
+    if (rest.startsWith('shared/')) return send(inside(shared, rest.slice(7)));
+    if (rest.startsWith('lib/')) return send(inside(path.join(HERE, 'lib'), rest.slice(4)));
+    return send(inside(path.join(HERE, 'ui'), rest), { 'Content-Security-Policy': CSP });
+  });
+  protocol.handle('show', (req) => {
+    const { hostname, pathname } = new URL(req.url);
+    return send(show && hostname === show.id ? inside(path.join(SHOWS, show.id), pathname.slice(1)) : null, { 'Access-Control-Allow-Origin': 'app://player' });
+  });
+  // The player never talks to the network: not for updates, not for anything.
+  session.defaultSession.setSpellCheckerEnabled(false); if (process.platform !== 'darwin') session.defaultSession.setSpellCheckerLanguages([]);
+  session.defaultSession.webRequest.onBeforeRequest((d, done) => done({ cancel: !/^(app|show|blob|data|devtools|file):/.test(d.url) }));
+  const mine = (url) => (url || '').startsWith('app://player');
+  session.defaultSession.setPermissionCheckHandler((_wc, _what, origin) => mine(origin));
+  session.defaultSession.setPermissionRequestHandler((wc, _what, done) => done(mine(wc.getURL())));
+}
+
+// ── start and end ────────────────────────────────────────────────────────
+function quit() { quitting = true; try { writeFileSync(CLOSED, ''); } catch { /* */ } saveState(true); log('closed'); app.quit(); }
+function watch() {
+  rmSync(CLOSED, { force: true });
+  if (process.env.RAMBA_PLAYER_NO_WATCHDOG) return;
+  const args = app.isPackaged ? [] : [HERE, ...process.argv.slice(1).filter((a) => a.startsWith('--') && a !== '--again')];
+  spawn(process.execPath, [path.join(HERE, 'watchdog.js'), String(process.pid), CLOSED, process.execPath, ...args], { detached: true, stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }).unref();
+}
+const wantedFile = (argv) => argv.find((a) => a.endsWith('.rambashow') && existsSync(a));
+
+if (!app.requestSingleInstanceLock()) { quitting = true; app.quit(); } else {
+  app.on('second-instance', (_e, argv) => {
+    if (onStage) return;
+    windows.control?.show(); windows.control?.focus();
+    const file = wantedFile(argv); if (file) openShow(file).then((s) => tell('control', 'opened', s), (err) => tell('control', 'failed', err.message));
+  });
+  app.on('window-all-closed', () => {});
+  app.on('child-process-gone', (_e, d) => log(d.type, d.name || '', 'fell over:', d.reason));
+  app.whenReady().then(async () => {
+    log('started', app.getVersion(), `pid ${process.pid}`, process.argv.slice(1).join(' ')); serve(); watch();
+    const saved = read(STATE, null); const came = process.argv.includes('--again');
+    // One crash is an accident. Three in a minute, and coming back in the middle of a song would only
+    // make it worse: then it waits at that song.
+    const crashes = came ? [...read(path.join(DATA, 'crashes.json'), []).filter((t) => Date.now() - t < 60_000), Date.now()] : [];
+    write(path.join(DATA, 'crashes.json'), crashes);
+    const id = saved?.onStage ? saved.show : settings.show; const next = await library.load(SHOWS, id);
+    const back = next && saved?.onStage && saved.show === next.id ? machine.resume(crashes.length > 3 ? { ...saved, phase: 'waiting' } : saved, next.songs, Date.now()) : null;
+    const stage = next && ((came && saved?.onStage) || (process.argv.includes('--at-start') && settings.autostart));
+    if (next) {      // what is checked file by file has to wait when the band is in the middle of a song
+      show = next; measured = read(path.join(SHOWS, next.id, 'levels.json')); state = machine.start(next.songs, back?.index || 0);
+      if (!stage) library.verify(path.join(SHOWS, next.id), next).then((d) => { damaged = d; tell('control', 'damaged', d); });
+    }
+    onStage = !!stage; PAGES.forEach(make);
+    if (stage) {
+      const at = back?.at ?? null; const late = Date.now();
+      goOnStage(back?.index || 0, null);
+      if (at !== null) { state = { ...state, phase: 'playing', since: performance.now() }; heard = { at: at + (Date.now() - late) / 1000, running: true, index: state.index, when: performance.now() }; log('on again at', heard.at.toFixed(1)); publish(); }
+    } else { const file = wantedFile(process.argv); if (file) openShow(file).then((s) => tell('control', 'opened', s), (err) => tell('control', 'failed', err.message)); }
+    for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, () => { log(e); setTimeout(place, 400); tell('control', 'screens', screens()); });
+    powerMonitor.on('on-battery', () => alarm('power', 'The power is out: running on the battery')); powerMonitor.on('on-ac', () => alarm('power', null));
+    powerMonitor.on('suspend', () => log('the computer goes to sleep')); powerMonitor.on('resume', () => log('the computer woke up'));
+    setInterval(() => { if (onStage) saveState(); }, 1000);
+    // A song that should long be over and a sound that says nothing: start the sound again.
+    setInterval(() => {
+      const w = windows.engine; if (!onStage || !w || !heard.running) return;
+      const quiet = performance.now() - heard.when; const left = (lengthOf(show.songs[state.index]) ?? Infinity) - heard.at;
+      if (quiet > 5000 && quiet / 1000 > left + 3) { log('the sound does not answer; starting it again'); w.webContents.forcefullyCrashRenderer(); }
+    }, 1000);
+  });
+}

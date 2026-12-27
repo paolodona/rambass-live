@@ -12,7 +12,7 @@ export function render(el, piece, song, ctx) {
   const own = (piece.outputs || []).some((o) => o.path.startsWith('render/count-in.'));
   if (!bars) return;
   const made = (piece.outputs || []).some((o) => o.path === 'render/sticks.wav');
-  el.append(h('p', { class: 'quiet' }, own ? 'The gig plays your own count-in. The sticks are only the guide.' : 'Want something funnier than sticks? Make it in Reaper on the track COUNT-IN, over the sticks, and upload it here.'));
+  el.append(h('p', { class: 'quiet' }, own ? 'The gig plays your own count-in.' : 'These sticks are only a stand-in. Make a funnier one in Reaper on the track COUNT-IN, and upload it here.'));
   el.append(jobWidget({ ref: song.ref, kind: 'count_in', ctx, primary: !made,
     label: made ? 'Make the sticks again' : 'Make the sticks', again: 'Make the sticks again' }).el);
 }

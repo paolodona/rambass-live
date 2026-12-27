@@ -109,7 +109,7 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
         if count_in and own and not final and "backing" in files:
             add("count", own, at=0)
         elif count_in and not final and "backing" in files:
-            data = _sticks(timeline)
+            data = dummy_count_in(timeline)
             name = f"{folder}/count.wav"
             entries.append(Entry.of(name, data))
             files["count"] = {"path": name, "bytes": len(data),
@@ -183,7 +183,8 @@ def _pedal(song: Song, programs: ProgramMap | None, count_in: float,
         return []
 
 
-def _sticks(timeline) -> bytes:
+def dummy_count_in(timeline) -> bytes:
+    """Plain sticks, until the band has made a count-in of its own."""
     samples = render_sticks(timeline, sample_rate=RATE)
     out = io.BytesIO()
     with wave.open(out, "wb") as handle:

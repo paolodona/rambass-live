@@ -12,6 +12,7 @@ from rambass.hosted.errors import ApiError
 from rambass.hosted.jobs import Jobs
 from rambass.hosted.reaper_jobs import KIND, SITE, keep_current
 from rambass.hosted.uploads import Uploads
+from rambass.manifest import load_song
 from rambass.reaper import parse_rpp
 
 PATH = "reaper/manlio.RPP"
@@ -65,9 +66,37 @@ def test_it_goes_to_drive_and_finds_its_files_there(live):
     settle(live)
     there = live.drive.find(*DRIVE).data
     assert there == live.read(PATH)
-    assert items(there, "STICKS")[0].source_file == "../Audio/sticks.wav"
+    assert items(there, "COUNT-IN")[0].source_file == "../Audio/sticks.wav"
     assert items(there, "REF bass")[0].source_file == "../Audio/Stems/bass.wav"
     assert live.drive.listing(live.drive.find(*SONG, "Reaper")) == ["manlio.RPP"]
+
+
+def test_without_a_count_in_it_gets_sticks_that_follow_the_bars(live):
+    """Paolo: "You can create a dummy count in until we do the real one"."""
+    def song():
+        return load_song(live.store.path(MANLIO, "song.yaml").parent)
+
+    def bars(n):
+        import re
+
+        text = live.store.path(MANLIO, "song.yaml").read_text(encoding="utf-8")
+        text = re.sub(r"\ncount_in:\n(  .*\n)*", "\n", text) + f"\ncount_in:\n  bars: {n}\n"
+        live.write("song.yaml", text.encode())
+        return song().timeline().count_in_seconds
+
+    ask(live)
+    settle(live)
+    [item] = items(live.read(PATH), "COUNT-IN")
+    assert item.source_file == "../Audio/sticks.wav"
+    assert item.length == pytest.approx(song().timeline().count_in_seconds, abs=0.3)
+    seconds = bars(1)
+    settle(live)
+    [item] = items(live.read(PATH), "COUNT-IN")
+    assert item.length == pytest.approx(seconds, abs=0.3)
+    live.write("render/sticks.wav", live.wav(3))
+    seconds = bars(2)
+    settle(live)
+    assert items(live.read(PATH), "COUNT-IN")[0].length == 3, "somebody's own file stays"
 
 
 def test_a_new_backing_track_reaches_the_same_file_by_itself(live):

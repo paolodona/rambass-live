@@ -93,3 +93,7 @@ songs/*/*/midi/sections/
 songs/**/*.bak
 # The drum grid's samples, made by docker/build_kit.py
 web/kit/
+
+# Ramba Player
+player/node_modules/
+player/dist/

@@ -32,6 +32,7 @@ log = logging.getLogger("live.reaper")
 
 KIND = "reaper_project"
 SITE = "The site"
+STICKS = "render/sticks.wav"
 FOLDERS = ("midi/", "render/", "source/", "stems/", "practice/", "video/")
 
 
@@ -64,6 +65,7 @@ def in_drive(db: Session, ref: str, path: str) -> str:
 def make(run: JobRun) -> str:
     from .jobs import JobFailed
 
+    _dummy(run)
     path = names.project_path(run.ref)
     file = run.store.path(run.ref, path)
     old = file.read_bytes().decode("utf-8", "surrogateescape") if file.is_file() else None
@@ -81,6 +83,23 @@ def make(run: JobRun) -> str:
     run.save(data={path: new.encode("utf-8", "surrogateescape")})
     return ("The Reaper project is ready." if old is None else
             "The Reaper project has the latest changes.") + left_out
+
+
+def _dummy(run: JobRun) -> None:
+    """A song whose count-in is not made yet gets sticks, and they follow the bars and the tempo.
+    Sticks somebody uploaded stay as they are."""
+    from .gigfile import dummy_count_in
+
+    song = run.song
+    if not song.count_in_bars or song.own_count_in_path() or song.drums_origin == "a-cappella":
+        return
+    rows = run.store.history(run.ref, STICKS, limit=1)
+    file = run.store.path(run.ref, STICKS)
+    if file.is_file() and not (rows and rows[0].source == "job"):
+        return
+    data = dummy_count_in(song.timeline())
+    if not file.is_file() or file.read_bytes() != data:
+        run.save(data={STICKS: data}, note="Sticks for the count-in")
 
 
 def keep_current(jobs: Jobs, ref: str, author: str) -> None:

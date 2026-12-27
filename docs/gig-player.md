@@ -1,12 +1,35 @@
-# The gig player: plan
+# Ramba Player
 
-One app on a mini PC on stage plays the whole show: sound, LED wall, teleprompter and pedal
-changes. The guitarist's GX-100 starts each song. The player is not built yet. This page says what
-has to exist, in what order, and what is still unknown.
+A Windows program for the mini PC on stage. It plays the whole show: sound, LED wall, teleprompter
+and the patch changes of the GX-100, and the guitarist's footswitch starts each song. The code is in
+`player/` (Electron). It never needs the network: a show is one file made by the site.
 
 It replaces the verdict in [live-playback.md](live-playback.md) ("one Reaper session") for the gig
-itself. The show session stays as the **backup**, and the rule under it stays too: at the gig
-nothing is computed that could have been rendered before.
+itself. The show session in Reaper stays as the **backup**.
+
+## Using it
+
+1. **Install it.** GitHub, Actions, the newest green "Player" run, `Ramba-Player-Setup`. Windows
+   says it does not know the publisher (the program is not signed): More info, Run anyway.
+2. **Get the show.** On the site: Show, "Download for the player". Open that file in the player. It
+   is copied and every file is checked against its checksum. The first time it also listens to all
+   songs once, to give them the same loudness.
+3. **Choose** the sound card, the two screens and the pedal, and press the footswitch once so it is
+   learned. The page says in words what still stands between you and the gig.
+4. **Get it ready for the gig.** See below.
+5. **Start the show.**
+
+| | waiting | while a song plays |
+|---|---|---|
+| tap the footswitch | start the song | **nothing**, so a stray foot cannot stop the band |
+| hold it 1.5 s | back to the song before | fade out, and wait at the same song |
+| Space, Enter, Page Down | start the song | nothing |
+| arrows | choose a song | nothing |
+| hold Esc 1.5 s | leave the show | fade out |
+| B | LED wall black, and back | the same |
+
+Songs marked **run on** in the setlist go into the next one without a stop. The songs that are only
+sung show their words, and a tap moves on.
 
 ## The rig
 
@@ -32,81 +55,89 @@ in-ears. What follows from **one L/R pair**:
 A mini PC has **no battery**. The laptop runbook could survive a pulled plug; this cannot. A small
 UPS is part of the rig, not an extra.
 
-## What the player does
+## The count-in
 
-| moment | sound | LED wall | teleprompter | pedal |
-|---|---|---|---|---|
-| waiting | silence | next song's title card | next title, first lines, READY | first sound of the next song |
-| tap | count-in, then the song | lyric video | count, words, beat light, bars left | changes sent on time |
-| song ends | stops by itself | next title card | next title | first sound of the next song |
+It is heard by everybody, so it is part of the show. Until the band makes its own, every song gets
+plain sticks, made from its tempo and its number of count-in bars. For a funny one, build it on the
+COUNT-IN track of the song's Reaper project and upload it as the song's count-in
+([reaper.md](reaper.md)). A film for the wall runs from the first click too, so a joke can go with
+pictures. The teleprompter always counts with big digits, in time with the sound, in case the
+count-in is too quiet to hear.
 
-Footswitch, one control message on one channel, everything else from the pedal ignored:
+The player plays the first of these a song has:
 
-| gesture | waiting | playing |
-|---|---|---|
-| tap | start the next song | **ignored**, so a stray foot cannot stop a song |
-| hold 2 s | previous / choose a song | fade out and stop |
-| double tap | play the last song again | ignored |
+1. `render/final.*`: the final bounce, count-in included, from the first click;
+2. the backing track, with `render/count-in.*` in front of it;
+3. the backing track, with sticks in front of it. "Count-in volume" sets how loud.
 
-A small keyboard does the same things if the pedal or its cable dies.
+## Gig mode: keeping Windows quiet
 
-The running order needs three things it cannot say today (`Setlist.load` drops extra keys):
+"Get it ready for the gig" (`player/windows/gigmode.ps1`) writes down how everything was, changes it,
+and "Put everything back" restores it. Windows asks once for permission.
 
-* **run on**: Intro Vibratore goes straight into La Vera Storia with no stop.
-* **play again**: La Ragazza's finale repeats for as long as it works. In 2023 this was a separate
-  "BIS" project.
-* **no playback**: the two a cappella songs show a card and the words, and a tap moves on.
+| | |
+|---|---|
+| sleep | a power plan of its own: no sleep, screens on, USB and disk never save power, the power button does nothing |
+| updates | Windows Update, the Store, Edge, Chrome and Adobe stopped, and unable to start |
+| indexing, clean-up | search indexing, SysMain, telemetry, defragmenting, automatic maintenance |
+| virus scanner | **stays on**; it starts no scan by itself, and leaves the show files alone |
+| notifications, pop-ups, sounds | off, with tips, "finish setting up", error windows, sticky keys, screen saver |
+| network | switched off, unless "Leave the network on" is ticked |
+| other programs | OneDrive, Drive, Teams and the like are closed; Reaper and browsers are only named |
+
+It checks but cannot fix: a restart Windows is waiting for, running on battery, a full disk. It never
+runs while a song plays. Do it the day before, restart once, and let the page check again.
+
+By hand, once: a UPS, "Restore on AC power loss" in the BIOS, signing in without a password, "Go
+straight to the show when this computer starts", tape on every cable.
 
 ## How it never stops
 
-1. **Songs are in memory before they are needed**: the current one and the next, decoded. About
-   100 MB per stereo file for a song of four and a half minutes. No disk, Drive or network during a
-   song.
-2. **Each song is handed to the audio engine whole.** The app is not in the loop while it plays.
-3. **Sound, wall, teleprompter are separate processes.** A crashed one restarts and rejoins at the
-   right place.
-4. **Sound is the clock.** The screens follow it and are corrected; sound is never adjusted to them.
-5. **The teleprompter is drawn live** from `lyrics.srt`, not played as a video, so there is only one
-   video to decode. The wall can draw lyrics the same way for a song that has no video.
-6. **Preflight**: every file opened and checksummed, sound card, both screens and pedal found.
-   Anything missing is named before doors, not in song 14.
+* **The song is in memory before it is needed**, with the one before and the one after. It is
+  handed to the sound card whole, so nothing else in the program can interrupt it.
+* **Sound, wall and teleprompter are separate processes.** One that dies comes back by itself at the
+  right place. If the whole program dies, a second small one (`watchdog.js`) starts it again and the
+  song goes on where the band is by then. After more than 45 seconds it waits at that song instead:
+  coming in by surprise is worse than silence.
+* **A sound card, screen or pedal that is unplugged** is named on the teleprompter, and used again
+  when it is back. The other parts go on.
+* **Sound is the clock.** The screens follow what is heard.
+* Its diary is `%APPDATA%\Ramba Player\log.txt`.
 
-### Why Electron
+### What has been tried, and what has not
 
-Chromium's audio runs on its own native thread, it can drive two full-screen windows, it speaks
-MIDI, and the site's lyric code (`web/lib/cues.js`, `web/editors/lyrics-stage.js`) is already
-JavaScript. Python would put its interpreter in the audio path.
+`npm run e2e` plays a small show and kills things on purpose: wall, teleprompter, sound, and the
+whole program. The workflow `.github/workflows/player.yml` does the same on a real Windows, turns gig
+mode on and off and compares Windows before and after, and builds and installs the installer.
 
-Tested 2026-12-27 with a throwaway app, Electron 45, 1080p30 video in the second window:
+An earlier test app checked 1.8 million samples while its windows were frozen and killed: no gap. That
+was on Linux without a sound card.
 
-| fault, while a song played | sound |
-|---|---|
-| audio window's own code frozen for 8 s | no effect |
-| LED wall process killed | no effect; the picture came back by itself |
-| supervising process blocked for 5 s | no effect |
+**Not tried yet, because it needs the real things: the sound card, two screens, the GX-100, and the
+mini PC itself.** Each of these is a yes or no, before the first rehearsal:
 
-1,807,291 samples checked, **0 discontinuities**. The picture followed the sound with a median error
-of 14-54 ms and p95 of 105-165 ms, with a crude follower and video decoded on the CPU.
+1. The footswitch sends a message over USB when pressed **and** when let go (holding needs both), in
+   every memory of the pedal that is used.
+2. Patch changes reach the pedal and do not come back (`MIDI IN THRU`, `USB IN THRU` off).
+3. The two screens, and pulling each cable during a song.
+4. The sound card pulled out and put back during a song.
+5. The whole set in one sitting, twice, without a gap.
+6. The mains cut for 30 seconds: the UPS holds. Then without the UPS: does it come back by itself?
 
-**What that does not prove:** it ran on Linux with no sound card. The real driver, Windows, the
-graphics chip and two real screens are the bench test below.
+After the last rehearsal nothing changes any more: not the player, not Windows, only the show file.
 
-## The show package
+## The show file
 
-The player never reads song folders. `rambass show build gig` (and the site's Show page) makes one
-folder with everything, and the player plays that folder:
+`<setlist>.rambashow` is a zip without compression, made by `hosted/gigfile.py`:
 
 ```
-show/  show.json   order, run-on flags, tempo and beats, sections, cues, pedal events, checksums
-       media/      one folder per song: sound, wall video or card
+show.json   the order, and per song: tempo, beats, sections, words, pedal changes, files
+media/      per song: backing.*, count.*, card.*, video.*
 ```
 
-* Bars become seconds **here**, through `Timeline`, and nowhere in the player. Changing a tempo
-  means building the package again.
-* All sound is converted once to the sound card's rate and matched in loudness. The 2023 projects
-  are at 44.1 kHz, and ForMayGrana's had a saturator and a limiter on Reaper's master, live. Without
-  them the bases will not sound as they did, so that treatment has to be rendered in.
-* The export in `hosted/show.py` already collects these files, so this extends it.
+**Bars become seconds here**, through `Timeline`, and nowhere in the player. Seconds count from the
+first click. So a changed tempo, count-in or text needs a new download, and nothing else. A file says
+with `at` where it starts.
 
 ## What is missing, honestly
 
@@ -124,45 +155,6 @@ show/  show.json   order, run-on flags, tempo and beats, sections, cues, pedal e
 So **18 of 28 have no backing track.** The same 18 have no lyric video, which matters less if the
 wall draws lyrics live. The manifests in this repo list no pedal changes for any song; the 2023
 projects hold them for the songs played then (`rambass reaper import`).
-
-## Order of work
-
-**A. Bench test, on the real mini PC, before building on it.** Each is a yes or no:
-
-1. A GX-100 footswitch sends a CC over USB, on press **and** release (hold needs both).
-2. The same switch works in every memory used. If assigns are stored per memory, each needs it.
-3. The PC's patch changes do not come back as messages (`MIDI IN THRU` and `USB IN THRU` off).
-4. Two screens at once, full screen, and what happens when one is unplugged.
-5. The sound card plays for an hour with no gap, with video on the wall.
-
-**B. Per-song Reaper projects.** Built (see [reaper.md](reaper.md)). First, because they serve the 18 tracks: one project
-per song in the Drive folder, kept up to date by the site. The teleprompter is drawn by the player
-and has no track there.
-
-**C. Player, first version.** Package, sound, stop at the end, tap to start. The four songs on the
-site are enough to play a real mini set.
-
-**D. Both screens and the pedal.** Wall, teleprompter, patch changes, a delay setting per screen
-(LED processors add their own).
-
-**E. Hardening.** Start at power-on, Windows sounds, updates, sleep and notifications off, faults
-provoked on purpose, the whole set played twice.
-
-**F. Backup.** The Reaper show session on a second machine: fixed to stop after each song (today
-`play_next` runs on into the next one), with the drums on their own track.
-
-**G. Rehearsals with the rig**, for a gig in September 2027, then freeze: no change to the player in the last week.
-
-B and C-E do not wait for each other. The 18 tracks run alongside all of it, and each finished one
-simply appears in the next package.
-
-## Done means
-
-* The whole set, in one sitting, on the mini PC, twice, with no gap and no keyboard.
-* Mid-song, each in turn: unplug the wall, unplug the teleprompter, unplug the pedal, kill the wall
-  process. The music does not notice, and each comes back when reconnected.
-* Cut the mains for 30 seconds: the UPS holds.
-* From power button to READY without anybody touching anything else.
 
 ## To buy or check
 

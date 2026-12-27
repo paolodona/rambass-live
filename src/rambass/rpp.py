@@ -85,8 +85,6 @@ SOURCES = {".wav": "WAVE", ".aif": "WAVE", ".aiff": "WAVE", ".mp3": "MP3", ".fla
            ".ogg": "VORBIS", **dict.fromkeys(VIDEO | IMAGES | {".m4a"}, "VIDEO")}
 #: The track of the script route that the original recording goes on here.
 ORIGINAL = "REF aligned"
-#: The band's own count-in. The track is there from the start, empty, as the place to make it on.
-COUNT_IN = "COUNT-IN"
 PART_COLOR = (120, 200, 160)
 
 
@@ -102,8 +100,7 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
     found = song_artifacts(song)
     own_drums = song.drums_origin not in ("backing-track", "a-cappella")
     script = build_song_script(
-        song, sticks_wav=song.path("render", "sticks.wav") if "sticks" in found else None,
-        click_wav=found.get("click"),
+        song, sticks_wav=found.get("sticks"), click_wav=found.get("click"),
         backing_wav=found.get("backing"), gx100_midi=found.get("gx100"),
         drum_midi=song.best_drum_midi() if own_drums else None)
     out = Wanted(ref, song.bpm, song.time_signature)
@@ -120,15 +117,10 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
             if name == "BACKING" and own_drums:
                 # The finished stereo file already has these drums and these parts in it.
                 track = replace(track, name="BOUNCE (finished mix)", muted=True)
-            own = song.own_count_in_path() if "sticks" in found else None
-            if name == "STICKS" and own:
-                track = replace(track, muted=True)     # the guide; the band's own is heard
-            out.tracks.append(track)
             if name == "STICKS":
-                out.tracks.append(Track(COUNT_IN, "COUNT-IN (make your own here)",
-                                        color=(255, 150, 90)))
-                if own:
-                    _add(out, COUNT_IN, own, 0.0, place, length)
+                # Plain sticks until the band has made its own (`Song.own_count_in_path`).
+                track = replace(track, name="COUNT-IN")
+            out.tracks.append(track)
             if name == "BACKING":
                 out.tracks += [Track(key, path.stem, color=PART_COLOR,
                                      muted=not (own_drums and key.startswith("render/")))

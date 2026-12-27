@@ -1,0 +1,90 @@
+// The window for before the gig: open a show, choose the sound card, the screens and the pedal, get
+// Windows quiet, and start. While the show runs it is hidden.
+import { h, fill } from '/shared/lib/dom.js';
+import { ready } from '/lib/ready.js';
+
+const { gig } = window; let s = null; let computer = null; let error = ''; let busy = ''; let learning = false; let foot = '';
+const body = h('main'); const head = h('header'); document.body.append(head, body);
+
+async function ask(name, data, what = '') {
+  error = ''; if (what) { busy = what; draw(); }
+  const got = await gig.ask(name, data); if (what) busy = '';
+  if (got?.error) { error = got.error.replace(/^Error: /, ''); draw(); return null; }
+  return got?.ok;
+}
+const set = async (change) => { const next = await ask('settings', change); if (next) { s = { ...s, ...next }; draw(); } };
+const button = (text, onclick, more = {}) => h('button', { type: 'button', onclick, disabled: !!busy, ...more }, text);
+const pick = (label, value, options, change, none = 'Choose') => h('label', { class: 'field' }, label,
+  h('select', { onchange: (e) => change(e.target.value) }, h('option', { value: '', selected: !value }, none), options.map(([v, t]) => h('option', { value: v, selected: v === value }, t))));
+const clock = (t) => (t ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '');
+const db = (v) => (v ? `${v > 0 ? '+' : ''}${v} dB` : 'as it is');
+const stepper = (v, change, name) => h('div', { class: 'trim' }, button('−', () => change(v - 1), { 'aria-label': `${name} quieter` }), h('span', {}, db(v)), button('+', () => change(v + 1), { 'aria-label': `${name} louder` }));
+const told = (list, where) => { const mine = list.filter((x) => x.where === where); return mine.length ? h('ul', { class: 'say' }, mine.map((x) => h('li', { class: x.level }, x.text))) : null; };
+
+function draw() {
+  if (!s) return;
+  const { show, settings, engine, screens } = s; const list = ready({ ...s, computer }); const stops = list.filter((x) => x.level === 'stop').length;
+  const at = document.activeElement; const spot = at && at !== document.body ? [...document.querySelectorAll('button, select, input')].indexOf(at) : -1;
+  fill(head, h('div', {}, h('h1', {}, show ? show.name : 'Ramba Player'), h('p', { class: busy ? '' : stops ? 'err' : 'good' }, busy || (show ? stops ? `${stops} ${stops === 1 ? 'thing' : 'things'} to put right first` : 'Ready for the gig' : 'Open the show file from the site'))),
+    show ? button('Start the show', () => ask('stage', 0), { class: 'primary big' }) : button('Open a show', open, { class: 'primary big' }));
+  fill(body, error ? h('p', { class: 'err', role: 'alert' }, error) : null,
+    h('section', {}, h('h2', {}, 'Show'), told(list, 'show'),
+      show ? h('p', { class: 'quiet' }, [show.venue, show.date, `${show.songs.length} songs`].filter(Boolean).join(', '), '. Changed something on the site? Download the show there again and open the new file here.') : h('p', { class: 'quiet' }, 'On the site: Show, then "Download for the player". Open that file here, or drop it on this window.'),
+      h('div', { class: 'row' }, button('Open a show', open), s.shows.length > 1 ? pick('Shows on this computer', show?.id, s.shows.map((x) => [x.id, `${x.name}, ${new Date(x.made).toLocaleString()}`]), async (id) => { const next = id && await ask('choose', id); if (next) { s = next; draw(); } }, 'An earlier show') : null)),
+    show ? h('section', {}, h('h2', {}, 'Songs'), told(list.filter((x) => !show.songs.some((g) => x.text.startsWith(`${g.title}: `))), 'songs'),
+      h('p', { class: 'quiet' }, 'Every song gets the same loudness by itself. Use − and + for the ones that still stick out.'),
+      h('ol', { class: 'songs' }, show.songs.map((g, i) => h('li', {}, h('span', { class: 'n' }, i + 1), h('b', {}, g.title), h('span', { class: 'long' }, clock(g.length)),
+        g.silent ? h('span', { class: 'quiet' }, 'Nothing plays') : stepper(settings.trims[g.ref] || 0, (v) => set({ trims: { ...settings.trims, [g.ref]: Math.max(-12, Math.min(6, v)) } }), g.title),
+        button('Start here', () => ask('stage', i), { 'aria-label': `Start the show at ${g.title}` }), g.problems.length ? h('p', { class: 'bad quiet' }, g.problems.join(' ')) : null)))) : null,
+    h('section', {}, h('h2', {}, 'Sound'), told(list, 'sound'),
+      h('div', { class: 'fields' }, pick('Sound card to the PA', settings.sound && (engine.cards || []).find((c) => c.label === settings.sound.label)?.id, (engine.cards || []).map((c) => [c.id, c.label]), (id) => { const c = engine.cards.find((x) => x.id === id); set({ sound: c ? { id: c.id, label: c.label } : null }); }),
+        h('label', { class: 'field' }, 'Count-in volume', stepper(settings.count, (v) => set({ count: Math.max(-24, Math.min(12, v)) }), 'Count-in')), button('Test left, right, both', () => gig.send('engine', { name: 'beep' })))),
+    h('section', {}, h('h2', {}, 'Screens'), told(list, 'screens'),
+      h('div', { class: 'fields' }, ['prompter', 'wall'].map((r) => pick(r === 'wall' ? 'LED wall' : 'Teleprompter', String(screens.now[r]?.id ?? ''), screens.list.map((d, i) => [String(d.id), `${i + 1}: ${d.label || 'Screen'} ${d.width} × ${d.height}`]), (id) => { const other = r === 'wall' ? 'prompter' : 'wall'; const d = screens.list.find((x) => String(x.id) === id) || null; const next = { ...settings.screens, [r]: d }; if (d && next[other]?.id === d.id) next[other] = null; set({ screens: next }); }, 'None')), button('Show the numbers on the screens', () => ask('which'))),
+      h('div', { class: 'fields' }, pick('Teleprompter letters', String(settings.size), ['Smallest', 'Small', 'Normal', 'Big', 'Bigger', 'Biggest'].map((t, i) => [String(i), t]), (v) => set({ size: Number(v || 2) })),
+        pick('LED wall behind the sound?', String(settings.wallDelay), [0, -40, -80, -120, -160, -200].map((v) => [String(v), v ? `Pictures ${-v} ms earlier` : 'No, together']), (v) => set({ wallDelay: Number(v || 0) })))),
+    h('section', {}, h('h2', {}, 'Pedal'), told(list, 'pedal'),
+      h('div', { class: 'fields' }, pick('Pedal that changes its sounds', settings.pedalOut, (engine.outs || []).map((n) => [n, n]), (n) => set({ pedalOut: n }), 'None')),
+      h('div', { class: 'row' }, button(learning ? 'Now press the footswitch once' : settings.foot ? 'Learn another footswitch' : 'Learn the footswitch', () => { learning = true; gig.send('engine', { name: 'learn' }); draw(); }), settings.foot ? h('span', { class: 'good' }, foot || 'Press it to try it') : null),
+      h('p', { class: 'quiet' }, 'A tap starts the song. Held for a second and a half, it stops a song that plays, or goes back to the song before. A tap while a song plays does nothing, so nobody stops the band by accident.')),
+    s.windows ? machine(list) : null);
+  if (spot >= 0) document.querySelectorAll('button, select, input')[spot]?.focus();
+}
+function machine(list) {
+  const { settings, checks } = s; const extra = list.filter((x) => x.where === 'computer' && !(checks || []).some((c) => x.text.startsWith(c.title)));
+  return h('section', {}, h('h2', {}, 'This computer'), told(extra, 'computer'),
+    h('p', { class: 'quiet' }, 'Turns off sleep, updates, indexing, scans, notifications and the sounds of Windows. How everything was is written down first, so it can all be put back.'),
+    h('div', { class: 'row' }, button('Get it ready for the gig', () => mode('On', 'Getting Windows ready. Say yes to its question.'), { class: 'primary' }), button('Look again', () => mode('Check', 'Looking at Windows')), computer?.saved ? button('Put everything back', () => mode('Off', 'Putting everything back. Say yes to the question of Windows.')) : null),
+    h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.keepNetwork, onchange: (e) => set({ keepNetwork: e.target.checked }) }), 'Leave the network on'),
+    h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.autostart, onchange: (e) => set({ autostart: e.target.checked }) }), 'Go straight to the show when this computer starts'),
+    checks ? h('ul', { class: 'checks' }, checks.map((c) => h('li', { class: c.ok ? 'ok' : '' }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, c.title, c.ok ? '' : ': not yet'), h('p', { class: 'quiet' }, c.ok ? c.text : c.detail || c.text))))) : null,
+    h('h2', {}, 'By hand, once'), h('ul', { class: 'checks' }, [
+      ['A UPS between the wall and this computer', 'A power cut is the one thing no program can help with. Put the sound card and the teleprompter on it too.'],
+      ['In the BIOS: switch on after a power cut', 'Usually called "Restore on AC power loss". With "Go straight to the show" and signing in without a password, the show comes back by itself.'],
+      ['Every cable fixed with tape', 'USB, HDMI and power, at both ends.'],
+      ['The show on a second computer', 'The same file on any Windows laptop is the spare.'],
+    ].map(([a, b]) => h('li', { class: 'hand' }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, a), h('p', { class: 'quiet' }, b))))));
+}
+async function mode(what, text) { const got = await ask('gigmode', what, text); if (got) s = { ...s, ...got }; await look(); }
+async function look() { computer = await ask('computer') ?? computer; draw(); }
+async function open(file) { const next = await ask('open', typeof file === 'string' ? file : null, 'Copying the show to this computer'); if (next) { s = next; } draw(); }
+
+gig.on((name, data) => {
+  if (!s) return;
+  if (name === 'view') { s = { ...s, ...data }; draw(); }
+  if (name === 'engine') {
+    const { learned, foot: f } = data;
+    if (learning && learned && learned.n !== s.engine.learned?.n) { learning = false; if (!learned.none) set({ foot: { key: learned.key, release: learned.release }, pedalIn: learned.name }); else error = 'Nothing came from the footswitch. Is the pedal on and connected by USB?'; }
+    if (f && f.n !== s.engine.foot?.n) foot = f.gesture === 'hold' ? 'Held' : 'Tapped';
+    s = { ...s, engine: data }; draw();
+  }
+  if (name === 'screens') { s = { ...s, screens: data }; draw(); }
+  if (name === 'damaged') { s = { ...s, damaged: data }; draw(); }
+  if (name === 'opened') { s = data; busy = ''; draw(); } if (name === 'failed') { error = data; busy = ''; draw(); }
+  if (name === 'taking') { busy = `Copying the show to this computer: ${Math.round(data * 100)} %`; head.querySelector('p').textContent = busy; }
+});
+addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('over'); });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
+addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) open(gig.pathOf(f)); });
+s = await ask('start'); await look(); setInterval(look, 30_000); gig.send('ready');
+if (s.windows && !s.checks) mode('Check', 'Looking at Windows');

@@ -78,8 +78,7 @@ You get:
 
 | track | contents |
 |---|---|
-| STICKS | `render/sticks.wav` — the drumstick count-in, at 0. Unmuted; may go to the PA |
-| COUNT-IN | the band's own count-in, `render/count-in.*`, at 0. Empty until somebody makes one: record or drag sounds onto it over the sticks, solo it, render from 0 to bar 1 and upload that as the song's count-in. From then on it is heard and STICKS is muted, as its guide |
+| COUNT-IN | the count-in, at 0. Plain sticks (`render/sticks.wav`) that follow the song's bars and tempo, until the band makes its own: build it on this track, render it from 0 and upload it as the song's count-in (`render/count-in.*`), which then takes the place of the sticks. Heard at the gig |
 | BACKING | the finished base, starting after the count-in |
 | CLICK | `render/click.wav` — the song click. **Muted on build**; rehearsal and overdubs only |
 | DRUMS MIDI | the quantised drum MIDI — put your drum VST here |
@@ -135,7 +134,7 @@ rather than discovering it at a rehearsal.
 
 The count-in and the click are two separate stems and are never mixed into the
 base — see [live-playback.md](live-playback.md#count-in-and-click-two-stems-never-in-the-base).
-Render the backing track from BACKING alone; STICKS and CLICK stay as their own
+Render the backing track from BACKING alone; COUNT-IN and CLICK stay as their own
 files so they can be muted independently.
 
 ## Whole-show project

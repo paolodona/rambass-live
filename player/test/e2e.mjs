@@ -1,0 +1,72 @@
+// The real program with a real show, and somebody kicking it. On Linux: xvfb-run -a npm run e2e.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { _electron } from 'playwright-core';
+
+const here = path.resolve(import.meta.dirname, '..'); const data = mkdtempSync(path.join(os.tmpdir(), 'ramba player ')); const file = path.join(data, 'test.rambashow');
+const python = process.platform === 'win32' ? 'python' : 'python3'; const pictures = process.env.RAMBA_PICTURES;
+const made = spawnSync(python, [path.join(here, 'test', 'make_show.py'), file, path.join(here, '..', 'src')], { encoding: 'utf8' }); assert.equal(made.status, 0, made.stderr);
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (err) { last = err; } await wait(50); } throw new Error(`${what} (${last?.stack || JSON.stringify(last)})\n${log()}`); };
+const log = () => (existsSync(path.join(data, 'log.txt')) ? readFileSync(path.join(data, 'log.txt'), 'utf8') : '');
+const kill = (pid) => { try { process.kill(pid, 'SIGKILL'); } catch { /* gone already */ } };
+const step = (t) => console.log(`${((Date.now() - began) / 1000).toFixed(1)} s  ${t}`); const began = Date.now();
+
+const app = await _electron.launch({ args: [here, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), file], env: { ...process.env, RAMBA_PLAYER_DATA: data } });
+const page = (name) => app.windows().findLast((w) => w.url().endsWith(`/${name}.html`));
+const state = () => JSON.parse(readFileSync(path.join(data, 'state.json'), 'utf8'));
+const at = (index, phase) => until(`song ${index + 1} ${phase}`, () => { const s = state(); return s.index === index && s.phase === phase; });
+const heard = () => page('engine').evaluate(() => { const { ctx, playing, index, phase } = window.taste(); return { now: ctx.currentTime, wall: Date.now(), index, phase, playing: playing.map((p) => ({ index: p.index, zero: p.zero, end: p.end })) }; });
+const crash = (name) => app.evaluate(({ BrowserWindow }, n) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith(`/${n}.html`)).webContents.forcefullyCrashRenderer(), name);
+const key = (keyCode, type) => app.evaluate(({ BrowserWindow }, [k, t]) => { const { webContents: w } = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('/prompter.html')); for (const one of t ? [t] : ['keyDown', 'keyUp']) w.sendInputEvent({ type: one, keyCode: k }); }, [keyCode, type]);
+let pids = [];
+try {
+  await until('the windows', () => ['control', 'engine', 'wall', 'prompter'].every(page));
+  await until('the show in the window', async () => (await page('control').textContent('h1')) === 'The test show');
+  await until('the loudness', () => existsSync(path.join(data, 'shows', '0123456789abcdef', 'levels.json')));
+  if (pictures) { await page('control').setViewportSize({ width: 1180, height: 1500 }); await page('control').screenshot({ path: path.join(pictures, 'player-control.png') }); }
+  step('the show is open and measured');
+
+  await page('control').click('text=Start the show');
+  await until('the teleprompter', async () => (await page('prompter').textContent('.wait h1')) === 'Uno');
+  if (pictures) await page('prompter').screenshot({ path: path.join(pictures, 'player-ready.png') });
+  await wait(600); await key('Space'); await at(0, 'playing');
+  await until('the count-in on the teleprompter', () => page('prompter').isVisible('.tp-count'), 2000);
+  if (pictures) await page('prompter').screenshot({ path: path.join(pictures, 'player-count.png') });
+  step('it counts in');
+  await wait(800); await key('Space'); await wait(200); assert.equal(state().phase, 'playing', 'a second tap stops nothing');
+
+  await until('the words', async () => (await page('wall').textContent('.words')).startsWith('Riga'), 4000);
+  await wait(300); if (pictures) for (const p of ['wall', 'prompter']) await page(p).screenshot({ path: path.join(pictures, `player-${p}.png`) });
+  const before = await heard(); await crash('wall'); await crash('prompter');
+  await until('wall and teleprompter back', async () => (await page('wall').textContent('.words')).startsWith('Riga') && (await page('prompter').textContent('.bar b')) === 'Uno', 6000);
+  const after = await heard(); assert.equal(after.playing[0].zero, before.playing[0].zero, 'the sound never noticed');
+  step('wall and teleprompter fell over and came back; the sound went on');
+
+  const one = await heard(); await crash('engine');
+  await until('the sound back', async () => (await heard()).playing.length === 1, 6000);
+  const two = await heard(); const drift = (two.now - two.playing[0].zero) - (one.now - one.playing[0].zero) - (two.wall - one.wall) / 1000;
+  assert.ok(Math.abs(drift) < 0.3, `back at the right place: ${drift.toFixed(3)} s off`);
+  step(`the sound fell over and came back ${Math.round(drift * 1000)} ms from where it should be`);
+
+  await at(1, 'waiting'); await wait(700); await key('PageDown'); await at(1, 'playing');
+  const both = await until('the next song handed over early', async () => { const s = await heard(); return s.playing.length === 2 && s; }, 6000);
+  assert.equal(both.playing[1].zero, both.playing[0].end, 'to the sample'); await at(2, 'playing'); step('one song ran on into the next');
+  await key('Escape', 'keyDown'); await wait(1700); await key('Escape', 'keyUp'); await at(2, 'waiting'); step('held: it faded out and waits at the same song');
+
+  await wait(600); await key('Space'); await at(2, 'playing'); await wait(1500);
+  const lines = log().length; const main = app.process().pid; const real = await app.evaluate(() => process.pid);
+  kill(real); if (main !== real) kill(main); const died = Date.now();
+  await until('the watchdog', () => /on again at/.test(log().slice(lines)), 20000);
+  const [, said] = /on again at ([\d.]+)/.exec(log().slice(lines)); step(`the whole program was killed: back after ${((Date.now() - died) / 1000).toFixed(1)} s, at ${said} s of the song`);
+  await at(3, 'waiting'); step('and that song ended by itself');
+  assert.ok(!/ERROR/.test(log()), 'nothing went wrong quietly'); console.log('PASS');
+} catch (err) { console.error(err); process.exitCode = 1; } finally {
+  pids = [...log().matchAll(/pid (\d+)/g)].map((m) => Number(m[1])).filter((p) => p !== process.pid);
+  const { writeFileSync } = await import('node:fs'); writeFileSync(path.join(data, 'closed'), '');       // the watchdog lets it be
+  if (pids.length) kill(pids.at(-1)); await app.close().catch(() => {}); if (process.exitCode) console.log(log());
+  process.exit();
+}

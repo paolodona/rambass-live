@@ -1,0 +1,44 @@
+# Ramba Player on a real Windows: its tests, gig mode on and off again, and the installer.
+name: Player
+on:
+  push:
+    paths: ['player/**', 'web/lib/prompter*', 'web/lib/dom.js', 'web/fonts/**', '.github/workflows/player.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: player } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: player/package-lock.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: npm ci
+      - name: Tests, and Windows put back exactly as it was
+        env: { RAMBA_GIGMODE_TEST: 'yes', PYTHON: python }
+        run: npm test
+      - name: A show, with somebody kicking it
+        run: npm run e2e
+      - name: The installer
+        run: npm run dist
+      - name: It installs, starts and closes
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/Ramba-Player-Setup-*.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = Get-Item "$env:ProgramFiles/Ramba Player/Ramba Player.exe"
+          $env:RAMBA_PLAYER_DATA = "$env:RUNNER_TEMP/player"
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 12
+          Get-Content "$env:RAMBA_PLAYER_DATA/log.txt"
+          if ($p.HasExited) { throw 'It did not stay open.' }
+          if (-not (Select-String -Path "$env:RAMBA_PLAYER_DATA/log.txt" -Pattern 'gig mode Check' -Quiet)) { throw 'It did not look at Windows.' }
+          if (Select-String -Path "$env:RAMBA_PLAYER_DATA/log.txt" -Pattern 'ERROR' -Quiet) { throw 'Something went wrong.' }
+          Set-Content "$env:RAMBA_PLAYER_DATA/closed" ''
+          Stop-Process $p -Force
+      - uses: actions/upload-artifact@v4
+        with: { name: Ramba-Player-Setup, path: player/dist/Ramba-Player-Setup-*.exe, if-no-files-found: error }
