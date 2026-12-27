@@ -17,4 +17,9 @@ test('what would stop the show is told apart from what is only good to know', ()
   const got = ready({ ...g, settings: { ...g.settings, keepNetwork: true } });
   assert.deepEqual(got.map((x) => [x.level, x.where]), [['stop', 'sound'], ['look', 'screens'], ['stop', 'pedal'], ['stop', 'computer'], ['stop', 'computer']]);
 });
+test('Windows is no worry until somebody runs the check, and then what it found counts', () => {
+  assert.deepEqual(ready({ ...good(), checks: null, programs: null }), []);
+  const got = ready({ ...good(), programs: [{ title: 'TeamViewer', level: 'stop', why: 'x' }, { title: 'Odd', level: 'look', why: 'y' }, { title: 'Realtek', level: 'fine', why: 'z' }] });
+  assert.deepEqual(got.map((x) => [x.level, x.where]), [['stop', 'programs'], ['look', 'programs']]);
+});
 test('the card Windows dings on is pointed at', () => { const g = good(); g.engine.usual = 'USB Audio'; assert.match(ready(g)[0].text, /ding/); });

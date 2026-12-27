@@ -45,6 +45,19 @@ const run = (args) => new Promise((done, fail) => {
   p.on('error', fail); p.on('close', (code) => (code ? fail(new Error(said.trim().split('\n')[0] || `PowerShell ended with ${code}`)) : done()));
 });
 
+/** What runs here and how hard it works, as `lib/processes.js` takes it. About 15 seconds. */
+export async function processes(script, seconds = 15) {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'ramba-look-'));
+  try { const out = path.join(tmp, 'p.json'); await run(['-File', script, '-Out', out, '-Seconds', String(seconds)]); return JSON.parse(await readFile(out, 'utf8')); } finally { await rm(tmp, { recursive: true, force: true }); }
+}
+const NAME = /^[^\\/:*?"<>|\0']{1,120}\.exe$/i;
+/** Close a program: one with a window is asked, so nothing somebody works on is lost. */
+export async function close(name) {
+  if (!NAME.test(name)) throw new Error('No such program.');
+  const plain = quote(name.replace(/\.exe$/i, ''));
+  await run(['-Command', `$p = @(Get-Process -Name ${plain} -ErrorAction SilentlyContinue); $w = @($p | Where-Object { $_.MainWindowHandle -ne 0 }); if ($w.Count) { $w | ForEach-Object { [void]$_.CloseMainWindow() } } else { $p | Stop-Process -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 1500`]);
+}
+
 /** `act`: 'Check', 'On' or 'Off'. */
 export async function gigmode(act, { script, userData, programData, shows, keepNetwork = false, elevate = true }) {
   const tmp = await mkdtemp(path.join(os.tmpdir(), 'ramba-gig-'));

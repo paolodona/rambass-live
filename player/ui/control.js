@@ -50,11 +50,22 @@ function draw() {
     s.windows ? machine(list) : null);
   if (spot >= 0) document.querySelectorAll('button, select, input')[spot]?.focus();
 }
+const checkIt = async () => { const got = await ask('check', null, 'Checking this computer, about half a minute. Leave it alone meanwhile'); if (got) s = { ...s, ...got }; await look(); };
 function machine(list) {
-  const { settings, checks } = s; const extra = list.filter((x) => x.where === 'computer' && !(checks || []).some((c) => x.text.startsWith(c.title)));
+  const { settings, checks, programs } = s; const extra = list.filter((x) => x.where === 'computer' && !(checks || []).some((c) => x.text.startsWith(c.title)));
+  const others = (programs || []).filter((p) => p.level !== 'fine'); const fine = (programs || []).filter((p) => p.level === 'fine');
+  const close = async (p) => { const got = await ask('close', p.key, `Closing ${p.title}`); if (got) { s = { ...s, ...got }; draw(); } };
+  const one = (p) => h('li', { class: p.level === 'fine' ? 'ok' : p.level }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, p.title), h('p', { class: 'quiet' }, p.why),
+    p.level !== 'fine' && p.close ? h('div', { class: 'row' }, button('Close it', () => close(p), { 'aria-label': `Close ${p.title}` }), settings.fine.includes(p.key) ? null : button('This one is fine', () => set({ fine: [...settings.fine, p.key] }), { 'aria-label': `${p.title} is fine` })) : null));
   return h('section', {}, h('h2', {}, 'This computer'), told(extra, 'computer'),
+    h('p', { class: 'quiet' }, 'For the gig, not needed to try things out. The check changes nothing: it looks at the settings of Windows and at every program that runs, for about half a minute.'),
+    h('div', { class: 'row' }, button('Run the prerequisites check', checkIt, { class: 'primary' })),
+    programs ? h('h2', {}, others.length ? 'Programs that could disturb' : 'No program disturbs') : null,
+    programs && others.length ? h('ul', { class: 'checks' }, others.map(one)) : null,
+    fine.length ? h('details', {}, h('summary', {}, `${fine.length} more that ${fine.length === 1 ? 'is' : 'are'} fine`), h('ul', { class: 'checks' }, fine.map(one)), settings.fine.length ? button('Forget what I said is fine', () => set({ fine: [] })) : null) : null,
+    h('h2', {}, 'Quiet Windows'),
     h('p', { class: 'quiet' }, 'Turns off sleep, updates, indexing, scans, notifications and the sounds of Windows. How everything was is written down first, so it can all be put back.'),
-    h('div', { class: 'row' }, button('Get it ready for the gig', () => mode('On', 'Getting Windows ready. Say yes to its question.'), { class: 'primary' }), button('Look again', () => mode('Check', 'Looking at Windows')), computer?.saved ? button('Put everything back', () => mode('Off', 'Putting everything back. Say yes to the question of Windows.')) : null),
+    h('div', { class: 'row' }, button('Get it ready for the gig', () => mode('On', 'Getting Windows ready. Say yes to its question.')), computer?.saved ? button('Put everything back', () => mode('Off', 'Putting everything back. Say yes to the question of Windows.')) : null),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.keepNetwork, onchange: (e) => set({ keepNetwork: e.target.checked }) }), 'Leave the network on'),
     h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.autostart, onchange: (e) => set({ autostart: e.target.checked }) }), 'Go straight to the show when this computer starts'),
     checks ? h('ul', { class: 'checks' }, checks.map((c) => h('li', { class: c.ok ? 'ok' : '' }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, c.title, c.ok ? '' : ': not yet'), h('p', { class: 'quiet' }, c.ok ? c.text : c.detail || c.text))))) : null,
@@ -71,7 +82,7 @@ async function open(file) { const next = await ask('open', typeof file === 'stri
 
 gig.on((name, data) => {
   if (!s) return;
-  if (name === 'view') { s = { ...s, ...data }; draw(); check(); }
+  if (name === 'view') { s = { ...s, ...data }; draw(); }
   if (name === 'engine') {
     const { learned, foot: f } = data;
     if (learning && learned && learned.n !== s.engine.learned?.n) { learning = false; if (!learned.none) set({ foot: { key: learned.key, release: learned.release }, pedalIn: learned.name }); else error = 'Nothing came from the footswitch. Is the pedal on and connected by USB?'; }
@@ -87,5 +98,4 @@ addEventListener('dragover', (e) => { e.preventDefault(); document.body.classLis
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) open(gig.pathOf(f)); });
 s = await ask('start'); await look(); setInterval(look, 30_000); gig.send('ready');
-function check() { if (s.windows && !s.checks && !s.onStage && !busy) mode('Check', 'Looking at Windows'); }
-check();
+if (s.checkNow) checkIt();

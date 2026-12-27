@@ -70,6 +70,23 @@ The player plays the first of these a song has:
 2. the backing track, with `render/count-in.*` in front of it;
 3. the backing track, with sticks in front of it. "Count-in volume" sets how loud.
 
+## The prerequisites check
+
+"Run the prerequisites check", under This computer. It takes about half a minute, changes nothing, and
+is for the gig: while trying things out it is not needed, nothing runs by itself and the show starts
+without it. It looks at
+
+* everything gig mode sets (below), and whether Windows waits to restart;
+* **every program that runs**. Named are: any that works hard (over 3 % of the processor or 5 MB a
+  second), Windows' own included; known trouble (remote control, other virus scanners, sync, updaters,
+  game shops, messages, browsers, VPNs, "clean-up" and lights programs); and anything that is not part
+  of Windows and not a helper of a part of the computer;
+* **the drivers**: a bad one takes time no program can give back, and that is what makes sound crackle.
+
+Next to each program: "Close it" (one with a window is asked, so no work is lost) or "This one is
+fine", which it remembers, until that program works hard. The rules are in `player/lib/processes.js`.
+Run it again after "Get it ready for the gig", with everything plugged in that will be plugged in.
+
 ## Gig mode: keeping Windows quiet
 
 "Get it ready for the gig" (`player/windows/gigmode.ps1`) writes down how everything was, changes it,
@@ -86,7 +103,7 @@ and "Put everything back" restores it. Windows asks once for permission.
 | other programs | OneDrive, Drive, Teams and the like are closed; Reaper and browsers are only named |
 
 It checks but cannot fix: a restart Windows is waiting for, running on battery, a full disk. It never
-runs while a song plays. Do it the day before, restart once, and let the page check again.
+runs while a song plays. Do it the day before, restart once, and run the check again.
 
 By hand, once: a UPS, "Restore on AC power loss" in the BIOS, signing in without a password, "Go
 straight to the show when this computer starts", tape on every cable.

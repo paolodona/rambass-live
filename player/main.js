@@ -12,7 +12,8 @@ import * as machine from './lib/machine.js';
 import * as library from './lib/library.js';
 import { assign, describe } from './lib/screens.js';
 import { read, write } from './lib/state.js';
-import { gigmode } from './lib/gigmode.js';
+import { close, gigmode, processes } from './lib/gigmode.js';
+import { judge } from './lib/processes.js';
 
 const HERE = import.meta.dirname;
 const shared = app.isPackaged ? path.join(process.resourcesPath, 'shared') : path.join(HERE, '..', 'web');
@@ -21,6 +22,7 @@ if (process.env.RAMBA_PLAYER_DATA) app.setPath('userData', process.env.RAMBA_PLA
 const DATA = app.getPath('userData');
 const SHOWS = path.join(DATA, 'shows'); const SETTINGS = path.join(DATA, 'settings.json');
 const STATE = path.join(DATA, 'state.json'); const LOG = path.join(DATA, 'log.txt'); const CLOSED = path.join(DATA, 'closed');
+const LOOK = path.join(path.dirname(script), 'processes.ps1');
 const PROGRAM_DATA = path.join(process.env.ProgramData || DATA, 'Ramba Player');
 const PAGES = ['control', 'engine', 'wall', 'prompter'];
 
@@ -30,10 +32,10 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,HardwareMediaKeyHandling,MediaSessionService,Translate');
 protocol.registerSchemesAsPrivileged(['app', 'show'].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } })));
 
-let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, keepNetwork: false, ...read(SETTINGS) };
+let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, fine: [], keepNetwork: false, ...read(SETTINGS) };
 let show = null; let state = machine.start([]); let onStage = false; let quitting = false; let awake = null;
 let heard = { at: 0, running: false, index: -1 }; let engineSays = {}; let damaged = []; let measured = {};
-const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let busy = '';
+const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let found = null; let busy = '';
 
 export const log = (...what) => {
   const line = `${new Date().toISOString()} ${what.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))).join(' ')}\n`;
@@ -227,7 +229,7 @@ ipcMain.on('gig', (event, name, data) => {
 
 const FREE = 5e9;
 const answers = {
-  async start() { return { ...view(), engine: engineSays, damaged, checks, shows: await library.list(SHOWS), screens: screens(), version: app.getVersion(), windows: process.platform === 'win32' }; },
+  async start() { return { ...view(), engine: engineSays, damaged, checks, programs: programs(), checkNow: process.argv.includes('--check'), shows: await library.list(SHOWS), screens: screens(), version: app.getVersion(), windows: process.platform === 'win32' }; },
   async open(file) {
     let from = typeof file === 'string' ? file : null;
     if (!from) {
@@ -254,6 +256,19 @@ const answers = {
     log('gig mode', what, checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`));
     return { checks };
   },
+  /** The prerequisites check: how Windows is set, and what else runs. Only when somebody asks. */
+  async check() {
+    const { checks: list } = await answers.gigmode('Check'); found = await processes(LOOK);
+    const all = programs(); log('prerequisites check', `${found.processes.length} programs, drivers ${found.drivers} %`, all.filter((p) => p.level !== 'fine').map((p) => `${p.key}: ${p.why}`));
+    return { checks: list, programs: all };
+  },
+  async close(key) {
+    if (onStage) throw new Error('Not during the show.');
+    if (!programs()?.some((p) => p.key === key && p.close)) throw new Error('No such program.');
+    log('close', key); await close(key); found = await processes(LOOK, 3);
+    if (programs().some((p) => p.key === key)) throw new Error('It is still open. It may be asking something in its own window, or it starts again by itself: then remove it in the settings of Windows, under Apps.');
+    return { programs: programs() };
+  },
   async computer() {
     const disk = await statfs(DATA).catch(() => null); const free = disk ? disk.bavail * disk.bsize : null;
     return { battery: powerMonitor.isOnBatteryPower(), memory: os.freemem(), disk: free, days: os.uptime() / 86400, saved: existsSync(path.join(PROGRAM_DATA, 'gig-before-machine.json')) || existsSync(path.join(DATA, 'gig-before-user.json')), low: free !== null && free < FREE };
@@ -268,6 +283,7 @@ const answers = {
   },
   async log() { await shell.openPath(LOG); },
 };
+const programs = () => found && judge(found, { own: process.execPath, fine: settings.fine });
 const screens = () => { const all = screen.getAllDisplays(); const list = all.map(describe); return { list, now: assign(list, settings.screens, screen.getPrimaryDisplay().id) }; };
 async function openShow(from) {
   mkdirSync(SHOWS, { recursive: true }); let last = 0;

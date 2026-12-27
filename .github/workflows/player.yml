@@ -32,11 +32,11 @@ jobs:
           Start-Process $setup -ArgumentList '/S' -Wait
           $exe = Get-Item "$env:ProgramFiles/Ramba Player/Ramba Player.exe"
           $env:RAMBA_PLAYER_DATA = "$env:RUNNER_TEMP/player"
-          $p = Start-Process $exe -PassThru
-          Start-Sleep 30
+          $p = Start-Process $exe -ArgumentList '--check' -PassThru
+          Start-Sleep 50
           Get-Content "$env:RAMBA_PLAYER_DATA/log.txt"
           if ($p.HasExited) { throw 'It did not stay open.' }
-          if (-not (Select-String -Path "$env:RAMBA_PLAYER_DATA/log.txt" -Pattern 'gig mode Check' -Quiet)) { throw 'It did not look at Windows.' }
+          if (-not (Select-String -Path "$env:RAMBA_PLAYER_DATA/log.txt" -Pattern 'prerequisites check' -Quiet)) { throw 'It did not look at Windows.' }
           if (Select-String -Path "$env:RAMBA_PLAYER_DATA/log.txt" -Pattern 'Z ERROR ' -CaseSensitive -Quiet) { throw 'Something went wrong.' }
           Set-Content "$env:RAMBA_PLAYER_DATA/closed" ''
           Stop-Process $p -Force

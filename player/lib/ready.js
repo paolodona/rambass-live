@@ -2,7 +2,7 @@
 // level 'stop': the show would go wrong.  'look': somebody should know.
 
 const GB = 1e9;
-export function ready({ show, damaged = [], engine = {}, screens, settings, checks, computer, windows = true }) {
+export function ready({ show, damaged = [], engine = {}, screens, settings, checks, programs, computer, windows = true }) {
   const out = []; const say = (level, where, text) => out.push({ level, where, text });
   if (!show) { say('stop', 'show', 'Open a show first.'); return out; }
   for (const d of damaged) say('stop', 'show', d);
@@ -23,8 +23,9 @@ export function ready({ show, damaged = [], engine = {}, screens, settings, chec
   if (computer?.battery) say('stop', 'computer', 'This computer runs on its battery. Plug it in.');
   if (computer?.low) say('look', 'computer', `The disk is nearly full: ${(computer.disk / GB).toFixed(1)} GB left.`);
   if (windows) {
-    if (!checks) say('look', 'computer', 'Windows has not been checked yet.');
-    else for (const c of checks) if (!c.ok && !(c.id === 'network' && settings.keepNetwork)) say(['sleep', 'updates', 'restart', 'notifications'].includes(c.id) ? 'stop' : 'look', 'computer', `${c.title}: not yet${c.detail ? ` (${c.detail})` : ''}.`);
+    // Nothing about Windows until somebody runs the check: at home, trying things out, it is not needed.
+    if (checks) for (const c of checks) if (!c.ok && !(c.id === 'network' && settings.keepNetwork)) say(['sleep', 'updates', 'restart', 'notifications'].includes(c.id) ? 'stop' : 'look', 'computer', `${c.title}: not yet${c.detail ? ` (${c.detail})` : ''}.`);
+    for (const p of programs || []) if (p.level !== 'fine') say(p.level, 'programs', `${p.title}: ${p.why}`);
   }
   return out;
 }
