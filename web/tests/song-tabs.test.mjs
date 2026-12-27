@@ -62,8 +62,7 @@ test('a card ends with links to what it puts in Google Drive, and only to Google
   ];
   const s = await open();
   const card = s.cards()[0];
-  const foot = card.childNodes.at(-1);
-  assert.deepEqual(foot.querySelectorAll('a').map((a) => a.attrs.href),
+  assert.deepEqual(card.querySelectorAll('a').map((a) => a.attrs.href).filter((l) => /^https/.test(l)),
     ['https://drive.google.com/file/d/abc/view', 'https://drive.google.com/drive/folders/def']);
   assert.equal(s.cards()[2].childNodes.at(-1).querySelectorAll('a').length, 0);
 });

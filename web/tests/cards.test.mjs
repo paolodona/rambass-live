@@ -64,7 +64,7 @@ test('each card leads with one action that fits its state', () => {
   assert.equal(label('drums', 'approved'), undefined);
   assert.equal(label('facts', 'in_progress'), 'Fill in the facts');
   assert.equal(label('rehearsed', 'missing'), 'We have rehearsed it');
-  assert.equal(label('lyrics', 'missing'), 'Write the words');
+  assert.equal(label('lyrics', 'missing'), 'Type or paste the words');
   assert.equal(label('lyrics', 'needs_listen'), 'Mark as done');
   assert.equal(label('backing', 'missing'), "I'm on it");
   assert.equal(label('backing', 'missing', { claimed_by: 'Luca' }), undefined);

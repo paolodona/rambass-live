@@ -164,7 +164,7 @@ export async function songScreen(root, route, app) {
     // A piece that waits for a file leads with sending it.
     // Not when the card can make it right here: then sending a file is for who has one already.
     const lead = piece.upload && !card.makes && ['missing', 'in_progress'].includes(piece.state);
-    const quiet = lead || (card.makes && main?.label === "I'm on it");
+    const quiet = lead || main?.quiet || (card.makes && main?.label === "I'm on it");
     c.up.draw(piece, song, ctx, { lead });
     keepFocus(c.side, () => fill(c.side,
       h('div', { class: 'card-top' }, h('h2', { id: `title-${piece.key}`, tabindex: -1 }, piece.title), stateTag(state)),

@@ -6,6 +6,8 @@ import { songPath } from '../api.js';
 import { jobWidget } from '../lib/jobs.js';
 import { rulerBar } from '../lib/clock.js';
 import * as m from './lyrics-model.js';
+import { lyricStage } from './lyrics-stage.js';
+import { canListen, listenJob } from '../cards/lyrics.js';
 
 const NAMES = { 'lyrics.md': 'the lyrics written in bars' };
 
@@ -18,12 +20,14 @@ export function wordsPane(app) {
   const el = h('div', { class: 'ly-words' });
   const pasteKey = `${app.song.ref}.lyrics.paste`;
   const { drafts } = app.ctx;
+  const screen = lyricStage(app.song.ref, { ...app.data, images: [], count_in: 0 });
   let adding = !app.cues.length; let file = null; let drawn = '';
   app.press = null;
 
   function draw() {
+    onScreen();
     const long = app.cues.filter((c) => m.phrases(c.text).length > 1).length;
-    const key = JSON.stringify([adding, app.cues.length, app.cues.some((c) => c.start === null), long, app.canUndo, file && file.name]);
+    const key = JSON.stringify([adding, app.cues.length, app.cues.some((c) => c.start === null), app.data.heard?.length, long, app.canUndo, file && file.name]);
     if (key === drawn) return;                    // typing in a line must not redraw what is next to it
     drawn = key;
     if (!app.cues.length) adding = true;
@@ -32,13 +36,14 @@ export function wordsPane(app) {
 
   function tools(long) {
     return h('div', { class: 'ly-block' },
-      h('p', {}, `${plural(app.cues.length, 'line')}. Two to five words each reads best. `, h('span', { class: 'quiet ly-wide' }, 'Enter cuts a line at the cursor, Backspace at its start joins it to the one before.')),
+      screen.el,
+      h('p', { class: 'quiet' }, 'Press a line to change it. Put the cursor in the middle and press Split. ', h('span', { class: 'ly-wide' }, 'With a keyboard: Enter splits, Backspace at the start joins.')),
+      !app.data.heard?.length && app.cues.some((c) => c.start !== null) && canListen(app.song) && h('div', {}, h('p', { class: 'quiet' }, 'Where a split starts is a guess in this song. The computer can listen for the real times; your lines stay as they are.'), times().el),
       h('div', { class: 'buttons' },
-        long > 0 && button(`Cut ${plural(long, 'long line')} into phrases`, { 'data-focus': 'ly-shorten', onclick: () => { const n = app.cues.length; app.change(m.shorten(app.cues)); app.say(`${n} lines became ${app.cues.length}.`); } }),
+        long > 0 && button(`Cut ${plural(long, 'long line')} into phrases`, { 'data-focus': 'ly-shorten', onclick: () => { const n = app.cues.length; app.change(m.shorten(app.cues, app.heard)); app.say(`${n} lines became ${app.cues.length}.`); } }),
         button('Undo', { 'aria-disabled': app.canUndo ? undefined : 'true', onclick: () => app.undo() }),
         !adding && button('Other words or a file', { onclick: () => { adding = true; draw(); el.querySelector('textarea')?.focus(); } }),
-        app.cues.some((c) => c.start === null) ? button('Next: tap the times', { class: app.sounds.length ? 'primary' : '', onclick: () => app.go('tap') })
-          : button('Next: check the times', { onclick: () => app.go('adjust') })));
+        app.cues.some((c) => c.start === null) && button('Next: tap the times', { class: app.sounds.length ? 'primary' : '', onclick: () => app.go('tap') })));
   }
 
   function start() {
@@ -116,14 +121,24 @@ export function wordsPane(app) {
       adding = false; draw(); app.say(draft ? 'Correct the words, then check the times.' : 'Turned into timed lines. Check them, then save.');
     } }));
   }
-  let job = null;
+  let job = null; let timing = null;
+  const times = () => (timing ||= listenJob(app.song, app.ctx, { label: 'Listen for the times', primary: false, onDone: async () => {
+    app.data.heard = (await app.ctx.api(`${songPath(app.song.ref)}/lyrics`)).heard; drawn = ''; draw(); app.say('Splits now start where the word is sung.');
+  } }));
+  /** The line as the wall will show it: the chosen one, or while it plays the one that is sung. */
+  function onScreen() {
+    if (!app.cues.length) return;
+    if (app.snd.playing()) { screen.show(app.snd.now({ heard: true }), app.cues); return; }
+    const c = app.cues[app.index(app.chosen)] || app.cues[0];
+    screen.show(0, [{ start: 0, end: 1e9, text: c.text }]);
+  }
   function draftJob() {
     if (app.data.sources.some((s) => s.clock === 'recording') || !app.sounds.some((s) => s.clock === 'recording')) return null;
-    job ||= jobWidget({ ref: app.song.ref, kind: 'lyrics_draft', label: 'Let the computer write a draft', primary: false, ctx: app.ctx, onDone: async () => {
+    job ||= jobWidget({ ref: app.song.ref, kind: 'lyrics_draft', label: 'Write them from the recording', primary: false, ctx: app.ctx, onDone: async () => {
       const next = await app.ctx.api(`${songPath(app.song.ref)}/lyrics`);
       app.data.sources = next.sources; drawn = ''; draw(); app.say('The draft is here.');
     } });
-    return h('div', { class: 'ly-source' }, h('p', {}, 'No words to paste? The computer can listen to the singing and write a first draft.'), job.el);
+    return h('div', { class: 'ly-source' }, h('p', {}, 'No words to paste? The computer can listen to the singing.'), job.el);
   }
-  return { el, draw, stop: () => job?.destroy() };
+  return { el, draw, moved: onScreen, tick: onScreen, chose: onScreen, stop: () => { job?.destroy(); timing?.destroy(); timing = null; drawn = ''; } };
 }

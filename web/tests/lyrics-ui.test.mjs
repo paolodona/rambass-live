@@ -18,7 +18,7 @@ const data = { version: null, broken: '', waiting: [] };
 test('it opens where the work is', () => {
   assert.equal(firstMode([]), 'words');
   assert.equal(firstMode([line('a', 1, 2), line('b')]), 'tap');
-  assert.equal(firstMode([line('a', 1, 2)]), 'adjust');
+  assert.equal(firstMode([line('a', 1, 2)]), 'words');
 });
 
 test('saving half-timed lines keeps the words of the rest, and never writes over times with nothing', () => {
@@ -83,7 +83,7 @@ test('a sound that starts after the count-in waits at the top, and is not mistak
 
 test('the card leads into the editor while there is work, and not once it is done', () => {
   const song = createState().page('tutti-in-fila/09-manlio');
-  assert.equal(action({ key: 'lyrics', state: 'missing' }, song, {}).label, 'Write the words');
+  assert.equal(action({ key: 'lyrics', state: 'missing' }, song, {}).label, 'Type or paste the words');
   assert.equal(action({ key: 'lyrics', state: 'in_progress' }, song, {}).label, 'Go on with the lyrics');
   assert.equal(action({ key: 'lyrics', state: 'needs_listen' }, song, {}), null);
 });

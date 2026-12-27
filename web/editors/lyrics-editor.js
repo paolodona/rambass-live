@@ -1,5 +1,6 @@
 // The lyrics of a song, from pasted words to timed lines, in one screen over the song page.
-// Four ways to look at the same lines: Words, Tap, Adjust, Watch. What is done here is kept on
+// Two ways to look at the same lines, Lines and Watch, and two more for who wants to time them by
+// hand: tapping along, and moving them on the picture of the sound. What is done here is kept on
 // this device all the time (ctx.drafts) and reaches the band only with Save.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { pitchSwitch } from '../lib/pitch.js';
@@ -16,15 +17,15 @@ import { tapPane } from './lyrics-tap.js';
 import { adjustPane } from './lyrics-adjust.js';
 import { watchPane } from './lyrics-watch.js';
 
-const MODES = [['words', 'Words', wordsPane], ['tap', 'Tap', tapPane], ['adjust', 'Adjust', adjustPane], ['watch', 'Watch', watchPane]];
+const MODES = [['words', 'Lines', wordsPane], ['watch', 'Watch', watchPane], ['tap', 'Tap the times', tapPane], ['adjust', 'Move on the picture', adjustPane]];
+const MAIN = ['words', 'watch'];
 const DEVICE = 'lyrics.device';
 export const draftKey = (ref) => `${ref}.lyrics`;
 const soundKey = (ref) => `${ref}.lyrics.sound`;
 
 /** Where to begin: what is there decides. */
 export function firstMode(cues) {
-  if (!cues.length) return 'words';
-  return cues.some((c) => c.start === null) ? 'tap' : 'adjust';
+  return cues.some((c) => c.start === null) ? 'tap' : 'words';
 }
 
 /** What saving means for these lines: what to send, or why not yet. */
@@ -70,7 +71,7 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
   const device = { lag: 0, rate: 1, hold: false, ...drafts.get(DEVICE) };
   let data = null; let base = null; let wordsBase = null; let saved = ''; let savedOn = ''; let timedOn = null; let newer = null;
   let doc = m.undoable([]); let mode = 'words'; let view = null; let problems = new Map(); let chosen = null;
-  let keeping = 0; let checking = 0; let frame = 0; let open = true; let showSound = false;
+  let keeping = 0; let checking = 0; let frame = 0; let open = true; let showSound = false; let more = false; let until = null;
   const sounds = choices(song); const own = { ...drafts.get(soundKey(ref)) };
   const marked = markedBar1(drafts.get(`${ref}.byear`));
 
@@ -90,6 +91,13 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
     choose(id, { from = '' } = {}) { chosen = id; list.paint(); view?.chose?.(id, from); },
     replace(cues, { from = null } = {}) { app.cursor = 0; chosen = null; if (from !== undefined) timedOn = from; app.change(cues); },
     edit: (id, caret) => list.edit(id, caret),
+    /** The words as they were heard, on the clock of the lines. */
+    get heard() {
+      const { toShow } = m.clockMap(app.pairs({ clock: 'recording' }));
+      return (data.heard || []).map(([start, end, text]) => ({ text, start: Math.round(toShow(start) * 1000), end: Math.round(toShow(end) * 1000) }));
+    },
+    /** A moment around `ms`, to hear whether a line starts in the right place. */
+    hear(ms) { if (!snd.item) return; const at = ms / 1000; until = at + 1.4; snd.play(Math.max(snd.start(), at - 0.8)); },
     keepDevice() { drafts.set(DEVICE, device); snd.lag = device.lag; snd.rate = device.rate; },
     // the clocks
     isMeasured: () => data.recording.how === 'measured',
@@ -158,13 +166,18 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
     if (!MODES.some(([key]) => key === next)) return;
     view?.stop?.(); snd.loop = null; mode = next; doc.settle();
     el.dataset.mode = mode;
-    keepFocus(tabs, () => fill(tabs, MODES.map(([key, label]) => button(label, { class: 'ly-tab', 'aria-pressed': key === mode ? 'true' : 'false',
-      'data-focus': `ly-${key}`, onclick: () => setMode(key) }))));
+    drawTabs();
     view = MODES.find(([key]) => key === mode)[2](app);
     fill(pane, view.el);
     pane.setAttribute('aria-label', MODES.find(([key]) => key === mode)[1]);
     list.paint(); view.draw?.(); view.moved?.();
     list.show(mode === 'tap' ? app.cursor : app.index(chosen));
+  }
+  function drawTabs() {
+    keepFocus(tabs, () => fill(tabs,
+      MODES.filter(([key]) => MAIN.includes(key) || more || key === mode).map(([key, label]) => button(label, { class: 'ly-tab', 'aria-pressed': key === mode ? 'true' : 'false',
+        'data-focus': `ly-${key}`, onclick: () => setMode(key) })),
+      button(more ? 'Less' : 'More', { class: 'ly-tab ly-more', 'data-focus': 'ly-more', 'aria-expanded': String(more), onclick: () => { more = !more; drawTabs(); } })));
   }
   function draw() { list.paint(); view?.draw?.(); paintSaved(); }
   function changed(mine = true) {
@@ -211,7 +224,7 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
     const track = sounds.find((s) => s.isBase);
     const onRecording = timedOn && sounds.find((s) => s.path === timedOn.path)?.clock === 'recording';
     if (track && onRecording && !app.checkedBase) {
-      out.push(note('', h('p', {}, 'These lines were timed on the recording, not on the backing track. Play them with the backing track. If they are all early or late, move them all together under Adjust.'),
+      out.push(note('', h('p', {}, 'These lines were timed on the recording, not on the backing track. Play them with the backing track. If they are all early or late, move them all together under More, Move on the picture.'),
         h('div', { class: 'buttons' }, button('Play with the backing track', { onclick: () => { app.checkedBase = true; app.listen(track); setMode('watch'); drawNotes(); } }), button('They fit', { onclick: () => { app.checkedBase = true; drawNotes(); } }))));
     }
     keepFocus(notes, () => fill(notes, out));
@@ -219,7 +232,7 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
 
   // ── the sound, always at the bottom ────────────────────────────────────
   const footer = h('footer', { class: 'ly-foot' });
-  const playBtn = button('Play', { class: 'ly-play', 'data-focus': 'ly-play', onclick: () => snd.toggle({ whole: mode === 'watch' }) });
+  const playBtn = button('Play', { class: 'ly-play', 'data-focus': 'ly-play', onclick: () => { until = null; snd.toggle({ whole: mode === 'watch' }); } });
   const seekTo = (at) => { snd.seek(at); view?.sought?.(at); };
   const backBtn = button('Back 3 s', { class: 'small', 'data-focus': 'ly-back', onclick: () => seekTo(snd.now() - 3) });
   const bar = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: 0, 'aria-label': 'Position in the song', oninput: () => seekTo(Number(bar.value)) });
@@ -260,7 +273,9 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
   function step() {
     frame = 0;
     if (!open) return;
-    snd.tick(); paintTransport(); list.follow(snd.now({ heard: true }) * 1000); view?.tick?.();
+    snd.tick();
+    if (until !== null && snd.now() >= until) { until = null; snd.pause(); }
+    paintTransport(); list.follow(snd.now({ heard: true }) * 1000); view?.tick?.();
     run();
   }
 

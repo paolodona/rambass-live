@@ -198,7 +198,7 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
   .now .wave-item { container-type: inline-size; } .now .wave-body { font-size: .75rem; }
   .dr-top, .ly-top { gap: .375rem; } .dr-top h1, .ly-top h2 { margin-right: auto; } .dr-top .pitch, .ly-top .pitch { margin: 0; flex: none; flex-wrap: nowrap; gap: 0; } .dr-top .pitch-word, .ly-top .pitch-word, .dr-what { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .dr-top .btn, .ly-top .btn { padding-inline: .5rem; font-size: .875rem; }
-  .next { font-size: 1.0625rem; } .who { display: none; } .top { gap: .25rem; } .top .btn { margin-left: auto; } .top a { padding-inline: .5rem; } }
+  .next { font-size: 1.0625rem; } .who { display: none; } .top { gap: 1vw; padding-inline: min(1rem, 4vw); font-size: min(1rem, 4.1vw); } .top a, .top .btn { white-space: nowrap; font-size: inherit; } .top .btn { padding-inline: 2vw; } .top .btn { margin-left: auto; } .top a { padding-inline: min(.5rem, 2vw); } }
 @media (min-width: 48rem) {
   main { padding: 2.5rem 2rem 6rem; } .top { padding-inline: 2rem; }
   .cell { height: 1rem; } .desk { gap: 4px; } .strip { gap: 3px; } .strip-no { font-size: .8125rem; }

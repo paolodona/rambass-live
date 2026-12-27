@@ -50,12 +50,20 @@ export function lyricList(app) {
   }
 
   const split = (i, where) => {
-    const id = app.cues[i].id; const next = m.splitAt(app.cues, i, where);
+    const id = app.cues[i].id; const next = m.splitAt(app.cues, i, where, app.heard);
     if (next === app.cues) return;
-    app.change(next); edit(app.cues[at(id) + 1].id, 0);
+    app.change(next); const second = app.cues[at(id) + 1]; edit(second.id, 0);
+    if (second.start !== null) app.hear(second.start);
   };
   const add = (i) => { app.change(m.insertAfter(app.cues, i)); edit(app.cues[i + 1].id, 0); };
   const join = (i) => { const { id, text } = app.cues[i]; app.change(m.joinNext(app.cues, i)); edit(id, text.trim().length); };
+  const nudge = (i, by) => { app.change(m.setEdge(app.cues, i, 'start', app.cues[i].start + by)); app.hear(app.cues[i].start); };
+  /** Where a line too long for the wall is best cut: {at, word}, or null. */
+  const cutAt = (text) => {
+    const parts = m.phrases(text); if (parts.length < 2) return null;
+    const spots = [...text.matchAll(/\S+/g)]; const n = parts[0].split(' ').length;
+    return spots[n] ? { at: spots[n].index, word: spots[n][0] } : null;
+  };
   const drop = (i) => { const next = app.cues[i + 1] || app.cues[i - 1]; app.change(m.remove(app.cues, i)); if (next) edit(next.id); app.say('Line removed. Undo brings it back.'); };
 
   function paint() {
@@ -79,10 +87,14 @@ export function lyricList(app) {
         if (row.area.value !== c.text) row.area.value = c.text;
         size(row.area);
         row.area.setAttribute('aria-label', `Line ${i + 1}`);
-        if (on !== row.open) {
-          row.open = on; let caret = 0;
+        const long = on && cutAt(c.text); const open = on && `${c.start !== null}|${long?.at}`;
+        if (open !== row.open) {
+          row.open = open; let caret = 0;
           const tool = (label, says, fn) => button(label, { class: 'small', 'aria-label': `${says} line ${i + 1}`, onpointerdown: () => { caret = row.caret(); }, onclick: () => fn(at(c.id)) });
-          fill(row.tools, on && [tool('Split', 'Split', (k) => split(k, caret || row.caret())), tool('Join next', 'Join the next one to', join), tool('Add below', 'Add a line below', add), tool('Remove', 'Remove', drop)]);
+          fill(row.tools, on && [tool('Split', 'Split', (k) => split(k, caret || row.caret())), i < cues.length - 1 && tool('Join next', 'Join the next one to', join),
+            c.start !== null && [tool('Play', 'Play', (k) => app.snd.play(app.cues[k].start / 1000)), tool('Earlier', 'Start a little earlier:', (k) => nudge(k, -100)), tool('Later', 'Start a little later:', (k) => nudge(k, 100))],
+            tool('Add', 'Add a line below', add), tool('Remove', 'Remove', drop),
+            long && h('p', { class: 'ly-long' }, 'Long for the screen. ', tool(`Split before “${long.word}”`, 'Split', (k) => split(k, long.at)))]);
         }
       } else {
         row.text.textContent = c.text || '(no words)';
@@ -97,7 +109,7 @@ export function lyricList(app) {
     el.dataset.sized = kind === 'edit' ? '1' : '';
     if (focusOn) {
       const row = rows.get(focusOn.id); const { caret } = focusOn; focusOn = null;
-      if (row?.area) { row.area.focus({ preventScroll: true }); if (caret !== undefined) row.area.setSelectionRange(caret, caret); row.li.scrollIntoView?.({ block: 'nearest' }); }
+      if (row?.area) { row.area.focus({ preventScroll: true }); if (caret !== undefined) row.area.setSelectionRange(caret, caret); requestAnimationFrame(() => row.li.scrollIntoView?.({ block: 'nearest' })); }
     }
   }
   function edit(id, caret) { focusOn = { id, caret }; app.choose(id); }
