@@ -2,26 +2,28 @@
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { button, act, toast } from '../lib/ui.js';
 import { toForm, check, changes, sounds, tuningName, FIELDS, TUNINGS, PLACEMENTS } from '../lib/facts.js';
-import { plural } from '../lib/state.js';
-import { rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
 import { sectionsKey } from '../editors/arrangement.js';
 import { lend, hush, newestSong } from '../editors/ear-room.js';
 import { consequences } from '../editors/arrangement-rules.js';
 import { recordingUpload } from '../lib/recording.js';
 
+/** Label, then an example that shows while the box is empty. The labels carry the meaning: a line
+ *  of help under every box made this three screens long on a phone. */
 const LABELS = {
-  bpm: ['Tempo (BPM)', 'As exact as you can: 1% off is three seconds over a song.'],
-  time_signature: ['Time signature', ''],
-  bars: ['Bars the band plays', 'Count from the first bar to where the band stops, without the count-in.'],
-  count_in_bars: ['Count-in bars', ''],
-  key: ['Key', 'As you play it: the shapes on the guitar.'],
-  tuning: ['Tuning at the gig', ''],
-  recording_key: ['Key the album recording sounds in', 'What you hear on the record, for example C#m. With the key above it says how far the recording is moved to sound like the gig. Empty: the tunings say it.'],
-  recording_tuning: ['Tuning of the album recording', 'The recording is shifted by the difference, so it sounds like the gig.'],
-  drum_placement: ['How the new drums go on the click', 'By the beats found in the recording, the new part lines up with the stretched original beat for beat. Keep the transcription\'s own reading only for a part that was reviewed on it. A change places the drums again straight away, with nothing listened to again; a part changed by hand is left alone.'],
-  notes: ['Notes', ''],
+  bpm: ['Tempo (BPM)', 'like 116.03'],
+  time_signature: ['Time signature', '4/4'],
+  bars: ['Bars', 'not counted'],
+  count_in_bars: ['Count-in bars', '2'],
+  key: ['Key you play', 'like Em'],
+  recording_key: ['Key on record', 'like C#m'],
+  tuning: ['Gig tuning'],
+  recording_tuning: ['Record tuning'],
+  notes: ['Notes'],
+  drum_placement: ['Drum timing'],
 };
+/** In pairs, as they stand side by side: the song, its length, and the gig against the record. */
+const LAYOUT = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'recording_key', 'tuning', 'recording_tuning'];
 /** Songs whose drums are finished already have nothing to place. */
 const placed = (song) => !['backing-track', 'a-cappella'].includes(song.origin);
 const draftKey = (song) => `${song.ref}.facts`;
@@ -50,8 +52,7 @@ export const again = true;
 function renderRecording(el, song, ctx) {
   const to = song.recording;
   keepFocus(el, () => fill(el, to && [h('h3', {}, 'Original recording'),
-    h('p', { class: 'quiet' }, to.base_version ? `${to.path.split('/').pop()} is here. The words, the bars and the drums are worked out from it.`
-      : 'Not here yet. With it the words can be timed, the bars found by ear and the drums taken from it.'),
+    h('p', { class: 'quiet' }, to.base_version ? to.path.split('/').pop() : 'Not here yet. The words, the bars and the drums are worked out from it.'),
     recordingUpload(el, song, ctx)]));
 }
 
@@ -66,8 +67,7 @@ function renderTools(el, song, ctx) {
   };
   if (openFor === song.ref) { show(); return; }
   fill(el, ctx.drafts.get(sectionsKey(song.ref)) && h('p', { class: 'notice' }, 'You have changes to the sections that are not saved yet. They are under Sections.'),
-    button('Work it out by ear', { 'data-focus': 'ear-open', onclick: () => { openFor = song.ref; show(); el.querySelector('h3')?.focus(); } }),
-    h('p', { class: 'quiet' }, 'Tap the tempo, check it with a click, and mark where the band starts and stops.'));
+    button('Work it out by ear', { 'data-focus': 'ear-open', onclick: () => { openFor = song.ref; show(); el.querySelector('h3')?.focus(); } }));
 }
 
 function renderForm(el, song, ctx) {
@@ -85,7 +85,7 @@ function renderForm(el, song, ctx) {
   const buttons = h('div', { class: 'buttons' }, save, discard);
   const costs = h('div', { class: 'costs', role: 'status' });
   const changed = () => Object.keys(changes(form, song.facts)).length > 0;
-  const heardLine = h('p', { class: 'quiet', role: 'status' });
+  const heardLine = h('p', { class: 'quiet facts-heard', role: 'status' });
   let said = '';
   const paint = () => {
     buttons.hidden = !changed();
@@ -100,7 +100,7 @@ function renderForm(el, song, ctx) {
   };
 
   const field = (name) => {
-    const [label, hint] = LABELS[name];
+    const [label, example] = LABELS[name];
     const id = `fact-${name}`;
     const numeric = { bpm: 'decimal', bars: 'numeric', count_in_bars: 'numeric' }[name];
     // A value written by hand in the file is offered too, so opening the form does not change it.
@@ -109,7 +109,7 @@ function renderForm(el, song, ctx) {
     const options = name === 'drum_placement' ? PLACEMENTS : isTuning && (known.some(([v]) => v === saved[name]) ? known
       : [...known, [saved[name], tuningName(saved[name])]]);
     const input = h(options ? 'select' : name === 'notes' ? 'textarea' : 'input', {
-      id, value: options ? undefined : form[name], inputmode: numeric, autocomplete: 'off', rows: name === 'notes' ? 4 : undefined,
+      id, value: options ? undefined : form[name], inputmode: numeric, autocomplete: 'off', rows: name === 'notes' ? 3 : undefined, placeholder: example,
       'data-focus': id, 'aria-describedby': `${id}-hint ${id}-bad`,
       oninput: () => {
         form[name] = input.value;
@@ -123,9 +123,8 @@ function renderForm(el, song, ctx) {
     const was = options ? options.find(([v]) => v === saved[name])[1] : saved[name];
     const other = name in draft && draft[name] !== saved[name] && saved[name]
       ? `Saved now: ${was.length > 60 ? `${was.slice(0, 60)}...` : was}` : '';
-    return h('div', { class: `field f-${name}`, hidden: name === 'drum_placement' && !placed(song) }, h('label', { for: id }, label), input,
-      h('p', { class: 'quiet', id: `${id}-hint` }, [hint, other].filter(Boolean).join(' ')),
-      name === 'tuning' && heardLine,
+    return h('div', { class: `field f-${name}` }, h('label', { for: id }, label), input,
+      h('p', { class: 'quiet', id: `${id}-hint` }, other),
       h('p', { class: 'field-bad', id: `${id}-bad` }));
   };
 
@@ -148,15 +147,14 @@ function renderForm(el, song, ctx) {
       toast('Facts saved');
       await ctx.refresh();
     }, { kept: 'What you typed is still here.', onReload: ctx.refresh });
-  } }, FIELDS.map(field), costs, buttons, slot);
+  } }, LAYOUT.map(field), heardLine, field('notes'),
+  // Every box is made, shown or not: saving looks each one up.
+  h('details', { class: 'facts-more', hidden: !placed(song), open: Boolean(form.drum_placement) || 'drum_placement' in draft },
+    h('summary', {}, 'Drum timing'), field('drum_placement'),
+    h('p', { class: 'quiet' }, 'A change moves the drums straight away. A part changed by hand is left alone.')),
+  costs, buttons, slot);
 
-  const sections = song.sections || [];
-  keepFocus(el, () => fill(el, formEl, sections.length > 0 && h('details', { class: 'sections' },
-    h('summary', {}, plural(sections.length, 'section')),
-    h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Section'), h('th', { scope: 'col' }, 'Reaper bar'))),
-      h('tbody', {}, sections.map((s) => h('tr', {}, h('th', { scope: 'row' }, s.name),
-        h('td', {}, `${rulerBar(s.bar, song.facts)}${Number(s.beat) > 1 ? ` beat ${Number(Number(s.beat).toFixed(2))}` : ''}`)))))))));
+  keepFocus(el, () => fill(el, formEl));
   paint();
 }
 

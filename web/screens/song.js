@@ -87,7 +87,7 @@ export async function songScreen(root, route, app) {
         step(song.prev, 'Previous song'), step(song.next, 'Next song')),
       h('h1', { tabindex: -1 }, song.title),
       h('p', { class: 'lead' }, !song.total ? 'This song is left out of the set, so it needs nothing.'
-        : left > 0 ? `${song.approved} of ${song.total} pieces done, ${left} to go.` : 'Every piece is done. This song is ready for the gig.'),
+        : left > 0 ? `${song.approved} of ${song.total} pieces done` : 'Every piece is done. This song is ready for the gig.'),
       facts.length > 0 && h('p', { class: 'quiet' }, facts.join(', ')),
       // One for the whole song: every player on the page, and in the editors over it, obeys it.
       pitchSwitch(song)));
@@ -170,7 +170,7 @@ export async function songScreen(root, route, app) {
       piece.next_action && !undo && h('p', { class: 'next' }, piece.next_action),
       list(piece.blocked_by).map((why) => h('p', { class: 'notice bad' }, why)),
       list(piece.warnings).map((w) => h('p', { class: 'notice' }, w)),
-      piece.summary && h('p', { class: 'quiet' }, piece.summary),
+      piece.summary && piece.key !== 'facts' && h('p', { class: 'quiet' }, piece.summary),
       undo && h('p', { class: 'quiet' }, piece.approved_by ? `Marked as done by ${person(piece.approved_by)}, ${when(piece.approved_at)}.` : 'Done.'),
       piece.claimed_by && !undo && h('p', { class: 'claim' }, mine ? "You're on it." : `${person(piece.claimed_by)} is on it. You can still help.`),
       h('div', { class: 'buttons' }, lead && c.up.el,
@@ -179,7 +179,8 @@ export async function songScreen(root, route, app) {
         mine && !undo && button("I'm off it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, false)) }),
         !undo && !piece.claimed_by && main && main.label !== "I'm on it"
           && button("I'm on it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, true)) }), !lead && c.up.el),
-      slot, driveLine(piece.drive, Boolean(driveLinks(piece)))));
+      // All well is not worth a line on every card; waiting and failing are.
+      slot, piece.drive?.state !== 'synced' && driveLine(piece.drive, Boolean(driveLinks(piece)))));
     keepFocus(c.talk, () => fill(c.talk, comments(piece, song, ctx)));
     keepFocus(c.out, () => fill(c.out, driveLinks(piece)));
 

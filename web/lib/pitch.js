@@ -69,7 +69,9 @@ export function pitchSwitch(song) {
   const pick = (value, label) => h('button', { type: 'button', class: 'btn small', 'data-focus': `pitch-${value}`,
     'aria-pressed': String(pitchOf(song.ref) === value), onclick: () => setPitch(song.ref, value) }, label);
   const buttons = [pick(GIG, 'Gig pitch'), pick(ORIGINAL, 'Original pitch')];
-  const el = h('div', { class: 'pitch', role: 'group', 'aria-label': 'Pitch of the recording' }, buttons, h('span', { class: 'quiet' }, ` ${say}`), problem);
+  const el = h('div', { class: 'pitch', role: 'group', 'aria-label': 'Pitch of the recording' }, buttons,
+    // Read out, not shown: the line under the player already says what was moved.
+    h('span', { class: 'sr' }, ` ${say}`), problem);
   const paint = () => { buttons[0].setAttribute('aria-pressed', String(pitchOf(song.ref) === GIG)); buttons[1].setAttribute('aria-pressed', String(pitchOf(song.ref) === ORIGINAL)); };
   onPitch(song.ref, paint, () => el.isConnected);
   return el;

@@ -129,3 +129,15 @@ test('problems are sentences', () => {
   assert.match(problem({ name: 'ApiError', message: 'Too big.' }).textContent, /Too big/);
   assert.match(problem({ name: 'ApiError', conflict: true, author: '', message: 'This changed while you were listening.' }).textContent, /while you were listening/);
 });
+
+test('song facts are boxes in pairs, not a page of help, and hold every fact', () => {
+  const el = document.createElement('div');
+  const drafts = { get: () => null, set() {}, clear() {} };
+  cardFor('facts').render(el, { key: 'facts', outputs: [] }, { ref: 'a/b', origin: 'extracted', facts: { bpm: 112, time_signature: '4/4', count_in_bars: 2 }, sections: [], pieces: [] }, { drafts, api: async () => ({}) });
+  const order = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 'recording_key', 'tuning', 'recording_tuning', 'notes', 'drum_placement'];
+  for (const name of order) {
+    assert.ok(el.querySelector(`#fact-${name}`), name);
+    assert.equal(el.querySelector(`#fact-${name}-hint`).textContent, '', name);
+  }
+  assert.ok(!el.querySelector('details').open);   // nobody chose another drum timing
+});

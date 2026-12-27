@@ -5,7 +5,7 @@ export const FIELDS = ['bpm', 'time_signature', 'bars', 'count_in_bars', 'key', 
  *  default) -- the map the original is stretched by, so the new part and the stretched original
  *  cannot disagree about where the beats are -- or, for a part reviewed on it, the
  *  transcription's own reading of the beat. */
-export const PLACEMENTS = [['', 'By the beats found in the recording'], ['own', 'By the transcription\'s own reading of the beat']];
+export const PLACEMENTS = [['', 'On the beats of the recording'], ['own', 'As first written out']];
 
 /** Semitones from standard, as the dropdown offers them. */
 export const TUNINGS = [['0', 'Standard'], ['-1', 'Half a step down'], ['-2', '1 step down'],

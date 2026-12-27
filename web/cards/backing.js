@@ -23,7 +23,7 @@ export function render(el, piece, song, ctx) {
   if (song.origin !== 'extracted') return;
   const whole = jobWidget({ ref: song.ref, kind: 'stems', ctx, primary: false,
     label: 'Split the recording', again: 'Split it again' });
-  el.append(h('details', {}, h('summary', {}, 'The instruments of the recording, one by one'),
+  el.append(h('details', {}, h('summary', {}, 'Instruments of the recording'),
     h('p', { class: 'quiet' }, 'Splits the recording into drums, bass, voice and the rest. It takes some minutes, and the page does not have to stay open.'),
     whole.el, !song.recording?.base_version && recordingUpload(el, song, ctx, { key: 'recording-split' })));
 }
