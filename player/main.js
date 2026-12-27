@@ -202,14 +202,16 @@ ipcMain.on('gig', (event, name, data) => {
       tell('engine', 'show', { ...view(), index: state.index });
       // The sound fell over in the middle of a song: on again, where the band is by now.
       if (onStage && state.phase === 'playing' && !show.songs[state.index].silent) {
-        const at = heard.at + (performance.now() - heard.when) / 1000;
-        if (heard.running && at < (lengthOf(show.songs[state.index]) ?? Infinity)) { log('sound again at', at.toFixed(2)); follow('play', at); } else songEnded();
+        // Not one message yet since the tap: then from the start.
+        const at = heard.running ? heard.at + (performance.now() - heard.when) / 1000 : 0;
+        if (at < (lengthOf(show.songs[state.index]) ?? Infinity)) { log('sound again at', at.toFixed(2)); follow('play', at); } else songEnded();
       } else if (state.phase === 'stopping') songEnded();
       if (onStage) first();
     } else tell(who, 'clock', { ...heard, at: heard.running ? heard.at + (performance.now() - heard.when) / 1000 : heard.at });
   }
   if (who === 'engine') {
-    if (name === 'clock') {
+    // Before it is ready it only knows that nothing plays, and that is not news about the song.
+    if (name === 'clock' && ready.engine) {
       if (data.running && data.index !== state.index && data.index === state.index + 1 && show.songs[state.index].run_on) songEnded();
       heard = { ...data, when: performance.now() }; tell('wall', 'clock', data); tell('prompter', 'clock', data); tell('control', 'clock', data);
     }
@@ -245,7 +247,7 @@ const answers = {
   async stage(index) { goOnStage(Number.isInteger(index) ? index : 0); },
   async gigmode(what) {
     if (process.platform !== 'win32') throw new Error('This only works on Windows.');
-    if (onStage && state.phase === 'playing') throw new Error('Not while a song plays.');
+    if (onStage) throw new Error('Not during the show.');
     if (!['Check', 'On', 'Off'].includes(what)) throw new Error('No such thing.');
     mkdirSync(SHOWS, { recursive: true }); busy = what; log('gig mode', what);
     try { checks = await gigmode(what, { script, userData: DATA, programData: PROGRAM_DATA, shows: SHOWS, keepNetwork: settings.keepNetwork }); } finally { busy = ''; }

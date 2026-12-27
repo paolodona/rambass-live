@@ -71,7 +71,7 @@ async function open(file) { const next = await ask('open', typeof file === 'stri
 
 gig.on((name, data) => {
   if (!s) return;
-  if (name === 'view') { s = { ...s, ...data }; draw(); }
+  if (name === 'view') { s = { ...s, ...data }; draw(); check(); }
   if (name === 'engine') {
     const { learned, foot: f } = data;
     if (learning && learned && learned.n !== s.engine.learned?.n) { learning = false; if (!learned.none) set({ foot: { key: learned.key, release: learned.release }, pedalIn: learned.name }); else error = 'Nothing came from the footswitch. Is the pedal on and connected by USB?'; }
@@ -87,4 +87,5 @@ addEventListener('dragover', (e) => { e.preventDefault(); document.body.classLis
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.body.classList.remove('over'); });
 addEventListener('drop', (e) => { e.preventDefault(); document.body.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) open(gig.pathOf(f)); });
 s = await ask('start'); await look(); setInterval(look, 30_000); gig.send('ready');
-if (s.windows && !s.checks) mode('Check', 'Looking at Windows');
+function check() { if (s.windows && !s.checks && !s.onStage && !busy) mode('Check', 'Looking at Windows'); }
+check();

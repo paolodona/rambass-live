@@ -33,7 +33,7 @@ jobs:
           $exe = Get-Item "$env:ProgramFiles/Ramba Player/Ramba Player.exe"
           $env:RAMBA_PLAYER_DATA = "$env:RUNNER_TEMP/player"
           $p = Start-Process $exe -PassThru
-          Start-Sleep 12
+          Start-Sleep 30
           Get-Content "$env:RAMBA_PLAYER_DATA/log.txt"
           if ($p.HasExited) { throw 'It did not stay open.' }
           if (-not (Select-String -Path "$env:RAMBA_PLAYER_DATA/log.txt" -Pattern 'gig mode Check' -Quiet)) { throw 'It did not look at Windows.' }

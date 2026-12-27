@@ -62,7 +62,7 @@ try {
   kill(real); if (main !== real) kill(main); const died = Date.now();
   await until('the watchdog', () => /on again at/.test(log().slice(lines)), 20000);
   const [, said] = /on again at ([\d.]+)/.exec(log().slice(lines)); step(`the whole program was killed: back after ${((Date.now() - died) / 1000).toFixed(1)} s, at ${said} s of the song`);
-  await at(3, 'waiting'); step('and that song ended by itself');
+  const back = Date.now(); await at(3, 'waiting'); assert.ok(Date.now() - back > 2500, `it played on to its end, not ${Date.now() - back} ms`); step('and that song ended by itself');
   assert.ok(!/ERROR/.test(log()), 'nothing went wrong quietly'); console.log('PASS');
 } catch (err) { console.error(err); process.exitCode = 1; } finally {
   pids = [...log().matchAll(/pid (\d+)/g)].map((m) => Number(m[1])).filter((p) => p !== process.pid);

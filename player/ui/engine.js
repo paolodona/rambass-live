@@ -97,6 +97,7 @@ function pedal(song, t) {
 }
 
 function report() {
+  if (phase === 'playing' && !playing.length && !songs[index]?.silent) return;      // still loading: the screens go on by themselves
   const now = ctx.currentTime - late();
   const p = playing.findLast((x) => x.zero <= now) || playing[0];
   gig.send('clock', p ? { index: p.index, at: now - p.zero, running: true } : { index, at: 0, running: false });
