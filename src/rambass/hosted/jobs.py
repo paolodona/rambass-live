@@ -174,7 +174,7 @@ class JobRun:
     def __init__(self, jobs: Jobs, row: Job, folder: Path) -> None:
         self.ref, self.kind, self.author = row.ref, row.kind, row.author
         self.params: dict[str, Any] = json.loads(row.params)
-        self.store = jobs.store
+        self.store, self.engine = jobs.store, jobs.engine
         self._jobs, self._id, self._folder = jobs, row.id, folder
         base = self.store.path(self.ref, MANIFEST_NAME).parent
         self.song = load_song(base)
@@ -806,11 +806,20 @@ def _place(module: Any) -> None:
         AT_START.append(module.at_start)
 
 
+def _reaper(module: Any) -> None:
+    register(module.KIND, module.make, "Make the Reaper project", needs=module.needs)
+    if module.on_change not in WATCHERS:
+        WATCHERS.append(module.on_change)
+    if module.at_start not in AT_START:
+        AT_START.append(module.at_start)
+
+
 #: Kinds other modules bring. A module may also call `register` itself when it is imported. One
 #: that is not there is left out. The order is the order their watchers look at a change: the
 #: map is fitted before the drums are placed by it.
 OTHERS: dict[str, Callable[[Any], None]] = {"drum_jobs": _drums, "pedal_jobs": _pedal,
-                                            "align_jobs": _align, "place_jobs": _place}
+                                            "align_jobs": _align, "place_jobs": _place,
+                                            "reaper_jobs": _reaper}
 
 
 def _load_the_others() -> None:

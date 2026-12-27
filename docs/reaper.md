@@ -1,9 +1,45 @@
 # Reaper
 
-## Why there is no .RPP generator
+## One project per song, made by the site
 
-Writing `.RPP` files by hand is a trap: the format shifts between versions and
-fails in ways that are hard to debug from the outside. Instead `rambass reaper
+On the song page, **Backing track > Reaper project > Make the Reaper project**. It appears in Drive
+as `Songs/<Album>/<nn Title>/Reaper/<slug>.RPP`; open it from there with a double click. Nothing to
+run, and no Reaper needed to make it (`src/rambass/rpp.py`, `hosted/reaper_jobs.py`).
+
+There is **one file per song, always the same one**. After the first time the site keeps it up to
+date by itself:
+
+| changes on the site or in Drive | in the project |
+|---|---|
+| the drum part | the notes on DRUMS MIDI |
+| an audio file added to `render/` | a track of its own, from bar 1. Taken away, the track goes, unless it has plugins or items of yours |
+| an audio file dropped in Drive's `Audio` folder | the same, but muted (unless its name has the word "base") |
+| the finished stereo mix | BOUNCE (finished mix), muted when the song has its own drums, or you would hear them twice |
+| sections | a marker and a region each, numbered like Reaper's ruler |
+| tempo, count-in, video, pedal changes | follow |
+
+**Yours, and never touched:** plugins, volumes, mutes, routing, track names, recordings, your own
+tracks, items and markers, and a trim or fade on one of the site's items while its file is the same.
+
+* Put your own work on your own tracks. An item of the site that you delete or move off its track
+  comes back at the next update; mute it instead.
+* Notes changed by hand on DRUMS MIDI last only until the drum part changes. Changes that must stay
+  go in the drum part.
+* If the project is open in Reaper while the site updates it, open it again to see what is new. If
+  you save first nothing is lost: the site takes your version and puts its side in again.
+* A project of the same name that somebody made by hand is never changed.
+
+How it tells the two apart: every track, item and marker of the site has an id starting with
+`52414D42`, and the id of a take or marker also holds a digest of what the site put there. The lines
+written are those of the band's own projects, saved by Reaper 6.82. A song that changes tempo on the
+way is refused for now.
+
+The rest of this page is the older route through a script. It is still how the whole-show project is
+made.
+
+## The script route
+
+`rambass reaper
 build` emits a small tab-separated **build script** (`.rbs`) and a ReaScript
 executes it through Reaper's own API — so the project is always a valid Reaper
 project, and the Lua is short enough to adjust on gig day.

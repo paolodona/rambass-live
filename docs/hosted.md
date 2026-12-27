@@ -229,7 +229,10 @@ Show/  Inbox/  Songs/<Album title>/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,
   Compare md5 to the last synced one, so our own uploads never come back as changes.
 * Both sides changed since the last sync: keep both, record a conflict, let a person choose.
 * Deleted in Drive: mark missing and offer "put back". Never delete on our side, and never delete or
-  overwrite a file the app did not create. `.RPP` files are read, never written.
+  overwrite a file the app did not create.
+* `.RPP` files are read, never written, except the app's own one per song (`names.project_path`). When both
+  sides changed that one, there is no conflict to settle: the person's version comes down, `reaper_project`
+  merges the site's side into it (`rpp.merge`), and the result goes up.
 * No token or key in a log, an error body or the database. They live in `/data/secrets`.
 
 ### Drive API
@@ -304,6 +307,7 @@ One light job at a time. A job reads files at known versions and writes its outp
 | `align_fit` | server | `practice/align.yaml`: the beats of the recording, from the drum stem and, where the drums are silent, the band's (`beats.fit_song`, as `rambass align --fit`). `{"replace": true}` measures over a map changed by hand |
 | `align_warp` | server | `practice/no_drums-aligned.wav` and `practice/drums-aligned.wav`: the band without drums and the original drums, stretched onto the click with one map, one after the other; and `practice/align-check.yaml`, how close the stretched drums land to the part (`align.warp_song`, as `rambass align --warp`) |
 | `drums_place` | server | `midi/drums-raw.mid` from `midi/drums-detected.yaml` (what the PC heard, seconds of the recording) through `practice/align.yaml` (`transcribe.place_song`, as `rambass drums place`), for every song that does not say `drums.placement: own`. `{"replace": true}` places over a take changed by hand |
+| `reaper_project` | server | `reaper/<slug>.RPP`, with the paths files have in Drive. Asked for once; then queued by itself on every change of the song, when somebody saved it in Reaper, and when Drive renames a file. Writes nothing when nothing changed |
 | `stems`, `drums_transcribe`, `drums_render`, `lyrics_draft`, `video` | worker | what the matching `rambass` command makes; `drums_transcribe` also sends `midi/drums-detected.yaml` |
 
 **Every song has its drums placed by the map the warp uses, and again when it moves**

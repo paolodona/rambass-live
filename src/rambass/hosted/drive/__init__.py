@@ -36,6 +36,11 @@ MAKES = {
 def start(app: FastAPI) -> None:
     app.state.drive = DriveSync(app.state.settings, app.state.engine, app.state.store,
                                 http=getattr(app.state, "drive_http", None))
+    jobs = getattr(app.state, "jobs", None)
+    if jobs is not None:
+        from ..reaper_jobs import SITE, keep_current
+
+        app.state.drive.on_names.append(lambda ref: keep_current(jobs, ref, SITE))
     app.state.drive.start()
 
 

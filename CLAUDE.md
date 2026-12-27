@@ -259,6 +259,7 @@ Layered so the cheap deterministic parts have no heavy dependencies:
 | `midiio.py` | `Hit`/`DrumPerformance`, MIDI read/write with tempo map | mido |
 | `quantize.py` | de-flam, quantise, humanise, velocities — pure functions | — |
 | `reaper.py` | `.rbs` build-script generation, **and reading existing `.RPP`** | — |
+| `rpp.py` | the song's one `.RPP`: writing it, and merging the app's side into a person's | mido |
 | `lyrics.py` | SRT/VTT/LRC/ASS cues, editing, checking, Whisper drafting | — |
 | `gx100.py` | pedalboard MIDI, program map | mido |
 | `video.py` | lyric cue parsing, ASS, ffmpeg render | — |
@@ -294,8 +295,12 @@ install hint rather than an ImportError traceback.
 * CLI errors: raise `ProjectError` or `AudioError` with a message that says what
   to do next. `cli.main()` turns those into a one-line message and exit code 2;
   anything else becomes a traceback, which is a bug.
-* No `.RPP` **writing**. Reaper projects are built by the ReaScript from a `.rbs`
-  build script — see `docs/reaper.md` for why. `.RPP` *reading* is fine and is
+* **One Reaper project per song, written by `rpp.py` and updated in place** (Paolo,
+  2026-12-27; this replaces the old "no `.RPP` writing" rule). `reaper/<slug>.RPP`, never a
+  second version beside it. `rpp.merge` changes only what carries an id the app gave out
+  (`{52414D42-...`): plugins, levels, routing, recordings and a person's own tracks and
+  markers are theirs. Write only lines Reaper itself wrote in the band's own projects. The
+  whole-show project still goes through the ReaScript and a `.rbs`. `.RPP` *reading* is fine and is
   implemented in `reaper.parse_rpp`, validated against the band's real Reaper
   6.82 projects (`tests/fixtures/live-project.RPP` mirrors one).
 

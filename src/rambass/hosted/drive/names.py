@@ -82,6 +82,11 @@ def is_reaper_project(name: str) -> bool:
     return name.casefold().endswith(".rpp")
 
 
+def project_path(ref: str) -> str:
+    """The one Reaper project of a song that the app makes and keeps up to date (`rambass.rpp`)."""
+    return f"reaper/{re.sub(r'^[0-9]+-', '', ref.rpartition('/')[2])}.RPP"
+
+
 def drive_place(path: str) -> tuple[str, str] | None:
     """``stems/drums.wav`` -> ``("Audio/Stems", "drums.wav")``; None when it stays here."""
     parts = PurePosixPath(path).parts
@@ -95,9 +100,10 @@ def drive_place(path: str) -> tuple[str, str] | None:
     return folder, safe_name(parts[-1])
 
 
-def goes_up(path: str) -> bool:
-    """Reaper projects are read from Drive and never written there."""
-    return drive_place(path) is not None and not is_reaper_project(path)
+def goes_up(path: str, ref: str = "") -> bool:
+    """A Reaper project is read from Drive and never written there, but for the app's own one."""
+    return drive_place(path) is not None and (
+        not is_reaper_project(path) or bool(ref) and path == project_path(ref))
 
 
 def local_path(folder: str, name: str, *, bases: tuple[str, ...] = ()) -> str | None:

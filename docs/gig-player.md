@@ -1,7 +1,7 @@
 # The gig player: plan
 
 One app on a mini PC on stage plays the whole show: sound, LED wall, teleprompter and pedal
-changes. The guitarist's GX-100 starts each song. Nothing here is built yet. This page says what
+changes. The guitarist's GX-100 starts each song. The player is not built yet. This page says what
 has to exist, in what order, and what is still unknown.
 
 It replaces the verdict in [live-playback.md](live-playback.md) ("one Reaper session") for the gig
@@ -25,11 +25,9 @@ in-ears. What follows from **one L/R pair**:
 * **So the teleprompter is the click.** It shows the count-in, a beat light, the section, and the
   bars left until the next one. That matters most where there are no drums: in Tutti In Fila they
   enter at bar 7.
-* **Drums and backing are summed in the player.** The desk cannot balance them, so each song has a
-  drum trim, set at soundcheck and remembered. The seven 2023 bases have drums mixed in, so they
-  have no trim.
-* The player addresses outputs by bus. A four-output card later would give the band a click with no
-  redesign.
+* **One finished stereo file per song**, drums and backing together (decided 2026-12-27: the sound
+  card has one stereo output). Nobody can turn the drums up at the gig, so that balance is settled in
+  the rehearsals. The player only has a level per song.
 
 A mini PC has **no battery**. The laptop runbook could survive a pulled plug; this cannot. A small
 UPS is part of the rig, not an extra.
@@ -137,8 +135,9 @@ projects hold them for the songs played then (`rambass reaper import`).
 4. Two screens at once, full screen, and what happens when one is unplugged.
 5. The sound card plays for an hour with no gap, with video on the wall.
 
-**B. Per-song Reaper projects.** First, because they serve the 18 tracks: standard tracks including
-bounced drums, wall video and teleprompter, opened from one command and saved in the Drive folder.
+**B. Per-song Reaper projects.** Built (see [reaper.md](reaper.md)). First, because they serve the 18 tracks: one project
+per song in the Drive folder, kept up to date by the site. The teleprompter is drawn by the player
+and has no track there.
 
 **C. Player, first version.** Package, sound, stop at the end, tap to start. The four songs on the
 site are enough to play a real mini set.
@@ -152,7 +151,7 @@ provoked on purpose, the whole set played twice.
 **F. Backup.** The Reaper show session on a second machine: fixed to stop after each song (today
 `play_next` runs on into the next one), with the drums on their own track.
 
-**G. Rehearsals with the rig**, then freeze: no change to the player in the last week.
+**G. Rehearsals with the rig**, for a gig in September 2027, then freeze: no change to the player in the last week.
 
 B and C-E do not wait for each other. The 18 tracks run alongside all of it, and each finished one
 simply appears in the next package.

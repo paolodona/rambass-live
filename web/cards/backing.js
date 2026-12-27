@@ -5,8 +5,21 @@ import { showOutputs } from '../lib/outputs.js';
 import { jobWidget } from '../lib/jobs.js';
 import { recordingUpload } from '../lib/recording.js';
 
+/** One project per song: made once by hand, then the site keeps it up to date by itself. */
+function reaperProject(el, piece, song, ctx) {
+  const path = `reaper/${song.ref.split('/')[1].replace(/^[0-9]+-/, '')}.RPP`;
+  const made = (piece.outputs || []).some((o) => o.path === path);
+  el.append(h('details', { open: made }, h('summary', {}, 'Reaper project'),
+    h('p', { class: 'quiet' }, made
+      ? 'New drums, backing tracks, sections and tempo go into it by themselves. Your plugins, levels and own tracks stay. If it is open in Reaper, open it again to see what is new.'
+      : 'Makes one project with the drums, the backing tracks, the count-in, the click and a marker for every section. It appears in the Reaper folder of this song in Drive.'),
+    jobWidget({ ref: song.ref, kind: 'reaper_project', ctx, primary: false,
+      label: made ? 'Update it now' : 'Make the Reaper project', again: 'Update it now' }).el));
+}
+
 export function render(el, piece, song, ctx) {
   showOutputs(el, piece, song);
+  reaperProject(el, piece, song, ctx);
   if (song.origin !== 'extracted') return;
   const whole = jobWidget({ ref: song.ref, kind: 'stems', ctx, primary: false,
     label: 'Split the recording', again: 'Split it again' });

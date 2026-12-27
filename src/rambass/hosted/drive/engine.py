@@ -7,7 +7,8 @@ only mark a row ``waiting``. So a restart, a change reported twice or a stale li
 at worst cause one more look, never a wrong copy.
 
 What it may not do, whatever the state: delete anything on either side, write to a Drive
-file the app did not create, or write a Reaper project.
+file the app did not create, or write a Reaper project other than the app's own one
+(`names.project_path`), which holds a person's work too: see :meth:`DriveSync._both`.
 """
 
 from __future__ import annotations
@@ -64,6 +65,12 @@ def iso_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _hands_off(link: DriveFile) -> bool:
+    """A Reaper project somebody else made: read, and never written."""
+    return names.is_reaper_project(link.path) and not (
+        link.ours and link.path == names.project_path(link.ref))
+
+
 class DriveSync:
     def __init__(
         self,
@@ -93,6 +100,9 @@ class DriveSync:
         self.problems: dict[str, str] = {}  # side -> code
         self._force_full = self._force_poll = self._force_scan = True
         self._last_scan = self._last_root = float("-inf")
+        #: Told the ref of a song when one of its files got another name or place in Drive.
+        self.on_names: list[Callable[[str], None]] = []
+        self._names: dict[str, set[tuple[str, str, str]]] | None = None
         self._checked: set[str] = set()  # folders seen alive in this cycle
 
     # life -------------------------------------------------------------------
@@ -129,7 +139,7 @@ class DriveSync:
 
     def on_store_change(self, version: Any) -> None:
         """Runs in the writer's thread: remember and get out of the way."""
-        if names.goes_up(version.path) or names.is_reaper_project(version.path):
+        if names.goes_up(version.path, version.ref) or names.is_reaper_project(version.path):
             self._dirty.append((version.ref, version.path))
             self._wake.set()
 
@@ -246,7 +256,24 @@ class DriveSync:
         self._guard(self._make_folders, self.writer())
         self._guard(self._look, self.reader())
         self._copy_from_inbox()
-        self._settle_all()
+        try:
+            self._settle_all()
+        finally:
+            self._tell_names()
+
+    def _tell_names(self) -> None:
+        """A Reaper project points at files by the names they have in Drive."""
+        now: dict[str, set[tuple[str, str, str]]] = {}
+        with Session(self.engine) as db:
+            for ref, *place in db.exec(select(DriveFile.ref, DriveFile.path, DriveFile.folder,
+                                              DriveFile.name)):
+                if not names.is_reaper_project(place[0]):
+                    now.setdefault(ref, set()).add(tuple(place))
+        before, self._names = self._names, now
+        for ref in now if before is not None else ():
+            if now[ref] != before.get(ref):
+                for tell in self.on_names:
+                    tell(ref)
 
     def _guard(self, step: Callable[[DriveClient], None], client: DriveClient | None) -> None:
         """One side being down must not stop the other."""
@@ -276,7 +303,7 @@ class DriveSync:
             DriveFile.ref == ref, DriveFile.path == path)).first()
         if link is None:
             place = names.drive_place(path)
-            if place is None or not names.goes_up(path) or "/" not in ref:
+            if place is None or not names.goes_up(path, ref) or "/" not in ref:
                 return
             folder = f"song:{ref}/{place[0]}"
             link = DriveFile(ref=ref, path=path, folder=folder,
@@ -315,7 +342,7 @@ class DriveSync:
                     link = known.get((ref, path))
                     seen.add((ref, path))
                     if link is None:
-                        if names.goes_up(path) and not song.excluded:
+                        if names.goes_up(path, ref) and not song.excluded:
                             self._mark(db, ref, path)
                         continue
                     try:
@@ -832,7 +859,7 @@ class DriveSync:
                 self._set(db, link, "removed")
         elif there and not here:
             self._fetch(db, link, remote, sha)
-        elif here and not there and not names.is_reaper_project(link.path):
+        elif here and not there and not _hands_off(link):
             self._send(db, link, sha)
         else:
             self._both(db, link, remote, sha, action)
@@ -855,8 +882,13 @@ class DriveSync:
             self._synced(db, link, sha, md5)
             return
         same_question = link.remote_md5 == md5 and link.conflict_sha == sha
-        rpp = names.is_reaper_project(link.path)
-        if action == "keep_drive" and same_question:
+        rpp = _hands_off(link)
+        if names.is_reaper_project(link.path) and not rpp and remote["id"] == link.file_id:
+            # Saved in Reaper while the site was updating it. What the site puts in it can be made
+            # again and a person's work cannot, so theirs comes down, the site writes its side
+            # into that (`reaper_jobs.on_change`), and the result goes up.
+            self._fetch(db, link, remote, sha)
+        elif action == "keep_drive" and same_question:
             self._fetch(db, link, remote, sha)
         elif action in ("keep_site", "keep_both") and same_question and not rpp:
             if action == "keep_both":
@@ -1000,7 +1032,7 @@ class DriveSync:
             self._upload(db, link, sha, writer, None)
 
     def _create(self, db: Session, link: DriveFile, sha: str) -> None:
-        if names.is_reaper_project(link.path):
+        if _hands_off(link):
             self._set(db, link, "missing", "reaper")
             return
         writer = self.writer()
@@ -1147,7 +1179,7 @@ class DriveSync:
             return out
         if link.state == "missing":
             leave = {"action": "leave", "label": "Leave it out of Drive"}
-            if names.is_reaper_project(link.path):
+            if _hands_off(link):
                 return [leave]
             return [{"action": "put_back", "label": "Put it back"}, leave]
         if link.state == "failed":
