@@ -7,7 +7,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 COPY docker/build_kit.py /tmp/build_kit.py
 RUN python /tmp/build_kit.py --out /kit
 
-FROM python:3.12-slim
+# The listener: `rambass worker --only lyrics_draft` with the speech model, in a container of its own
+# (docs/worker.md). Only built where the `listen` profile is on.
+FROM python:3.12-slim AS listener
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.9.22 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --extra lyrics --no-install-project
+COPY src/ ./src/
+COPY config/ ./config/
+RUN uv sync --frozen --no-dev --extra lyrics
+RUN useradd --system --uid 10002 --home-dir /models --shell /usr/sbin/nologin listener \
+    && mkdir -p /models /work && chown listener:listener /models /work
+USER listener
+# The model is about 1.5 GB: downloaded once, kept in the /models volume.
+ENV HF_HOME=/models PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+CMD ["/app/.venv/bin/rambass", "worker", "--only", "lyrics_draft", "--folder", "/work"]
+
+FROM python:3.12-slim AS live
 
 # ffmpeg makes the small copies people listen to and draws the title cards, in DejaVu Sans Bold
 # (`rambass.video`); without the font it would quietly use another one, or none.

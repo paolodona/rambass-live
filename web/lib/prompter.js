@@ -36,3 +36,14 @@ export function barsToWait(lines, t, bar) {
   const from = i ? lines[i - 1].end : 0;
   return lines[i].start - from >= LONG * bar ? Math.ceil((lines[i].start - t) / bar - 1e-6) : 0;
 }
+
+/** What the screen counts at `t`, a moment of the show: `{bar, bars, beat, beats, fresh}`, or null
+ *  outside the count-in. `clicks` are the count-in's own beats, `[seconds, bar, beat]`, so the
+ *  picture and the sound count the same thing. `fresh` runs from 1 on the beat to 0 at the next. */
+export function countIn(clicks, end, t) {
+  if (!clicks.length || t < clicks[0][0] || t >= end) return null;
+  const i = clicks.findLastIndex((c) => c[0] <= t);
+  const [at, bar, beat] = clicks[i];
+  return { bar, bars: clicks.at(-1)[1], beat, beats: clicks.filter((c) => c[1] === bar).length, last: bar === clicks.at(-1)[1],
+    fresh: 1 - (t - at) / ((clicks[i + 1]?.[0] ?? end) - at) };
+}

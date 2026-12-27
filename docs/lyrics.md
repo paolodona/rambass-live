@@ -187,3 +187,25 @@ That said, **you do not need the answer to continue.** The repo produces the sam
 kind of artifact from the same SRT — `rambass video render --width 854 --height
 480` gives a silent 480p burn-in — so if the original tool turns out to be
 inconvenient, nothing is blocked.
+
+## Two files: the wall and the teleprompter
+
+"Write the lyrics from the recording" on a song's Lyrics page makes both:
+
+| file | for | how |
+|---|---|---|
+| `lyrics.srt` | the video | two to five words at a time, each up when its first word is sung, so nobody reads the joke first |
+| `lyrics.teleprompter.srt` | the singer | the same words in whole lines; the next lines are always in sight, and they glide up by one as soon as the top one has passed |
+
+The computer listens to the voice alone (it asks for the split first when there is none), and keeps
+every word with its times in `lyrics-heard.yaml`. Expect wrong words: this is a draft. Correct them
+once, in the editor; the teleprompter follows by itself. Where its lines start can be chosen under
+"Teleprompter" on the same page, and that choice survives later corrections.
+
+In the editor, Split cuts a line at the cursor and starts the second half when that word is sung.
+In a song that was timed by hand there are no word times, so the split is a guess by length until
+"Listen for the times" is pressed once; that changes no line.
+
+On the teleprompter the count-in is counted in big digits on the beats of the sticks, green in the
+last bar, and a long part without singing is counted down in bars. How many bars is "Count-in bars"
+in Song facts.

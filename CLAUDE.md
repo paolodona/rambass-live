@@ -58,6 +58,14 @@ the rule below requires: Tutti in Fila stretches three times as hard (rates
 0.808-1.213, 7.02 semitones of swing if resampled) and lands 0.3 cents / p90
 2.3 cents off the source with backbeats at p90 23.0 ms against 19.1.
 
+The **fourth** seconds file is `lyrics-heard.yaml`: every word with the times it is sung, in seconds
+of the recording, same reason as the other two (they name moments of an immutable recording). It is
+what lets the lyrics editor split a line where the second half is really sung; everything works
+without it. `lyrics.srt` (short phrases, for the wall, so a joke is not read before it is sung) is the
+one people correct, and `lyrics.teleprompter.srt` is **made from it** by the site (`lyrics_jobs.py`)
+in the longer lines a singer reads. Line starts somebody chose are kept by matching words, never by
+time. Nothing but a person ever writes over a `lyrics.srt` that exists.
+
 A fifth is settled: **the warp path is smoothed, and a finer one is the wrong
 instinct.** Drawn straight through every anchor the path is continuous but its
 *rate* steps at every knot — 310 knots on Manlio, mean 2.7% and max 14.0% per

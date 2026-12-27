@@ -349,7 +349,8 @@ def get_teleprompter(song: SongDep, store: StoreDep, _user: CurrentUser) -> dict
     timeline = song.timeline()
     count_in = timeline.count_in_seconds
     return {"lyrics": version, "by_hand": by_hand, "lines": _prompter_shape(cues, starts),
-            "count_in": round(count_in, 3), "bar_seconds": round(timeline.bar_length_seconds(1), 6),
+            "count_in": round(count_in, 3), "clicks": song.timeline().count_in_beats(),
+            "bar_seconds": round(timeline.bar_length_seconds(1), 6),
             "recording": _recording(song, count_in, _timed_on(store, ref, version))}
 
 

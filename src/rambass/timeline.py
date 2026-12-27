@@ -159,6 +159,14 @@ class Timeline:
             return 0.0
         return -self.bar_beat_to_seconds(1 - self.count_in_bars, 1.0)
 
+    def count_in_beats(self) -> list[list[float]]:
+        """The beats of the count-in in seconds of the rendered audio, `[seconds, bar, beat]`: what
+        the sticks play, and what the teleprompter counts."""
+        per_bar = self.time_signature_at(1)[0]
+        beats = self.count_in_bars * per_bar
+        return [[round(n * self.count_in_seconds / beats, 4), n // per_bar + 1, n % per_bar + 1]
+                for n in range(beats)]
+
     def seconds_to_bar_beat(self, seconds: float) -> tuple[int, float]:
         """Inverse of :meth:`bar_beat_to_seconds` (musical zero based)."""
         segment = self._segments[0]

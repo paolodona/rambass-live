@@ -1,7 +1,7 @@
 # The worker: heavy jobs on the PC
 
 live.rambass.com is a small server. When somebody presses "Split the recording", "Make the video",
-"Write a first draft of the words", "Write out the drums" or "Play the drum part", the work waits
+"Write the lyrics from the recording", "Write out the drums" or "Play the drum part", the work waits
 until a program on Paolo's PC takes it. The site says so: while the PC is off it says the job waits.
 
 The program asks the site for work over https. Nothing connects in to the PC, no port is opened, and
@@ -55,7 +55,7 @@ A PC that is asleep does no work: the job starts when it wakes up.
 |---|---|---|
 | Split the recording | ffmpeg, `uv pip install -e ".[separate]"` | several minutes on the processor |
 | Write out the drums | ffmpeg, `.[audio]`, and the split recording | a few minutes |
-| First draft of the words | ffmpeg, `.[lyrics]` | several minutes |
+| Write the lyrics | ffmpeg, `.[lyrics]`, best with the recording already split | several minutes |
 | Play the drum part | `.[vst]` and EZdrummer 3 with a working licence | about a minute |
 | Make the video | ffmpeg | a few minutes |
 
@@ -75,6 +75,30 @@ code, and guesses bar 1 only with `--refit-bar-one`.
 
 **EZdrummer without a licence starts normally and plays silence.** So a silent result counts as a
 failure, here and at the start-up check. Once the licence works again, start the worker again.
+
+## The lyrics without the PC: the listener on the server
+
+Writing the lyrics is the one heavy job a small server can do. The same program runs there in a
+second container that takes only that work. It needs about 3 GB of free memory while it listens and
+2 GB of disk for the model, and it gives way to everything else on the server.
+
+1. On the server, look whether there is room: `nproc; free -h; df -h /`. With less than 3 GB under
+   "available", leave the lyrics to the PC.
+2. Make a token at `/tokens.html` on the site, and add to `~/live-production/.env`:
+
+   ```
+   COMPOSE_PROFILES=listen
+   RAMBASS_REMOTE_TOKEN=<the token>
+   ```
+3. Deploy as usual. `docker compose -f docker-compose.deploy.yml logs listener` says "Waiting for
+   work".
+
+To turn it off, take the `COMPOSE_PROFILES` line out and run
+`docker compose -f docker-compose.deploy.yml stop listener`. With both running, whoever is free
+first takes the job. A song whose recording is being split waits, because the words are heard best on
+the voice alone.
+
+`rambass worker --only lyrics_draft` does the same on any computer.
 
 ## Where it works
 

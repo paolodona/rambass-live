@@ -5,6 +5,7 @@ services:
   live:  # unique on the shared proxy network: never "web" or "api"
     build:
       context: .
+      target: live
       args:
         GIT_REF: ${GIT_REF:-unknown}
     restart: unless-stopped
@@ -22,8 +23,34 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  # Writes the lyrics from the recordings, so nobody's PC has to be on. Off unless .env says
+  # COMPOSE_PROFILES=listen, because it takes up to 3 GB of memory while it listens
+  # (docs/worker.md). It asks the site for work like the PC does; nothing connects in to it.
+  listener:
+    profiles: [listen]
+    build:
+      context: .
+      target: listener
+    restart: unless-stopped
+    init: true
+    mem_limit: 3g
+    cpu_shares: 256  # everything else on the server goes first
+    environment:
+      RAMBASS_REMOTE_URL: ${LIVE_PUBLIC_URL:-}
+      RAMBASS_REMOTE_TOKEN: ${RAMBASS_REMOTE_TOKEN:-}
+    volumes:
+      - listener_models:/models
+    networks:
+      - default
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   live_data:
+  listener_models:
 
 networks:
   proxy:

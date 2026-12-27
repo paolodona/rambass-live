@@ -21,10 +21,21 @@ def code(path: Path) -> str:
 
 def test_the_container_fits_on_the_shared_server():
     stack = yaml.safe_load((ROOT / "docker-compose.deploy.yml").read_text(encoding="utf-8"))
-    assert list(stack["services"]) == ["live"]
+    assert list(stack["services"]) == ["live", "listener"]
     live = stack["services"]["live"]
     assert live["mem_limit"] == "768m" and "ports" not in live
     assert live["volumes"] == ["live_data:/data"] and "proxy" in live["networks"]
+
+
+def test_the_listener_is_off_by_default_and_cannot_take_the_server_over():
+    stack = yaml.safe_load((ROOT / "docker-compose.deploy.yml").read_text(encoding="utf-8"))
+    ear = stack["services"]["listener"]
+    assert ear["profiles"] == ["listen"] and ear["mem_limit"] == "3g" and ear["cpu_shares"] < 1024
+    assert "ports" not in ear and "proxy" not in ear["networks"], "nothing connects in to it"
+    assert "env_file" not in ear, "it gets its token and not the site's secrets"
+    docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert stack["services"]["live"]["build"]["target"] == "live" and " AS live" in docker
+    assert '"--only", "lyrics_draft"' in docker
 
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=lambda p: p.name)
@@ -44,6 +55,9 @@ def test_the_example_settings_are_settings_and_hold_no_secret():
         if not line or line.startswith("#"):
             continue
         name, _, value = line.partition("=")
+        if name == "RAMBASS_REMOTE_TOKEN":
+            assert not value
+            continue
         if name == "COMPOSE_PROJECT_NAME":
             assert value == "live-prod"
             continue

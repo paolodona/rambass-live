@@ -106,7 +106,8 @@ changes back to the PC, where they can be committed.
 ### 7b. The PC that does the heavy work
 
 Splitting recordings, first drafts of the words and making videos happen on Paolo's PC, with the
-same token: see [worker.md](worker.md). The site works without it; those jobs wait.
+same token: see [worker.md](worker.md). The site works without it; those jobs wait. Writing the
+lyrics can also happen on the server itself, when it has 3 GB of memory free: the same page says how.
 
 ### 8. Nightly backup
 

@@ -68,6 +68,10 @@
 .tp-words { position: absolute; inset: 12cqh 5cqw auto; font-weight: 750; font-size: var(--tp); line-height: 1.15; will-change: transform; }
 .tp-words p { margin: 0 0 .45em; overflow-wrap: anywhere; } .tp-words p.now { color: #fff; }
 .tp-wait { position: absolute; right: 3cqw; top: 1.5cqh; font-size: 7cqh; line-height: 1.2; font-weight: 750; color: var(--amber); }
+.tp-count { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; background: rgb(0 0 0 / .82); color: #fff; } .tp-count[hidden] { display: none; }
+/* The digit flares on the beat and fades until the next, so it can be followed from the corner of an eye. */
+.tp-count b { font-size: 62cqh; line-height: .95; font-weight: 900; font-variant-numeric: tabular-nums; opacity: calc(.45 + .55 * var(--fresh, 1)); } .tp-count span { font-size: 9cqh; letter-spacing: .1em; }
+.tp-count.last { background: color-mix(in srgb, #1d7a3a calc(100% * var(--fresh, 1)), #000); }
 .tp.full { position: fixed; inset: 0; z-index: 30; width: 100vw; height: 100dvh; aspect-ratio: auto; } .tp.full .ly-out { display: inline-flex !important; position: absolute; right: .75rem; bottom: .75rem; color: #fff; background: rgb(19 15 46 / .7); }
 .tp-panel { display: grid; gap: .75rem; padding-top: .5rem; } .tp-panel .ly-transport { grid-template-columns: auto 1fr auto; } .tp-panel .ly-transport input[type=range] { grid-column: 2; }
 .tp-lines { margin: 0; padding: 0; list-style: none; } .tp-lines li { display: flex; flex-wrap: wrap; gap: .25rem; padding: .375rem 0; border-top: 1px solid var(--line); }

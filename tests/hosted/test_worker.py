@@ -478,3 +478,35 @@ def test_the_memory_of_a_worker_survives_nonsense(tmp_path):
     (tmp_path / "worker.json").write_text("{", encoding="utf-8")
     made = Worker(None, tmp_path, None, print, {})
     assert json.loads((tmp_path / "worker.json").read_text())["id"] == made.id
+
+
+# ── the listener on the server ───────────────────────────────────────────
+def test_a_worker_can_offer_one_kind_and_says_nothing_about_the_rest(tmp_path):
+    def never(*_):
+        raise AssertionError("the plug-in is not asked to play for work this one does not do")
+    assert list(worker.abilities(tmp_path, probe=never, only=["lyrics_draft"])) == ["lyrics_draft"]
+    with pytest.raises(remote.ProjectError, match="no work called coffee"):
+        worker.abilities(tmp_path, only=["coffee"])
+
+
+def test_the_token_can_come_from_the_containers_settings(monkeypatch, tmp_path):
+    monkeypatch.setenv(remote.CONFIG_ENV, str(tmp_path / "none.json"))
+    monkeypatch.setenv(remote.TOKEN_ENV, "abc\n")
+    monkeypatch.setenv(remote.URL_ENV, "https://live.test")
+    assert remote.load_login() == ("https://live.test", "abc")
+
+
+def test_the_word_times_come_back_with_the_draft_and_an_old_worker_may_leave_them_out(
+        client, member, pc, recording, store):
+    script = "(song / 'lyrics.draft.srt').write_text(" \
+             "'1\\n00:00:01,000 --> 00:00:02,000\\nciao\\n')\n"
+    first = ask(member, "lyrics_draft")
+    pc(script).loop(once=True)
+    assert job(client, first)["state"] == "done"
+    assert store.version(MANLIO, "lyrics-heard.yaml") is None
+    heard = "(song / 'lyrics-heard.yaml').write_text(" \
+            "'recording: x\\nwords:\\n- [1.0, 2.0, ciao]\\n')\n"
+    second = ask(member, "lyrics_draft")
+    pc(script + heard).loop(once=True)
+    assert job(client, second)["state"] == "done"
+    assert store.version(MANLIO, "lyrics-heard.yaml") is not None

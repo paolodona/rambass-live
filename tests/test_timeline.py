@@ -99,3 +99,11 @@ def test_rejects_nonsense():
         Timeline(bpm=120, changes=[TempoChange(bar=0, bpm=100)])
     with pytest.raises(TimelineError):
         Timeline(bpm=120).bar_beat_to_seconds(1, 0.5)
+
+
+def test_the_teleprompter_counts_what_the_sticks_play():
+    timeline = Timeline(bpm=60, time_signature="3/4", count_in_bars=2)
+    beats = timeline.count_in_beats()
+    assert beats == [[0, 1, 1], [1, 1, 2], [2, 1, 3], [3, 2, 1], [4, 2, 2], [5, 2, 3]]
+    assert timeline.count_in_seconds == 6
+    assert Timeline(bpm=60, count_in_bars=0).count_in_beats() == []
