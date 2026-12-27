@@ -91,7 +91,13 @@ def save_login(url: str, token: str) -> Path:
     return path
 
 
+#: Instead of `rambass remote login`, where there is nobody to type: the listener's container.
+TOKEN_ENV, URL_ENV = "RAMBASS_REMOTE_TOKEN", "RAMBASS_REMOTE_URL"
+
+
 def load_login() -> tuple[str, str]:
+    if token := os.environ.get(TOKEN_ENV):
+        return check_url(os.environ.get(URL_ENV) or DEFAULT_URL), token.strip()
     try:
         data = json.loads(config_path().read_text(encoding="utf-8"))
         return check_url(data["url"]), str(data["token"])

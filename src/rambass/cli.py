@@ -1761,7 +1761,18 @@ def cmd_lyrics_import(args: argparse.Namespace) -> int:
 
 
 def cmd_lyrics_transcribe(args: argparse.Namespace) -> int:
-    from .lyrics import problems, save, stats, transcribe
+    from .audio import load_audio
+    from .lyrics import (
+        HEARD_NAME,
+        listen,
+        phrases,
+        problems,
+        save,
+        save_heard,
+        snap_words,
+        stats,
+        wrap_lines,
+    )
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
@@ -1779,19 +1790,21 @@ def cmd_lyrics_transcribe(args: argparse.Namespace) -> int:
         _say(f"── {song.title}: transcribing {source.name}"
              + ("" if from_vocals else "  (full mix — separate the vocals first "
                                        "with `rambass stems` for much better results)"))
-        cues, report = transcribe(
-            source,
-            language=args.language,
-            model=args.model,
-            max_chars=args.max_chars,
-            prompt=prompt,
-            device=args.device,
+        words, report = listen(
+            source, language=args.language, model=args.model, prompt=prompt, device=args.device,
+            progress=lambda part: print(f"   {part * 100:3.0f}%", flush=True),
         )
+        samples, rate = load_audio(source, 16000, 1)
+        words = snap_words(words, samples[:, 0], rate)
+        cues = wrap_lines(phrases(words, max_chars=args.max_chars), args.max_chars)
         for key, value in report.items():
             _say(f"   {key:<22} {value}")
         target = song.path(args.output)
         save(target, cues, title=song.title)
         _say(f"→  {target}  ({len(cues)} cues)")
+        if words and not args.file:     # the times of another file are not this song's
+            save_heard(song.path(HEARD_NAME), words,
+                       recording=source.relative_to(song.dir).as_posix())
         for key, value in stats(cues).items():
             _say(f"   {key:<16} {value}")
         found = problems(cues)
@@ -2459,7 +2472,7 @@ def cmd_worker(args: argparse.Namespace) -> int:
     from .worker import run_worker
 
     return run_worker(remote.load_login, folder=args.folder, config=_project().config_dir,
-                      say=_say, once=args.once, check=args.check)
+                      say=_say, once=args.once, check=args.check, only=args.only)
 
 
 # ── parser ───────────────────────────────────────────────────────────────
@@ -3093,6 +3106,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--check", action="store_true",
                    help="say what this PC can do, and stop")
     p.add_argument("--once", action="store_true", help="do what is waiting now, and stop")
+    p.add_argument("--only", nargs="+", metavar="KIND",
+                   help="take only this kind of work, like lyrics_draft (docs/worker.md)")
     p.set_defaults(func=cmd_worker)
 
     p = sub.add_parser("mark", help="set a pipeline stage's status")

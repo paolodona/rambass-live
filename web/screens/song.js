@@ -8,13 +8,12 @@ import { songHref } from '../lib/route.js';
 import { drafts } from '../lib/drafts.js';
 import { keyLine } from '../lib/facts.js';
 import { cardFor } from '../cards/index.js';
-import { comments } from '../lib/comments.js';
 import { historyPanel } from '../lib/history.js';
 import { uploader } from '../lib/upload.js';
 import { songPlayer } from '../lib/songplayer.js';
 import { pitchSwitch } from '../lib/pitch.js';
 
-/** A card's inside is drawn again only when this changes, so a comment never stops the music. */
+/** A card's inside is drawn again only when this changes, so saying you are on it never stops the music. */
 export function cardSignature(piece, song) {
   return JSON.stringify([piece.state, piece.studio, piece.fingerprint, piece.outputs, song.version, song.facts, song.sections, song.recording,
     song.pieces.map((p) => p.outputs)]);
@@ -70,7 +69,7 @@ export async function songScreen(root, route, app) {
   const known = (key) => entries().includes(key);
   let selected = known(route.piece) ? route.piece : entries()[0];
   // On a phone in this order, with the rail as a strip that stays at the top; wider, on a grid.
-  fill(root, title, rail, listen.el, h('div', { class: 'song-main' }, stack, history));
+  fill(root, title, rail, listen.el, h('div', { class: 'song-main' }, stack));
   /** The strip slides sideways: the open piece is never out of sight. Moves the strip only. */
   function slide() {
     const on = rail.querySelector('[aria-current]');
@@ -118,8 +117,8 @@ export async function songScreen(root, route, app) {
   function cardFrame(key, more = []) {
     let c = cards.get(key);
     if (!c) {
-      c = { side: h('div', { class: 'card-side' }), body: h('div', { class: 'card-body' }), talk: h('div', { class: 'card-talk' }), out: h('div', { class: 'card-out' }), up: uploader() };
-      c.el = h('section', { class: 'card', id: `piece-${key}`, 'aria-labelledby': `title-${key}` }, c.side, c.body, c.talk, c.out, more);
+      c = { side: h('div', { class: 'card-side' }), body: h('div', { class: 'card-body' }), out: h('div', { class: 'card-out' }), up: uploader() };
+      c.el = h('section', { class: 'card', id: `piece-${key}`, 'aria-labelledby': `title-${key}` }, c.side, c.body, c.out, more);
       cards.set(key, c);
     }
     c.el.hidden = key !== selected;
@@ -153,7 +152,7 @@ export async function songScreen(root, route, app) {
   }
 
   function drawCard(piece) {
-    const c = cardFrame(piece.key);
+    const c = cardFrame(piece.key, piece.key === 'facts' ? history : []);
     const card = cardFor(piece.key);
     const state = shown(piece);
     c.el.className = `card s-${state}`;
@@ -183,7 +182,6 @@ export async function songScreen(root, route, app) {
           && button("I'm on it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, true)) }), !lead && c.up.el),
       // All well is not worth a line on every card; waiting and failing are.
       slot, piece.drive?.state !== 'synced' && driveLine(piece.drive, Boolean(driveLinks(piece)))));
-    keepFocus(c.talk, () => fill(c.talk, comments(piece, song, ctx)));
     keepFocus(c.out, () => fill(c.out, driveLinks(piece)));
 
     drawBody(c, card, piece);

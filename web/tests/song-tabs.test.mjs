@@ -72,3 +72,11 @@ test('the rail comes before the player, right on the page: on a phone it is the 
   const s = await open();
   assert.deepEqual(s.root.childNodes.map((n) => n.className || n.attrs.class), ['song-head', 'rail', 'now', 'song-main']);
 });
+
+test('earlier versions are one closed line on Facts, and no piece asks for comments', async () => {
+  const s = await open();
+  const folds = s.root.querySelectorAll('details').filter((d) => /Earlier versions/.test(d.textContent));
+  assert.equal(folds.length, 1);
+  assert.ok(s.root.querySelector('#piece-facts').querySelectorAll('details').includes(folds[0]));
+  assert.doesNotMatch(s.root.textContent, /omment|What changed in this song/);
+});

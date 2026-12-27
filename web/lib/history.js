@@ -68,7 +68,7 @@ export function historyPanel(song, ctx) {
     })));
   }
   const details = h('details', { class: 'panel', ontoggle: () => { if (details.open && !box.childNodes.length) load(); } },
-    h('summary', {}, 'What changed in this song'), box);
+    h('summary', {}, 'Earlier versions'), box);
   details.reload = () => { if (details.open) load(); else box.replaceChildren(); };
   return details;
 }

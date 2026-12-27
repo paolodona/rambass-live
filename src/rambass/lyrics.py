@@ -23,9 +23,15 @@ SRT is also simply what subtitle software wants, which is the point.
 
 from __future__ import annotations
 
+import difflib
+import json
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+import numpy as np
+import yaml
 
 from .timeline import Timeline
 
@@ -428,17 +434,244 @@ def stats(cues: list[LyricLine]) -> dict:
     }
 
 
+# ── words, each with the time it is sung ─────────────────────────────────
+@dataclass(frozen=True)
+class Word:
+    """One word as it was heard, in seconds of the recording."""
+
+    start: float
+    end: float
+    text: str
+
+
+@dataclass(frozen=True)
+class Heard:
+    recording: str
+    words: list[Word]
+
+
+#: What `lyrics transcribe` keeps next to the draft. Seconds of an immutable recording, as in
+#: `practice/align.yaml` and `midi/drums-detected.yaml`, and so not bars.
+HEARD_NAME = "lyrics-heard.yaml"
+
+
+def save_heard(path: str | Path, words: list[Word], *, recording: str) -> Path:
+    path = Path(path)
+    rows = "".join(f"- [{w.start:.3f}, {w.end:.3f}, {json.dumps(w.text, ensure_ascii=False)}]\n"
+                   for w in words)
+    path.write_text("# Every word as the computer heard it, in seconds of the recording. Made by\n"
+                    "# `rambass lyrics transcribe`; the editor splits a line at these times.\n"
+                    f"recording: {json.dumps(recording)}\n"
+                    f"words:{'' if rows else ' []'}\n{rows}",
+                    encoding="utf-8", newline="\n")
+    return path
+
+
+def load_heard(path: str | Path) -> Heard | None:
+    """None when there is none or it cannot be used: everything works without it."""
+    try:
+        data = yaml.safe_load(Path(path).read_text(encoding="utf-8-sig"))
+        words = [Word(float(s), float(e), str(t)) for s, e, t in data["words"]]
+        return Heard(str(data["recording"]), words)
+    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
+        return None
+
+
+#: The house style of the video: two to five words at a time. The browser cuts pasted words by the
+#: same rules (web/editors/lyrics-model.js).
+MAX_WORDS = 5
+#: A silence this long inside a sentence ends the phrase.
+PHRASE_PAUSE = 0.45
+#: How long a phrase stays up after its last word when nothing follows.
+LINGER = 0.4
+#: A phrase does not end on one of these: the next word belongs to it.
+WEAK = frozenset(
+    "il lo la i gli le un uno una di a da in con su per tra fra e ed o ma che se non mi ti si ci "
+    "vi ne del dello della dei degli delle al allo alla ai agli alle dal dalla nel nella sul "
+    "sulla mio mia tuo tua suo sua come quando perché più the an of to and or but my your his "
+    "her i you we my in on at for with".split())
+
+
+def phrases(words: list[Word], *, max_words: int = MAX_WORDS,
+            max_chars: int = MAX_CHARS_PER_LINE) -> list[LyricLine]:
+    """Short phrases for the video, each up from its first word: a joke is not on the wall before
+    it is sung."""
+    groups: list[list[Word]] = [[]]
+    for word in words:
+        before = groups[-1][-1] if groups[-1] else None
+        if before and (word.start - before.end >= PHRASE_PAUSE
+                       or re.search(r"[.!?…:;][\"'”»)]*$", before.text)):
+            groups.append([])
+        groups[-1].append(word)
+    parts = [part for group in groups if group for part in _cut(group, max_words, max_chars)]
+    out = []
+    for n, part in enumerate(parts):
+        following = parts[n + 1][0].start if n + 1 < len(parts) else None
+        end = max(part[-1].end + LINGER, part[0].start + MIN_DURATION)
+        if following is not None:
+            end = min(end, max(following - 0.001, part[0].start + 0.001))
+        out.append(LyricLine(part[0].start, round(end, 3), " ".join(w.text for w in part)))
+    return out
+
+
+def _cut(group: list[Word], max_words: int, max_chars: int) -> list[list[Word]]:
+    """The cheapest way to cut a long phrase: parts of about the same size, on a strong word, and
+    rather where the singer breathes."""
+    best: list[tuple[float, int]] = [(0.0, 0)]
+    for end in range(1, len(group) + 1):
+        options = []
+        for start in range(max(0, end - max_words), end):
+            part = group[start:end]
+            length = sum(len(w.text) + 1 for w in part) - 1
+            cost = best[start][0] + 3 + (len(part) - 4) ** 2 * 0.6 + (8 if len(part) == 1 else 0)
+            if end < len(group):
+                last = re.sub(r"[^\w]", "", part[-1].text.lower())
+                cost += 6 if last in WEAK else 0
+                cost -= 2 if part[-1].text.endswith(",") else 0
+                cost -= min(3.0, 10 * max(0.0, group[end].start - part[-1].end))
+            options.append((cost + (50 if length > max_chars else 0), start))
+        best.append(min(options))
+    out, end = [], len(group)
+    while end:
+        start = best[end][1]
+        out.insert(0, group[start:end])
+        end = start
+    return out
+
+
+#: How far a word may move to where the voice comes in, before and after, in seconds. After a
+#: pause the listener gives part of the silence to the next word, so there it looks further on.
+SNAP_BEFORE, SNAP_AFTER, SNAP_AFTER_PAUSE = 0.12, 0.12, 0.5
+#: The voice comes in where it gets this much louder within 60 ms; less is singing that goes on.
+SNAP_RISE_DB = 9.0
+
+
+def snap_words(words: list[Word], samples: np.ndarray, rate: int) -> list[Word]:
+    """Each word from where the voice really comes in, when that can be heard near it."""
+    hop = max(1, rate // 100)
+    count = len(samples) // hop
+    if count < 8 or not words:
+        return list(words)
+    power = np.square(np.asarray(samples[:count * hop], dtype=np.float64)).reshape(count, hop)
+    level = 10 * np.log10(power.mean(axis=1) + 1e-10)
+    floor = level.max() - 45
+    level = np.maximum(level, floor)
+    rise = np.zeros(count)
+    rise[3:-3] = level[6:] - level[:-6]
+    out: list[Word] = []
+    for n, word in enumerate(words):
+        before = out[-1].end if out else 0.0
+        paused = not out or word.start - words[n - 1].end >= 0.2
+        limit = words[n + 1].start if n + 1 < len(words) else word.end
+        low = max(word.start - SNAP_BEFORE, out[-1].start + 0.03 if out else 0.0)
+        high = min(word.start + (SNAP_AFTER_PAUSE if paused else SNAP_AFTER),
+                   max(word.end, limit) - 0.03)
+        first, last = max(0, round(low * 100)), min(count - 1, round(high * 100))
+        start = word.start
+        if last > first:
+            at = first + int(np.argmax(rise[first:last + 1]))
+            if rise[at] >= SNAP_RISE_DB:
+                start = at / 100
+        start = max(start, out[-1].start + 0.02 if out else 0.0)
+        if out and before > start:
+            out[-1] = replace(out[-1], end=start)
+        out.append(Word(round(start, 3), round(max(word.end, start + 0.02), 3), word.text))
+    return out
+
+
+# ── the teleprompter ─────────────────────────────────────────────────────
+#: The singer reads whole lines; the wall shows phrases.
+PROMPTER_NAME = "lyrics.teleprompter.srt"
+PROMPTER_CHARS = 48
+PROMPTER_PAUSE = 0.8
+
+
+def words_of(cues: list[LyricLine]) -> list[Word]:
+    """The words of timed lines. A line's first word is where the line starts; the others share
+    its time, which is only used where a teleprompter line starts inside a subtitle."""
+    out = []
+    for cue in cues:
+        parts = cue.text.split()
+        step = cue.duration / max(1, len(parts))
+        out += [Word(round(cue.start + n * step, 3), round(cue.start + (n + 1) * step, 3), part)
+                for n, part in enumerate(parts)]
+    return out
+
+
+def prompter_starts(cues: list[LyricLine], *, sections: Sequence[float] = (),
+                    previous: list[LyricLine] | None = None) -> list[int]:
+    """Which words begin a teleprompter line, as positions in :func:`words_of`.
+
+    *previous* are lines somebody chose: they stay, found again by their words, whatever happened
+    to the times, the spelling or the subtitles since.
+    """
+    if previous:
+        return _kept_starts(words_of(previous), previous, words_of(cues))
+    starts, at, length = [], 0, 0
+    before: LyricLine | None = None
+    for cue in cues:
+        text = " ".join(cue.text.split())
+        if not text:
+            continue
+        if (before is None or cue.start - before.end >= PROMPTER_PAUSE
+                or re.search(r"[.!?…][\"'”»)]*$", before.text.strip())
+                or length + 1 + len(text) > PROMPTER_CHARS
+                or any(before.start + 0.05 < s <= cue.start + 0.05 for s in sections)):
+            starts.append(at)
+            length = len(text)
+        else:
+            length += 1 + len(text)
+        at += len(text.split())
+        before = cue
+    return starts
+
+
+def _kept_starts(old: list[Word], lines: list[LyricLine], new: list[Word]) -> list[int]:
+    if not new:
+        return []
+
+    def plain(words: list[Word]) -> list[str]:
+        return [re.sub(r"[^\w]", "", w.text.lower()) or w.text for w in words]
+
+    begins, at = [], 0
+    for line in lines:
+        begins.append(at)
+        at += len(line.text.split())
+    found = {0}
+    match = difflib.SequenceMatcher(None, plain(old), plain(new), autojunk=False)
+    for tag, a1, a2, b1, b2 in match.get_opcodes():
+        for begin in begins:
+            if a1 <= begin < a2 and tag != "delete":
+                found.add(min(b2 - 1, b1 + begin - a1))
+            elif a1 <= begin < a2:
+                found.add(b1)
+    return sorted(n for n in found if n < len(new))
+
+
+def prompter_lines(cues: list[LyricLine], starts: Sequence[int]) -> list[LyricLine]:
+    words = words_of(cues)
+    edges = [*sorted({0, *(n for n in starts if 0 <= n < len(words))}), len(words)]
+    return [LyricLine(words[a].start, words[b - 1].end, " ".join(w.text for w in words[a:b]))
+            for a, b in zip(edges, edges[1:], strict=False) if b > a]
+
+
+def prompter(cues: list[LyricLine], *, sections: Sequence[float] = (),
+             previous: list[LyricLine] | None = None) -> list[LyricLine]:
+    """The same words as *cues*, in the longer lines a singer reads."""
+    return prompter_lines(cues, prompter_starts(cues, sections=sections, previous=previous))
+
+
 # ── automatic transcription ──────────────────────────────────────────────
-def transcribe(
+def listen(
     audio,
     *,
     language: str = "it",
     model: str = "medium",
-    max_chars: int = MAX_CHARS_PER_LINE,
     prompt: str = "",
     device: str = "auto",
-) -> tuple[list[LyricLine], dict]:
-    """Draft cues from audio with Whisper.
+    progress: Callable[[float], None] = lambda _part: None,
+) -> tuple[list[Word], dict]:
+    """The words in *audio* with their times, from Whisper.
 
     This is a **drafting aid**, not a transcriber of record. Sung Italian over a
     full band mix is close to the hardest case there is for speech recognition:
@@ -470,11 +703,18 @@ def transcribe(
                 f"  install it with:  {install_hint('lyrics')}\n"
                 "  (that brings in faster-whisper, which runs well on CPU)"
             ) from exc
-        return _transcribe_openai_whisper(whisper, audio, language, model, max_chars, prompt)
+        result = whisper.load_model(model).transcribe(
+            str(audio), language=language, initial_prompt=prompt or None, verbose=False,
+            word_timestamps=True)
+        words = [w for s in result.get("segments", []) for w in _words_in(
+            s["start"], s["end"], s["text"],
+            [(w["start"], w["end"], w["word"]) for w in s.get("words") or []])]
+        return words, {"engine": f"openai-whisper {model}",
+                       "language": result.get("language", language), "words": len(words)}
 
     engine = WhisperModel(
         model,
-        device="auto" if device == "auto" else device,
+        device=device,
         compute_type="int8" if device in ("cpu", "auto") else "float16",
     )
     segments, info = engine.transcribe(
@@ -485,68 +725,28 @@ def transcribe(
         vad_filter=True,
         condition_on_previous_text=False,
     )
-    cues: list[LyricLine] = []
-    for segment in segments:
-        text = (segment.text or "").strip()
-        if not text:
-            continue
-        cues.append(LyricLine(float(segment.start), float(segment.end), text))
-    report = {
+    words, total = [], float(getattr(info, "duration", 0) or 0)
+    for segment in segments:        # each is worked out when it is asked for
+        words += _words_in(segment.start, segment.end, segment.text,
+                           [(w.start, w.end, w.word) for w in segment.words or []])
+        if total:
+            progress(min(1.0, float(segment.end) / total))
+    return words, {
         "engine": f"faster-whisper {model}",
         "language": getattr(info, "language", language),
         "language_probability": round(float(getattr(info, "language_probability", 0.0)), 3),
-        "segments": len(cues),
+        "words": len(words),
     }
-    return wrap_lines(_split_long(cues, max_chars), max_chars), report
 
 
-def _transcribe_openai_whisper(whisper, audio, language, model, max_chars, prompt):
-    engine = whisper.load_model(model)
-    result = engine.transcribe(
-        str(audio), language=language, initial_prompt=prompt or None, verbose=False
-    )
-    cues = [
-        LyricLine(float(s["start"]), float(s["end"]), s["text"].strip())
-        for s in result.get("segments", [])
-        if s.get("text", "").strip()
-    ]
-    report = {
-        "engine": f"openai-whisper {model}",
-        "language": result.get("language", language),
-        "segments": len(cues),
-    }
-    return wrap_lines(_split_long(cues, max_chars), max_chars), report
-
-
-def _split_long(cues: list[LyricLine], max_chars: int) -> list[LyricLine]:
-    """Split a long segment into several cues, sharing its span by word count.
-
-    Whisper returns whole sentences; a lyric video wants short phrases. Without
-    this, one cue covers eight seconds and four lines of text.
-    """
-    out: list[LyricLine] = []
-    for cue in cues:
-        text = cue.text.strip()
-        if len(text) <= max_chars * MAX_LINES:
-            out.append(cue)
-            continue
-        words = text.split()
-        chunks: list[list[str]] = [[]]
-        for word in words:
-            candidate = " ".join([*chunks[-1], word])
-            if len(candidate) > max_chars and chunks[-1]:
-                chunks.append([word])
-            else:
-                chunks[-1].append(word)
-        total = sum(len(c) for c in chunks) or 1
-        cursor = cue.start
-        for chunk in chunks:
-            span = cue.duration * len(chunk) / total
-            end = min(cue.end, cursor + span)
-            if end - cursor >= 0.05:
-                out.append(LyricLine(cursor, end, " ".join(chunk)))
-            cursor = end
-    return out
+def _words_in(start: float, end: float, text: str, timed: list) -> list[Word]:
+    """The words of one segment; one without word times has its time shared out."""
+    if timed:
+        return [Word(round(float(s), 3), round(max(float(e), float(s) + 0.02), 3), t)
+                for s, e, raw in timed if (t := str(raw).strip())]
+    if not (text or "").strip():
+        return []
+    return words_of([LyricLine(float(start), max(float(end), float(start) + 0.02), text.strip())])
 
 
 # ── file IO ──────────────────────────────────────────────────────────────

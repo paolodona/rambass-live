@@ -120,10 +120,11 @@ export function jobWidget({ ref, kind, label, again = 'Make it again', ctx, para
 
   function paint() {
     // Only a change of words is announced; the bar moves without a rebuild.
+    const who = offer?.worker || worker;       // some work has a listener of its own on the server
     const text = offline ? 'No connection to the site. The work goes on without you.'
       : quietDone && job?.state === 'done' ? ''
         : job?.state === 'waiting' && offer && !offer.can ? `This waits. ${offer.why}`
-          : isOpen(job) || !offer || offer.can ? sentence(job, worker) : offer.why;
+          : isOpen(job) || !offer || offer.can ? sentence(job, who) : offer.why;
     if (said.textContent !== text) said.textContent = text;
     said.className = `job-said${job?.state === 'failed' && offer?.can ? ' bad' : ''}`;
     const key = JSON.stringify([job?.id, job?.state, offer?.can]);

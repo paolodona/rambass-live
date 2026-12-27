@@ -155,3 +155,33 @@ test('undo takes a whole drag back, not each pixel of it', () => {
   assert.ok(u.redo()); assert.deepEqual(u.now, [3]);
   u.set([9]); assert.equal(u.canRedo, false);
 });
+
+const heard = (...rows) => rows.map(([text, start, end]) => ({ text, start, end }));
+const HELD = heard(['Io', 1000, 1300], ['ho', 1300, 1500], ['lavorato', 1500, 4200], ['a', 6000, 6100], ['Roma', 6100, 7000]);
+
+test('a split starts the second half when its first word is sung, not by the length of the text', () => {
+  const whole = [m.line('Io ho lavorato a Roma', 1000, 7000)];
+  const got = m.splitAt(whole, 0, 'Io ho lavorato'.length, HELD);
+  assert.deepEqual(got.map((c) => [c.text, c.start, c.end]), [['Io ho lavorato', 1000, 5999], ['a Roma', 6000, 7000]]);
+  // Without what was heard it is a guess by the number of words, as before.
+  assert.equal(m.splitAt(whole, 0, 'Io ho lavorato'.length)[1].start, 4600);
+});
+
+test('a corrected word keeps the time of the one it replaced, capitals and accents do not matter', () => {
+  const c = m.line('IO HO LAVORÀTO a Rimini', 1000, 7000);
+  assert.equal(m.sungAt(c, 3, HELD), 6000);
+  assert.equal(m.sungAt(c, 4, HELD), 6100);
+  assert.equal(m.sungAt(m.line('Io ho faticato a Roma', 1000, 7000), 2, HELD), 1500);
+});
+
+test('in a refrain the word of this line counts, not the same word of the line before', () => {
+  const io = heard(...Array.from({ length: 8 }, (_, i) => ['io', 1000 + i * 500, 1400 + i * 500]));
+  assert.equal(m.sungAt(m.line('io io io io', 3000, 4900), 2, io), 4000);
+});
+
+test('a word nobody heard is not given a time outside its line', () => {
+  assert.equal(m.sungAt(m.line('Tutto diverso qui', 20000, 22000), 1, HELD), null);
+  assert.equal(m.sungAt(m.line('Io ho', null, null), 1, HELD), null);
+  const long = m.shorten([m.line('Io ho lavorato. A Roma!', 1000, 7000)], HELD);
+  assert.deepEqual(long.map((c) => c.start), [1000, 6000]);
+});

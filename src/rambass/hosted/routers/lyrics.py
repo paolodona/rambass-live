@@ -7,15 +7,13 @@ because only there does somebody say where bar 1 is. `rambass.lyrics` reads, wri
 
 from __future__ import annotations
 
-import logging
 import re
 
-import yaml
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, FiniteFloat
 
 from ... import lyrics as cues_of
-from ...lyrics import LyricLine, LyricsError
+from ...lyrics import HEARD_NAME, PROMPTER_NAME, LyricLine, LyricsError, load_heard
 from ...manifest import Song
 from ...pieces import _audio, _cues, inside, untimed_words
 from ...reaper import project_length_seconds
@@ -23,11 +21,11 @@ from ...songfiles import path_problem, suffix
 from ...video import CARD_STYLE, DEFAULT_STYLE, _ass_text, image_segments, parse_lyrics
 from ..deps import CurrentUser, StoreDep, require_same_origin
 from ..errors import ApiError
+from ..lyrics_jobs import TIMED, as_file, chosen, recording_clock, starts_of
 from ..page import ref_of
 from ..store import Store
 from .songs import SongDep
 
-log = logging.getLogger("live.lyrics")
 router = APIRouter(prefix="/songs/{album}/{folder}", tags=["lyrics"],
                    dependencies=[Depends(require_same_origin)])
 
@@ -37,7 +35,6 @@ MAX_TEXT = 1000
 MAX_SECONDS = 3600
 #: Stays with a saved version in its history, so the next person hears the recording in the
 #: same place. Written and read only here.
-TIMED = "Timed on {path}{bar1}, count-in {count_in:.3f} s"
 TIMED_RE = re.compile(r"Timed on (?P<path>.+?)(?:, bar 1 at (?P<bar1>-?[\d.]+) s)?"
                       r", count-in (?P<count_in>[\d.]+) s")
 
@@ -59,7 +56,14 @@ def get_lyrics(song: SongDep, store: StoreDep, _user: CurrentUser) -> dict:
         "count_in": round(count_in, 3), "timed_on": timed_on,
         "recording": _recording(song, count_in, timed_on),
         "screen": _screen(song), "images": _images(song, store, ref, cues),
+        "heard": _heard(song),
     }
+
+
+def _heard(song: Song) -> list[list]:
+    """Every word with the times it is sung, `[start, end, word]` in seconds of the recording."""
+    found = load_heard(path) if (path := inside(song, song.path(HEARD_NAME))) else None
+    return [[w.start, w.end, w.text] for w in found.words] if found else []
 
 
 def _shape(cues: list[LyricLine]) -> list[dict]:
@@ -71,7 +75,8 @@ def _sources(song: Song, store: Store, ref: str) -> list[dict]:
     out = []
     for path in sorted(song.dir.glob("lyrics.*")):
         name = path.name
-        if name in (LYRICS, WORDS) or path_problem(ref, name) or not inside(song, path):
+        if (name in (LYRICS, WORDS, PROMPTER_NAME) or path_problem(ref, name)
+                or not inside(song, path)):
             continue
         cues, broken = _cues(song, path)
         if not cues and not broken:
@@ -107,20 +112,8 @@ def _read_note(note: str) -> dict | None:
 
 def _recording(song: Song, count_in: float, timed_on: dict | None) -> dict:
     """Pairs of (second in the recording, second in the show). One pair is a plain shift."""
-    try:
-        from ...align import load_align, smooth_anchors  # numpy: only when there is a map
-        path = inside(song, song.path("practice", "align.yaml"))
-        timeline = song.timeline()
-        anchors = smooth_anchors(load_align(path).anchors, timeline) if path else []
-        # The edges and the bar lines are plenty for words.
-        kept = [a for i, a in enumerate(anchors) if a.beat == 1.0 or i in (0, len(anchors) - 1)]
-        pairs = [[round(float(a.at), 3), round(a.grid_seconds(timeline) + count_in, 3)]
-                 for a in kept]
-        if pairs and all(a[0] < b[0] and a[1] < b[1]
-                         for a, b in zip(pairs, pairs[1:], strict=False)):
-            return {"pairs": pairs, "how": "measured"}
-    except (OSError, ValueError, TypeError, AttributeError, OverflowError, yaml.YAMLError):
-        log.warning("%s: practice/align.yaml cannot be used", ref_of(song))
+    if pairs := recording_clock(song, count_in):
+        return {"pairs": pairs, "how": "measured"}
     if timed_on and timed_on["bar1"] is not None:
         return {"pairs": [[timed_on["bar1"], round(count_in, 3)]], "how": "saved"}
     return {"pairs": [[0.0, round(count_in, 3)]], "how": "guess"}
@@ -339,3 +332,72 @@ def put_words(body: Words, song: SongDep, store: StoreDep, user: CurrentUser) ->
     row = store.write(ref, WORDS, text.encode("utf-8"), author=user.name,
                       base_version=body.base_version, note="The words")
     return {"version": row.sha256, "text": text}
+
+
+# ── the teleprompter ─────────────────────────────────────────────────────
+@router.get("/teleprompter")
+def get_teleprompter(song: SongDep, store: StoreDep, _user: CurrentUser) -> dict:
+    """`lines`, each with the `parts` it can be cut at: `[{word, start, end, text}]`. `word` is how
+    many words come before it, which is how a new line is asked for."""
+    ref = ref_of(song)
+    with store.lock(ref):       # the lines and the version they are of
+        version = store.version(ref, LYRICS)
+        path = inside(song, song.path(LYRICS))
+        cues = _cues(song, path)[0] if version and path else []
+        by_hand = bool(chosen(store, song, ref))
+        starts = starts_of(store, song, ref, cues) if cues else []
+    timeline = song.timeline()
+    count_in = timeline.count_in_seconds
+    return {"lyrics": version, "by_hand": by_hand, "lines": _prompter_shape(cues, starts),
+            "count_in": round(count_in, 3), "bar_seconds": round(timeline.bar_length_seconds(1), 6),
+            "recording": _recording(song, count_in, _timed_on(store, ref, version))}
+
+
+def _prompter_shape(cues: list[LyricLine], starts: list[int]) -> list[dict]:
+    words = cues_of.words_of(cues)
+    cuts, at = set(starts), 0
+    for cue in cues:
+        cuts.add(at)
+        at += len(cue.text.split())
+    edges = [*sorted(n for n in cuts if n < len(words)), len(words)]
+    lines: list[dict] = []
+    for a, b in zip(edges, edges[1:], strict=False):
+        part = {"word": a, "start": words[a].start, "end": words[b - 1].end,
+                "text": " ".join(w.text for w in words[a:b])}
+        if a in starts or not lines:
+            lines.append({"start": part["start"], "end": part["end"], "parts": [part]})
+        else:
+            lines[-1]["parts"].append(part)
+            lines[-1]["end"] = part["end"]
+    return lines
+
+
+class PrompterLines(BaseModel):
+    #: The version of the lyrics these positions were counted in.
+    lyrics: str
+    starts: list[int] = Field(max_length=MAX_CUES)
+
+
+@router.put("/teleprompter")
+def put_teleprompter(body: PrompterLines, song: SongDep, store: StoreDep,
+                     user: CurrentUser) -> dict:
+    ref = ref_of(song)
+    with store.lock(ref):
+        version = store.version(ref, LYRICS)
+        if version != body.lyrics:
+            raise ApiError(409, "changed", "The lyrics were changed meanwhile. The lines are shown "
+                                           "as they are now: choose again.")
+        cues = _cues(song, inside(song, song.path(LYRICS)))[0]
+        store.write(ref, PROMPTER_NAME, as_file(cues, body.starts), author=user.name,
+                    base_version=store.version(ref, PROMPTER_NAME), note="Teleprompter lines")
+    return get_teleprompter(song, store, user)
+
+
+@router.delete("/teleprompter")
+def reset_teleprompter(song: SongDep, store: StoreDep, user: CurrentUser) -> dict:
+    """Let the site choose the lines again."""
+    ref = ref_of(song)
+    with store.lock(ref):
+        if (version := store.version(ref, PROMPTER_NAME)) is not None:
+            store.remove(ref, PROMPTER_NAME, author=user.name, base_version=version)
+    return get_teleprompter(song, store, user)

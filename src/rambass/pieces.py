@@ -451,7 +451,7 @@ def _lyrics(song: Song) -> _Found:
         fields={"count_in_bars": song.count_in_bars, **_tempo_fields(song)},
         outputs=_outputs(song, [
             (path if cues or broken else None, "Lyrics"),
-            *((p, "Lyrics draft, not checked") for p in drafts),
+            *((p, "Lyrics draft, not checked") for p in drafts if not cues),
             *((p, f"Other lyrics file {p.name}") for p in alternatives),
             (words if waiting else None, "The words, not timed yet"),
             (song.stem_path("vocals"), "Vocals from the recording"),
@@ -477,6 +477,10 @@ def _lyrics(song: Song) -> _Found:
         found.state = "complete"
         found.summary = f"{len(cues)} timed line{'' if len(cues) == 1 else 's'}."
         found.next_action = "Watch the words against the song, then mark it as done."
+        if path.name == "lyrics.srt" and any(
+                [c.text for c in cues] == [c.text for c in _cues(song, p)[0]] for p in drafts):
+            found.summary += " The computer wrote them, and nobody has corrected them yet."
+            found.next_action = "Listen and correct the words, then mark it as done."
         length = _audio(base)[1] if base else None
         if length is not None:
             length += song.timeline().count_in_seconds

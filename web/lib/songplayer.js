@@ -5,7 +5,7 @@ import { waveform } from './waveform.js';
 import { songMedia } from './outputs.js';
 import { countInSeconds, rulerBar, markedBar1 } from './clock.js';
 import { songPath } from '../api.js';
-import { recordings } from '../editors/arrangement.js';
+import { theSound } from '../editors/arrangement.js';
 import { makeGrid, signature, toBar, toBeats } from '../editors/arrangement-rules.js';
 
 /** Beats <-> seconds in this file, or null where one steady tempo does not hold. `known` is what
@@ -63,7 +63,7 @@ export function songPlayer(first, ctx) {
 
   function update(next) {
     song = next;
-    const found = recordings(song)[0] || null;
+    const found = theSound(song, 'render');
     el.hidden = !found;
     if (found && (found.path !== output?.path || found.sha256 !== output?.sha256 || found.shift !== output?.shift)) {
       player?.media.pause(); picture?.destroy();

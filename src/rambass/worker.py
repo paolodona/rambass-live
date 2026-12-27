@@ -218,7 +218,9 @@ WORKER_KINDS: dict[str, WorkerKind] = {
         needs=_draft_needs,
         inputs=lambda song: _there(song, song.stem_path("vocals") or song.source_path(),
                                    _words(song)),
-        outputs=lambda _song, _params: [Output("lyrics.draft.srt")],
+        # A worker from before the word times makes only the draft.
+        outputs=lambda _song, _params: [Output("lyrics.draft.srt"),
+                                        Output("lyrics-heard.yaml", required=False)],
         argv=_draft_argv,
         params={"model": ("medium", "small", "large-v3")},
     ),
@@ -250,25 +252,32 @@ def _has(*modules: str) -> bool:
 
 
 def abilities(folder: Path, config: Path | None = None,
-              probe: Callable[[Path, Path | None], str] | None = None) -> dict[str, str]:
+              probe: Callable[[Path, Path | None], str] | None = None,
+              only: list[str] | None = None) -> dict[str, str]:
     """`{kind: ""}` for what works here and `{kind: "why not"}` for the rest, in words for the
-    band. The drum plug-in is asked to play a bar: it loads happily with its licence expired."""
+    band. The drum plug-in is asked to play a bar: it loads happily with its licence expired.
+    `only`: this one offers these kinds and says nothing about the others."""
+    if unknown := sorted(set(only or ()) - set(WORKER_KINDS)):
+        raise ProjectError(f"there is no work called {unknown[0]}; there is "
+                           f"{', '.join(WORKER_KINDS)}")
+    wanted = only or list(WORKER_KINDS)
     try:
         ffmpeg_path()
         ffmpeg = ""
     except AudioError:
         ffmpeg = NO_FFMPEG
     missing = "The {} is not installed on Paolo's computer."
-    return {
+    found = {
         "stems": ffmpeg or ("" if _has("demucs") else missing.format("program that splits "
                                                                      "recordings")),
         "drums_transcribe": ffmpeg or ("" if _has("librosa") else missing.format(
             "program that writes out drums")),
-        "drums_render": (probe or play_a_bar)(folder, config),
+        "drums_render": (probe or play_a_bar)(folder, config) if "drums_render" in wanted else "",
         "lyrics_draft": ffmpeg or ("" if _has("faster_whisper", "whisper") else missing.format(
             "program that listens for words")),
         "video": ffmpeg,
     }
+    return {kind: why for kind, why in found.items() if kind in wanted}
 
 
 def play_a_bar(folder: Path, config: Path | None = None) -> str:
@@ -768,7 +777,7 @@ def _sha(path: Path) -> str:
 
 def run_worker(login: Callable[[], tuple[str, str]], *, folder: Path | None = None,
                config: Path | None = None, say: Callable[[str], None] = print,
-               once: bool = False, check: bool = False) -> int:
+               once: bool = False, check: bool = False, only: list[str] | None = None) -> int:
     folder = Path(folder or default_folder()).expanduser().resolve()
     if any((parent / "songs").is_dir() and parent.name != "job"
            for parent in (folder, *folder.parents)):
@@ -777,7 +786,7 @@ def run_worker(login: Callable[[], tuple[str, str]], *, folder: Path | None = No
     client = None if check else Client(*login())
     with _only_one(folder):
         say("Looking at what this PC can do...")
-        kinds = abilities(folder, config)
+        kinds = abilities(folder, config, only=only)
         for name, why in kinds.items():
             say(f"  {'yes' if not why else 'no ':<4} {WORKER_KINDS[name].title}"
                 f"{f': {why}' if why else ''}")

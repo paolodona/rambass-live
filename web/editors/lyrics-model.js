@@ -112,20 +112,70 @@ const put = (cues, i, change) => cues.map((c, k) => (k === i ? { ...c, ...change
 const estimate = (c) => Math.min(4000, Math.max(1000, words(c.text).length * 350));
 
 /** Long lines (a draft made by the computer has whole sentences) as short phrases. */
-export function shorten(cues) {
+export function shorten(cues, heard = []) {
   return cues.flatMap((c) => {
     const parts = phrases(c.text);
     if (parts.length < 2) return [c];
     const times = isTimed(c) && c.end !== null ? share(c.start, c.end, parts) : null;
+    let said = 0;
+    if (times) parts.forEach((part, k) => {
+      const at = k ? sungAt(c, said, heard) : null; said += words(part).length;
+      if (at !== null && at > times[k - 1][0] + SHORTEST && at < times[k][1] - 1) { times[k][0] = at; times[k - 1][1] = at - 1; }
+    });
     return parts.map((text, i) => line(text, times ? times[i][0] : i ? null : c.start, times ? times[i][1] : null,
       !i && c.para ? { para: true } : {}));
   });
 }
 
-export function splitAt(cues, i, at) {
+// ── where a word is sung ─────────────────────────────────────────────────
+const bare = (w) => w.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '');
+/** When word `k` of a timed line is sung, from what the computer heard: `heard` is
+ *  [{start, end, text}] in milliseconds of the show. A word somebody corrected takes the time of the
+ *  one it replaced; one that was never heard is placed between its neighbours. null: not known. */
+export function sungAt(c, k, heard) {
+  if (!isTimed(c) || !heard?.length) return null;
+  const mine = words(c.text); const end = c.end ?? c.start + HOLD;
+  // A line may have been moved a little by hand, so look around it, and let the words decide.
+  const near = heard.filter((w) => w.end > c.start - 700 && w.start < end + 700);
+  if (!near.length || k < 1 || k >= mine.length) return null;
+  // The longest run of words both have, in order. Close in time breaks ties: a refrain says the
+  // same word again and again.
+  const n = mine.length; const m = near.length;
+  const inside = (w) => (w.start >= c.start - 150 && w.start < end ? 0.1 : 0);
+  const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  for (let a = n - 1; a >= 0; a -= 1) {
+    for (let b = m - 1; b >= 0; b -= 1) {
+      const same = bare(mine[a]) && bare(mine[a]) === bare(near[b].text);
+      score[a][b] = Math.max(score[a + 1][b], score[a][b + 1], same ? score[a + 1][b + 1] + 1 + inside(near[b]) : 0);
+    }
+  }
+  const pairs = [];
+  for (let a = 0, b = 0; a < n && b < m;) {
+    const same = bare(mine[a]) && bare(mine[a]) === bare(near[b].text);
+    if (same && score[a][b] === score[a + 1][b + 1] + 1 + inside(near[b])) { pairs.push([a, b]); a += 1; b += 1; }
+    else if (score[a][b] === score[a + 1][b]) a += 1; else b += 1;
+  }
+  const hit = pairs.find(([a]) => a === k);
+  let at;
+  if (hit) at = near[hit[1]].start;
+  else {
+    const p = pairs.findLast(([a]) => a < k); const q = pairs.find(([a]) => a > k);
+    const between = near.slice(p ? p[1] + 1 : 0, q ? q[1] : m).filter((w) => w.start >= c.start - 150 && w.start < end);
+    const from = p ? p[0] + 1 : 0; const to = q ? q[0] : n;
+    if (between.length) at = between[Math.min(between.length - 1, Math.round(((k - from) * between.length) / (to - from)))].start;
+    else if (p && q) at = near[p[1]].end + ((near[q[1]].start - near[p[1]].end) * (k - from)) / (to - from);
+    else return null;
+  }
+  return at > c.start + SHORTEST && at < end - SHORTEST ? Math.round(at) : null;
+}
+
+/** Cut line `i` at the cursor. The second half starts when its first word is sung, where that is
+ *  known, and by its share of the words where it is not. */
+export function splitAt(cues, i, at, heard = []) {
   const c = cues[i]; const a = c.text.slice(0, at).trim(); const b = c.text.slice(at).trim();
   if (!a || !b) return cues;
-  const times = isTimed(c) && c.end !== null ? share(c.start, c.end, [a, b]) : [[c.start, c.end], [null, null]];
+  const sung = sungAt(c, words(a).length, heard);
+  const times = sung !== null && c.end !== null ? [[c.start, sung - 1], [sung, c.end]] : isTimed(c) && c.end !== null ? share(c.start, c.end, [a, b]) : [[c.start, c.end], [null, null]];
   return [...cues.slice(0, i), { ...c, text: a, start: times[0][0], end: times[0][1] }, line(b, ...times[1]), ...cues.slice(i + 1)];
 }
 /** Where "Split" cuts when nobody put a cursor in the text: the middle word, not after a weak one. */

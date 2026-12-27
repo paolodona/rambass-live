@@ -8,7 +8,6 @@ import { cardFor } from '../cards/index.js';
 import { primaryAction, cardSignature } from '../screens/song.js';
 import { takesBack } from '../lib/history.js';
 import { markedBar1 } from '../lib/clock.js';
-import { comments } from '../lib/comments.js';
 import { problem } from '../lib/ui.js';
 import { drafts } from '../lib/drafts.js';
 
@@ -87,24 +86,11 @@ test('bar 1 marked by ear counts for the recording and its stems, not for the ba
   assert.equal(markedBar1(null), undefined);
 });
 
-test('a comment or a claim does not redraw a card, a new file does', () => {
+test('a claim does not redraw a card, a new file does', () => {
   const page = song(); const piece = page.pieces[4];
   const before = cardSignature(piece, page);
-  assert.equal(cardSignature({ ...piece, claimed_by: 'x', comments: [1] }, page), before);
+  assert.equal(cardSignature({ ...piece, claimed_by: 'x' }, page), before);
   assert.notEqual(cardSignature({ ...piece, fingerprint: 'new' }, page), before);
-});
-
-test('comments: hostile text stays text, only mine can be deleted, typing is kept', () => {
-  installDom();
-  const page = song();
-  const piece = { key: 'drums', title: 'Drums', comments: [{ id: 1, text: HOSTILE, author: 'Luca', mine: false }, { id: 2, text: 'ok', author: 'Anna', mine: true }] };
-  drafts.set(`${page.ref}.drums.comment`, 'half a sent');
-  const el = comments(piece, page, ctx());
-  assert.equal(el.querySelectorAll('img').length, 0);
-  assert.ok(el.textContent.includes(HOSTILE));
-  assert.equal(el.querySelectorAll('button').filter((b) => b.textContent === 'Delete').length, 1);
-  assert.equal(el.querySelector('textarea').value, 'half a sent');
-  drafts.clear(`${page.ref}.drums.comment`);
 });
 
 test('a refused facts save keeps the typed text and says who was first', async () => {

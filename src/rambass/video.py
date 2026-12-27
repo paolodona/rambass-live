@@ -48,7 +48,9 @@ DEFAULT_STYLE = {
     "height": 1080,
     "fps": 30,
     "font": "DejaVu Sans",
-    "font_size": 96,
+    # Two to five words at a time, read from the back of the room (Paolo, 2026-12-27: "short big
+    # bold fonts"). About twenty letters fit across; a longer phrase takes two rows.
+    "font_size": 140,
     "primary": "&H00FFFFFF",     # ASS colours are &HAABBGGRR
     "outline": "&H00101010",
     "back": "&H80000000",
@@ -312,7 +314,7 @@ def render_video(
 CARD_STYLE = {
     **DEFAULT_STYLE,
     # The title is the only thing on screen, so it can be much bigger than a
-    # lyric line. 96 pt is the floor for lyrics; a card has no competition.
+    # lyric line.
     "font_size": 150,
     "subtitle_size": 60,
     "alignment": 5,

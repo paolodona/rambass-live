@@ -205,7 +205,7 @@ class JobRun:
         return load_song(target)
 
     def save(self, song: Song | None = None, *paths: str,
-             data: dict[str, bytes] | None = None) -> None:
+             data: dict[str, bytes] | None = None, note: str = "") -> None:
         """Put `paths` of the working copy `song`, and `data` ({path: bytes}), into the song.
         All or nothing as far as other people's changes go."""
         contents: dict[str, bytes | Path] = dict(data or {})
@@ -229,7 +229,7 @@ class JobRun:
             for path, content in contents.items():
                 row = self.store.write(self.ref, path, content, author=self.author, source="job",
                                        base_version=self.store.version(self.ref, path),
-                                       note=KINDS[self.kind].title)
+                                       note=note or KINDS[self.kind].title)
                 self._before[row.path] = _stat(base / path)
             _merge_stamps(self.store, self.ref, stamps, self.author)
             self._before[STAMPS] = _stat(base / STAMPS)
@@ -350,6 +350,8 @@ class Jobs:
         for name, kind in KINDS.items():
             why = _say_what(song, kind) or self.cannot(name)
             out[name] = {"title": kind.title, "where": kind.place, "can": not why, "why": why}
+            if kind.place == "worker":
+                out[name]["worker"] = self.worker(name)
         return out
 
     def cancel(self, job_id: str) -> Job:
@@ -493,18 +495,32 @@ class Jobs:
 
     # the PC -------------------------------------------------------------------------------
 
-    def worker(self) -> dict:
-        """`{online, last_seen}`, and what it said it cannot do."""
+    def _workers(self) -> list[tuple[Worker, dict[str, str]]]:
+        """The programs that do heavy work, the one that does most kinds first: Paolo's PC, and
+        perhaps a listener on the server that only writes lyrics (docs/worker.md). Of two that
+        offer the same, the one seen last counts: a new PC in the place of an old one."""
         with Session(self.engine) as db:
-            row = db.exec(select(Worker).order_by(col(Worker.seen).desc())).first()
-        if row is None:
-            return {"online": False, "last_seen": None, "cannot": {}}
-        return {"online": time.time() - row.seen < ONLINE_S, "last_seen": row.last_seen_at,
-                "cannot": {k: why for k, why in json.loads(row.kinds).items() if why}}
+            rows = db.exec(select(Worker).order_by(col(Worker.seen).desc())).all()
+        found: dict[frozenset, tuple[Worker, dict[str, str]]] = {}
+        for row in rows:
+            kinds = json.loads(row.kinds)
+            found.setdefault(frozenset(kinds), (row, kinds))
+        return sorted(found.values(), key=lambda one: -len(one[1]))
+
+    def worker(self, kind: str | None = None) -> dict:
+        """`{online, last_seen}` of the PC, or of whoever would do `kind` first."""
+        able = [row for row, kinds in self._workers() if kind is None or kinds.get(kind) == ""]
+        if kind is not None:
+            able.sort(key=lambda row: -row.seen)
+        if not able:
+            return {"online": False, "last_seen": None}
+        return {"online": time.time() - able[0].seen < ONLINE_S,
+                "last_seen": able[0].last_seen_at}
 
     def cannot(self, kind: str) -> str:
-        """Why the PC cannot do this kind, when it said so. One nobody has seen yet may well."""
-        return self.worker()["cannot"].get(kind, "") if kind in WORKER_KINDS else ""
+        """Why nobody can do this kind, when they said so. One nobody has seen yet may well."""
+        said = [kinds[kind] for _row, kinds in self._workers() if kind in kinds]
+        return "" if kind not in WORKER_KINDS or not said or "" in said else said[0]
 
     def hello(self, worker: str, kinds: dict[str, str]) -> None:
         with self._change() as db:
@@ -521,6 +537,10 @@ class Jobs:
                 rows = db.exec(select(Job).where(
                     Job.place == "worker", col(Job.kind).in_(able), col(Job.state).in_(OPEN)
                 ).order_by(text("rowid"))).all()
+                splitting = set(db.exec(select(Job.ref).where(
+                    Job.kind == "stems", col(Job.state).in_(OPEN))).all())
+                # The words are heard best on the voice alone, so they wait for the split.
+                rows = [r for r in rows if r.kind != "lyrics_draft" or r.ref not in splitting]
                 row = next((r for r in rows if r.worker == worker), None) or next(
                     (r for r in rows if r.state == "waiting"), None)
                 if row is None:
@@ -806,6 +826,15 @@ def _place(module: Any) -> None:
         AT_START.append(module.at_start)
 
 
+def _lyrics(module: Any) -> None:
+    register(module.KIND, module.make, "Make the lyrics files", needs=module.needs,
+             fields=module.FIELDS)
+    if module.on_change not in WATCHERS:
+        WATCHERS.append(module.on_change)
+    if module.at_start not in AT_START:
+        AT_START.append(module.at_start)
+
+
 def _reaper(module: Any) -> None:
     register(module.KIND, module.make, "Make the Reaper project", needs=module.needs)
     if module.on_change not in WATCHERS:
@@ -819,7 +848,7 @@ def _reaper(module: Any) -> None:
 #: map is fitted before the drums are placed by it.
 OTHERS: dict[str, Callable[[Any], None]] = {"drum_jobs": _drums, "pedal_jobs": _pedal,
                                             "align_jobs": _align, "place_jobs": _place,
-                                            "reaper_jobs": _reaper}
+                                            "lyrics_jobs": _lyrics, "reaper_jobs": _reaper}
 
 
 def _load_the_others() -> None:

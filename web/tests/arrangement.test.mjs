@@ -166,3 +166,15 @@ test('the facts form says what a new count-in costs before it is saved', async (
   assert.match(el.textContent, /If you save this:.*2\.0 seconds too early/);
   drafts.clear('a/01-b.facts');
 });
+
+test('the tools by ear play the original, and the backing track only where there is no original', async () => {
+  const { theSound } = await import('../editors/arrangement.js');
+  const { createState } = await import('./dev-fixtures.mjs');
+  const page = createState().page('tutti-in-fila/09-manlio');
+  const out = (path, clock) => ({ path, label: path, kind: 'audio', sha256: path, clock });
+  const song = (...outputs) => ({ ...page, recording: null, pieces: [{ key: 'facts', outputs }] });
+  const base = out('render/manlio.wav', 'show'); const rec = out('source/a.wav', 'recording'); const vox = out('stems/vocals.wav', 'recording');
+  assert.equal(theSound(song(vox, base, rec)).path, 'source/a.wav');
+  assert.equal(theSound(song(vox, base)).path, 'render/manlio.wav');
+  assert.equal(theSound(song(out('render/click.wav', 'show'))), null);
+});

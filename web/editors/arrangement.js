@@ -19,10 +19,12 @@ const TABS = [['tempo', 'Tempo'], ['bar1', 'Bar 1'], ['last', 'Last bar'], ['sec
 const measured = (facts) => Number(facts.bpm) > 0 && Number(facts.bpm) !== 120;   // 120 is what a new song starts with
 const lines = (list) => list.map((s) => h('span', { class: 'line' }, s));
 
-/** The recordings to work on, the likeliest first: the backing track, then the original. */
-export function recordings(song) {
-  const rank = (o) => (/^render\//.test(o.path) ? 0 : /^source\//.test(o.path) ? 1 : 2);
-  return songMedia(song).filter((o) => o.kind === 'audio' && !/^render\/(sticks|click)\b/.test(o.path)).sort((a, b) => rank(a) - rank(b));
+/** What the tools play: the original recording. A song without one is worked out on its backing
+ *  track, or on whatever there is. Not a choice: tempo, bar 1 and the sections are heard best where
+ *  the whole band plays. */
+export function theSound(song, first = 'source') {
+  const rank = (o) => (o.path.startsWith(`${first}/`) ? 0 : /^(render|source)\//.test(o.path) ? 1 : 2);
+  return songMedia(song).filter((o) => o.kind === 'audio' && !/^render\/(sticks|click)\b/.test(o.path)).sort((a, b) => rank(a) - rank(b))[0] || null;
 }
 
 export function byEar(first, firstCtx) {
@@ -187,13 +189,9 @@ export function byEar(first, firstCtx) {
   const press = (label, on, run_, key) => button(label, { class: 'small', 'aria-pressed': String(on), 'data-focus': key, onclick: run_ });
   fill(where, h('strong', {}, ''), h('span', {}, ''));
   function drawTop() {
-    const all = recordings(song);
-    const select = h('select', { 'data-focus': 'ear-file', onchange: () => open(all[Number(select.value)]) },
-      all.map((o, i) => h('option', { value: i, selected: st.output && o.path === st.output.path }, o.label)));
     const step = (label, say, by) => button(label, { class: 'small', 'aria-label': say, 'data-focus': `ear-${say}`, onclick: () => ear.seek(Math.max(0, g.timeAt(Math.round(g.beatAt(ear.now)) + by()))) });
     keepFocus(top, () => fill(top,
-      all.length ? h('label', { class: 'pick' }, 'Listen to', select)
-        : h('p', { class: 'quiet' }, 'There is no recording of this song here yet: one can be uploaded above. Without it you still have the click, and you can tap along to the song playing somewhere else.'),
+      !st.output && h('p', { class: 'quiet' }, 'There is no recording of this song here yet: one can be uploaded above. Without it you still have the click, and you can tap along to the song playing somewhere else.'),
       st.output && pitchLine(ref, st.output) && h('p', { class: 'quiet' }, pitchLine(ref, st.output)),
       st.info.tempo_changes.length > 0 && h('p', { class: 'notice' }, 'The tempo changes inside this song. The click and the bars here only work with one tempo, so they are off.'),
       status));
@@ -464,11 +462,11 @@ export function byEar(first, firstCtx) {
     /** The card was drawn again: the newest song, and the page that shows it. */
     update(next, nextCtx) {
       ctx = nextCtx;
-      if (next.version !== song.version || JSON.stringify(recordings(next)) !== JSON.stringify(recordings(song))) {
+      if (next.version !== song.version || JSON.stringify(theSound(next)) !== JSON.stringify(theSound(song))) {
         slot.replaceChildren(); take(next);
         // The same file at another pitch is another copy: fetch it.
-        const now = st.output && recordings(next).find((o) => o.path === st.output.path);
-        if (now && now.shift !== st.output.shift) again(now);
+        const now = theSound(next);
+        if (now && st.output && now.path === st.output.path) { if (now.shift !== st.output.shift) again(now); } else if (now) open(now);
       } else song = next;
     },
     attach() {
@@ -485,7 +483,7 @@ export function byEar(first, firstCtx) {
     async start() {
       stopped = false; solo(ear);
       try { st.info = await ctx.api(`${songPath(ref)}/arrangement`); } catch (err) { fill(slot, problem(err)); }
-      st.output = recordings(song)[0] || null;
+      st.output = theSound(song);
       st.tab = firstTab();
       await open(st.output);
     },
