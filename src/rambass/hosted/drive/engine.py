@@ -48,6 +48,7 @@ from .client import (
     check_service_account,
 )
 from .models import DriveFile, DriveFolder, DriveSeen, DriveState
+from .publish import publish
 from .secrets import SERVICE_ACCOUNT, TOKEN, Secrets
 
 log = logging.getLogger("live.drive")
@@ -101,6 +102,7 @@ class DriveSync:
         self.problems: dict[str, str] = {}  # side -> code
         self._force_full = self._force_poll = self._force_scan = True
         self._last_scan = self._last_root = self._last_tidy = float("-inf")
+        self._last_publish = self._last_checked_show = float("-inf")
         #: Told the ref of a song when one of its files got another name or place in Drive.
         self.on_names: list[Callable[[str], None]] = []
         self._names: dict[str, set[tuple[str, str, str]]] | None = None
@@ -128,7 +130,7 @@ class DriveSync:
         """Somebody pressed "Check now", or just repaired something: no waiting."""
         self._paused.clear()
         self._force_full = self._force_poll = self._force_scan = True
-        self._last_root = float("-inf")
+        self._last_root = self._last_publish = self._last_checked_show = float("-inf")
         with Session(self.engine) as db:
             for link in db.exec(select(DriveFile).where(DriveFile.state == "failed")):
                 link.next_try = 0
@@ -261,6 +263,18 @@ class DriveSync:
             self._settle_all()
         finally:
             self._tell_names()
+        self._guard(self._publish, self.writer())
+
+    def _publish(self, writer: DriveClient) -> None:
+        """The show for the player, once a minute at most: it reads every song."""
+        now = self.clock()
+        if self.root_id is None or now - self._last_publish < POLL_S:
+            return
+        self._last_publish = now
+        check = now - self._last_checked_show >= FULL_S
+        publish(self, writer, check=check)
+        if check:
+            self._last_checked_show = now
 
     def _tell_names(self) -> None:
         """A Reaper project points at files by the names they have in Drive."""

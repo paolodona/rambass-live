@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 from types import SimpleNamespace
@@ -213,6 +215,47 @@ def test_an_album_folder_somebody_put_something_in_is_left_alone(live):
     assert not live.drive.items[album].trashed and not theirs.trashed
 
 
+# the show for the player -----------------------------------------------------------------
+
+
+def shown(rig):
+    return json.loads(rig.drive.find("Rambass Live", "Show", "gig.json").data)
+
+
+def test_the_player_finds_the_show_and_all_its_files_in_drive(live):
+    show = shown(live)
+    assert show["setlist"] == "gig"
+    where = {d["sha256"]: d["path"] for d in show["drive"]}
+    for song in show["songs"]:
+        for role, file in song["files"].items():
+            found = live.drive.find("Rambass Live", *where[file["sha256"]].split("/"))
+            assert hashlib.sha256(found.data).hexdigest() == file["sha256"], role
+    superman = show["songs"][0]["files"]
+    assert where[superman["backing"]["sha256"]] == "Songs/01 Superman/Audio/superman.wav"
+    # The sticks are made by the site and are in no song folder, so they go up beside the list.
+    assert where[superman["count"]["sha256"]].startswith("Show/")
+
+
+def test_the_show_is_sent_again_only_when_something_in_it_changed(live):
+    first = live.drive.find("Rambass Live", "Show", "gig.json")
+    stamp, made, names_ = first.stamp, shown(live)["made"], live.drive.listing(
+        live.drive.find("Rambass Live", "Show"))
+    live.run()
+    assert first.stamp == stamp
+    set_order(live, MANLIO, SUPERMAN)
+    live.run()
+    assert live.drive.find("Rambass Live", "Show", "gig.json").id == first.id
+    assert [s["title"] for s in shown(live)["songs"]] == ["Manlio", "Superman"]
+    assert shown(live)["made"] >= made
+    assert live.drive.listing(live.drive.find("Rambass Live", "Show")) == names_
+
+
+def test_a_show_list_somebody_deleted_is_made_again(live):
+    live.drive.person_deletes(live.drive.find("Rambass Live", "Show", "gig.json"))
+    live.run(seconds=3601)  # what is there is looked at once an hour
+    assert shown(live)["setlist"] == "gig"
+
+
 # up -----------------------------------------------------------------------------------------
 
 
@@ -283,7 +326,13 @@ def small_pieces(monkeypatch):
     monkeypatch.setattr(drive_client, "CHUNK", 256 * 1024)
 
 
-def test_a_big_file_goes_up_in_pieces(live, small_pieces):
+@pytest.fixture
+def no_show(monkeypatch):
+    """For the tests that count uploads: the show list is one more."""
+    monkeypatch.setattr("rambass.hosted.drive.engine.publish", lambda *_a, **_k: None)
+
+
+def test_a_big_file_goes_up_in_pieces(no_show, live, small_pieces):
     data = os.urandom(256 * 1024 * 3 + 17)
     live.write("render/manlio.wav", data)
     live.drive.log.clear()
@@ -292,7 +341,8 @@ def test_a_big_file_goes_up_in_pieces(live, small_pieces):
     assert live.drive.log.count(("PUT", "/upload/session")) == 4
 
 
-def test_a_restart_in_the_middle_of_an_upload_goes_on_where_it_was(live, small_pieces):
+def test_a_restart_in_the_middle_of_an_upload_goes_on_where_it_was(no_show, live,
+                                                                    small_pieces):
     data = os.urandom(256 * 1024 * 4)
     live.write("render/manlio.wav", data)
     puts = {"n": 0}

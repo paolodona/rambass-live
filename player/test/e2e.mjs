@@ -16,7 +16,7 @@ const log = () => (existsSync(path.join(data, 'log.txt')) ? readFileSync(path.jo
 const kill = (pid) => { try { process.kill(pid, 'SIGKILL'); } catch { /* gone already */ } };
 const step = (t) => console.log(`${((Date.now() - began) / 1000).toFixed(1)} s  ${t}`); const began = Date.now();
 
-const app = await _electron.launch({ args: [here, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), file], env: { ...process.env, RAMBA_PLAYER_DATA: data } });
+const app = await _electron.launch({ args: [here, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), file], env: { ...process.env, RAMBA_PLAYER_DATA: data, RAMBA_PLAYER_NO_FOLLOW: '1' } });
 const page = (name) => app.windows().findLast((w) => w.url().endsWith(`/${name}.html`));
 const state = () => JSON.parse(readFileSync(path.join(data, 'state.json'), 'utf8'));
 const at = (index, phase) => until(`song ${index + 1} ${phase}`, () => { const s = state(); return s.index === index && s.phase === phase; });

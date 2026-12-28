@@ -2,7 +2,8 @@
 
 A Windows program for the mini PC on stage. It plays the whole show: sound, LED wall, teleprompter
 and the patch changes of the GX-100, and the guitarist's footswitch starts each song. The code is in
-`player/` (Electron). It never needs the network: a show is one file made by the site.
+`player/` (Electron). It never uses the network itself: a show comes from the site through the
+folder Google Drive syncs, or as one file.
 
 It replaces the verdict in [live-playback.md](live-playback.md) ("one Reaper session") for the gig
 itself. The show session in Reaper stays as the **backup**.
@@ -11,9 +12,10 @@ itself. The show session in Reaper stays as the **backup**.
 
 1. **Install it.** GitHub, Actions, the newest green "Player" run, `Ramba-Player-Setup`. Windows
    says it does not know the publisher (the program is not signed): More info, Run anyway.
-2. **Get the show.** On the site: Show, "Download for the player". Open that file in the player. It
-   is copied and every file is checked against its checksum. The first time it also listens to all
-   songs once, to give them the same loudness.
+2. **Get the show.** With Google Drive on the computer there is nothing to do: the player takes it
+   from the folder "Rambass Live" (see below). Without Drive: on the site, Show, "Download for the
+   player", and open that file in the player. Either way every file is checked against its checksum,
+   and the first time the player listens to all songs once, to give them the same loudness.
 3. **Choose** the sound card, the two screens and the pedal, and press the footswitch once so it is
    learned. The page says in words what still stands between you and the gig.
 4. **Get it ready for the gig.** See below.
@@ -54,6 +56,18 @@ in-ears. What follows from **one L/R pair**:
 
 A mini PC has **no battery**. The laptop runbook could survive a pulled plug; this cannot. A small
 UPS is part of the rig, not an extra.
+
+## Kept up to date
+
+The site keeps `Rambass Live/Show/<setlist>.json` current: the show as in a gig file, with where in
+the folder each file is (`hosted/drive/publish.py`; count-ins the site makes go up beside it). Drive
+for desktop brings it over, and once a minute, off stage, the player looks (`player/lib/follow.js`).
+For a newer one it takes the unchanged files from the show it has and only the changed ones from the
+folder, checks each against its checksum, and switches when all are there. Until then the old show
+stays in use and the page names what it is waiting for. The show before is kept.
+
+"Keep the show as it is" stops this, for after the last rehearsal. Choosing an earlier show by hand
+ticks it. Gig mode closes Drive, so let the page say "Up to date" before it.
 
 ## The count-in
 
@@ -116,9 +130,8 @@ mode. The check compares the two **before** that:
   was downloaded, and the show has to be downloaded again.
 * When all was right, that is remembered for this show, so after Drive is closed it still counts.
 
-It cannot see a changed tempo, section or pedal sound: those live on the site, not in Drive. After
-any change on the site, download the show again. If Drive streams its files, make Rambass Live
-available offline.
+A changed tempo, section or pedal sound is in the show list, so it comes in the same way. If Drive
+streams its files, make Rambass Live available offline.
 
 So, in this order: let Drive finish, run the check, "Get it ready for the gig", run it again.
 
@@ -224,8 +237,8 @@ media/      per song: backing.*, count.*, card.*, video.*
 ```
 
 **Bars become seconds here**, through `Timeline`, and nowhere in the player. Seconds count from the
-first click. So a changed tempo, count-in or text needs a new download, and nothing else. A file says
-with `at` where it starts.
+first click. So a changed tempo, count-in or text needs a new show (the next list, or a new download), and
+nothing else. A file says with `at` where it starts.
 
 ## What is missing, honestly
 

@@ -60,18 +60,23 @@ def gig_file(store: Store, chosen: str | None) -> tuple[ZipStream, str] | None:
         raise
 
 
-def describe(store: Store, show: Show, entries: list[Entry]) -> dict:
+def describe(store: Store, show: Show, entries: list[Entry],
+             sticks: list[tuple[Song, bytes]] | None = None) -> dict:
+    """`show.json`. The files to pack are added to *entries*; *sticks*, when given, gets the
+    count-ins made here, which are in no song folder."""
     try:
         programs = load_program_map(store.project)
     except (ProjectError, ValueError, KeyError, TypeError):
         programs = None
     used: list[tuple[Song, Path]] = []
-    songs = [_song(store, show, slot.song, slot.index, slot.found, programs, entries, used)
+    made = [] if sticks is None else sticks
+    songs = [_song(store, show, slot.song, slot.index, slot.found, programs, entries, used, made)
              for slot in show.slots]
     # The same show is the same id, whenever it is downloaded: the player keeps its levels by song
     # and knows a file it has already prepared.
     same = hashlib.sha256(json.dumps(songs, sort_keys=True).encode()).hexdigest()
-    return {"format": FORMAT, "id": same[:16], "name": show.setlist.name,
+    return {"format": FORMAT, "id": same[:16], "setlist": show.setlist.path.stem,
+            "name": show.setlist.name,
             "venue": show.setlist.venue, "date": show.setlist.date,
             "made": datetime.now(UTC).isoformat(timespec="seconds"), "songs": songs,
             "drive": _in_drive(store, used),
@@ -81,7 +86,7 @@ def describe(store: Store, show: Show, entries: list[Entry]) -> dict:
 
 def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Path],
           programs: ProgramMap | None, entries: list[Entry],
-          used: list[tuple[Song, Path]]) -> dict:
+          used: list[tuple[Song, Path]], sticks: list[tuple[Song, bytes]]) -> dict:
     ref = ref_of(song)
     folder = f"media/{number:02d}-{song.slug}"
     timeline = song.timeline()
@@ -118,6 +123,7 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
             data = dummy_count_in(timeline)
             name = f"{folder}/count.wav"
             entries.append(Entry.of(name, data))
+            sticks.append((song, data))
             files["count"] = {"path": name, "bytes": len(data),
                               "sha256": hashlib.sha256(data).hexdigest(), "at": 0}
     cues, _broken = _cues(song, inside(song, song.path(LYRICS)))
