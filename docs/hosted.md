@@ -134,6 +134,13 @@ longest ago going first (`drop_oldest`, called by `Room` when an upload needs th
 and other text 5 MB, pictures and anything else 50 MB, audio and video 2 GB. `song.yaml`, `provenance.yaml` and setlists may not use YAML references
 (`&a`, `*a`), and names in `song.yaml` (slug, `source.audio`, `source.backing_track`, `video.lyrics`) have to stay inside the song.
 
+## `/set.json`: the set, for anybody
+
+Not under `/api/v1` and no sign-in (`hosted/set_json.py`): the songs of `setlists/gig.yaml` in order, cut songs
+left out, with each one's shift, tunings (semitones from E standard), keys and tempo. It is for comparing with
+the practice tool's `/set.json`, which has the same shape (`rambass-set/1`). It names the fields it sends:
+never notes, people or files. `slug`s are not the same in the two apps, so compare by title too.
+
 ## API (`/api/v1`, JSON, cookie session, same-origin for writes)
 
 Errors are `{"error": "<code>", "message": "<plain sentence>"}`. A stale write is 409 `conflict` with
