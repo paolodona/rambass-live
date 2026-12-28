@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import yaml
 from hosted_helpers import MANLIO, TONNO
@@ -194,3 +196,23 @@ def test_a_longer_count_in_moves_every_word_with_it(client, store, settle):
     facts = {"base_version": client.get(API).json()["version"], "notes": "ciao"}
     client.patch(f"{API}/facts", json=facts)
     assert client.get(f"{API}/lyrics").json()["version"] == version
+
+
+def test_lyrics_changed_as_the_job_ends_still_reach_the_teleprompter(client, store, settle,
+                                                                     monkeypatch):
+    """The job has saved its lines and is not yet marked done: a change then must not be lost."""
+    kind = jobs_module.KINDS["lyrics_files"]
+    run, edited = kind.run, []
+
+    def run_then_edit(job):
+        message = run(job)
+        if not edited:
+            edited.append(True)
+            store.write(MANLIO, "lyrics.srt", lyrics.format_srt([LyricLine(9, 10, "Nuovo")])
+                        .encode(), author="Ada", base_version=store.version(MANLIO, "lyrics.srt"))
+        return message
+
+    monkeypatch.setitem(jobs_module.KINDS, "lyrics_files", replace(kind, run=run_then_edit))
+    save(client, SONG)
+    settle()
+    assert [c.text for c in read(store, PROMPTER_NAME)] == ["Nuovo"]
