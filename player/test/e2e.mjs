@@ -28,14 +28,19 @@ try {
   await until('the windows', () => ['control', 'engine', 'wall', 'prompter'].every(page));
   await until('the show in the window', async () => (await page('control').textContent('h1')) === 'The test show');
   await until('the loudness', () => existsSync(path.join(data, 'shows', '0123456789abcdef', 'levels.json')));
-  if (pictures) { await page('control').setViewportSize({ width: 1180, height: 1500 }); await page('control').screenshot({ path: path.join(pictures, 'player-control.png') }); }
-  step('the show is open and measured');
+  const menu = (title) => page('control').click(`nav >> text=${title}`);
+  await page('control').setViewportSize({ width: 1180, height: 820 });
+  for (const [title, id] of [['Set list', 'songs'], ['Shows', 'show'], ['Setup', 'setup'], ['Gig check', 'check'], ['Player', 'player']]) {
+    await menu(title); assert.equal((await page('control').textContent('nav [aria-current] span')), title);
+    if (pictures) await page('control').screenshot({ path: path.join(pictures, `player-control-${id}.png`) });
+  }
+  step('the show is open and measured, and every screen of the menu opens');
 
-  await page('control').click('text=Run the prerequisites check');
+  await menu('Gig check'); await page('control').click('text=Run the prerequisites check');
   await until('the prerequisites check', async () => /to put right|to look at|Ready for the gig/.test(await page('control').textContent('#check')), 90_000);
   const told = await page('control').textContent('#check'); assert.match(told, /No gap in the sound|gaps? in the sound/); step(`the prerequisites check: ${/\d+ gaps? in the sound|No gap in the sound/.exec(told)[0]}`);
   assert.match(told, /The show is whole: 6 files/); assert.match(told, /1 file not the same as in the show/); assert.match(told, /Due: Songs\/Test\/02 Due\/Audio\/backing\.wav/); step('one half synced file in the Drive folder was found');
-  if (pictures) await page('control').screenshot({ path: path.join(pictures, 'player-check.png'), fullPage: true });
+  if (pictures) { await page('control').setViewportSize({ width: 1180, height: 1500 }); await page('control').screenshot({ path: path.join(pictures, 'player-check.png') }); }
 
   // Out again, more than once: the key comes up in another window than it went down in.
   const off = () => until('off the stage', () => state().onStage === false, 8000);

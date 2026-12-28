@@ -21,6 +21,18 @@ itself. The show session in Reaper stays as the **backup**.
 4. **Get it ready for the gig.** See below.
 5. **Start the show.**
 
+The window has a menu on the left, and the header with "Start the show" stays on every screen:
+
+| screen | what is there |
+|---|---|
+| **Set list** | the songs, their volume, "Start here" |
+| **Shows** | open a show, an earlier one, Google Drive, "Keep the show as it is" |
+| **Setup** | sound card, the two screens, the pedal and footswitch |
+| **Gig check** | the prerequisites check, programs that could disturb, gig mode |
+| **Player** | the version, and a newer one |
+
+A number beside a screen counts what is to put right there (red), or else what to look at (amber).
+
 | | waiting | while a song plays |
 |---|---|---|
 | tap the footswitch | start the song | **nothing**, so a stray foot cannot stop the band |
@@ -88,7 +100,7 @@ The player plays the first of these a song has:
 
 ## The prerequisites check
 
-"Run the prerequisites check", under This computer. It takes about a minute, changes nothing, and is
+"Run the prerequisites check", on the screen Gig check. It takes about a minute, changes nothing, and is
 for the gig: while trying things out it is not needed, nothing runs by itself and the show starts
 without it. Run it after "Get it ready for the gig", with everything plugged in as it will be on stage.
 
@@ -120,8 +132,8 @@ During the show the engine goes on counting: a gap is written in the diary with 
 
 ### A new version of the player
 
-It never updates by itself. At home, with internet: "Look for a new version", at the bottom of the
-window, then "Install". It downloads from `live.rambass.com`, checks the file against the checksum the
+It never updates by itself. At home, with internet: "Look for a new version", on the screen
+Player, then "Install". It downloads from `live.rambass.com`, checks the file against the checksum the
 site gives, asks Windows, and opens again. Shows and settings stay. It is refused during a show. The
 first time, or on another computer: the page Show of the site, "Get Ramba Player".
 

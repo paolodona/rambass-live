@@ -23,7 +23,7 @@ try {
   const age = statSync(exe).ctimeMs;
   const app = await _electron.launch({ executablePath: exe, env: { ...process.env, RAMBA_PLAYER_DATA: data, RAMBA_PLAYER_SITE: `http://127.0.0.1:${server.address().port}` } });
   const page = await until('the window', () => app.windows().find((w) => w.url().endsWith('/control.html')), 30_000); const old = await app.evaluate(() => process.pid);
-  await page.click('text=Look for a new version'); await page.click('text=Install version 99.0.0');
+  await page.click('nav >> text=Player'); await page.click('text=Look for a new version'); await page.click('text=Install version 99.0.0');
   await until('the old one closed', () => !running().includes(old), 90_000); console.log('the old one closed');
   const next = await until('the new one opened', () => running().find((p) => p !== old), 180_000); await wait(5000);
   assert.ok(running().includes(next), 'and it stays open'); assert.notEqual(statSync(exe).ctimeMs, age, 'it is another file');

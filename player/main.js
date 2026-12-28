@@ -130,7 +130,7 @@ const ready = {};      // the page has said it is there
 function make(who) {
   const w = new BrowserWindow({
     title: { control: 'Ramba Player', wall: 'Wall', prompter: 'Teleprompter', engine: 'Sound' }[who], show: false, backgroundColor: '#000000',
-    ...(who === 'control' ? { width: 1180, height: 820, minWidth: 720, backgroundColor: '#130f2e' } : { frame: false, skipTaskbar: true, width: 960, height: 540 }),
+    ...(who === 'control' ? { width: 1180, height: 820, minWidth: 900, backgroundColor: '#130f2e' } : { frame: false, skipTaskbar: true, width: 960, height: 540 }),
     webPreferences: { preload: path.join(HERE, 'preload.cjs'), sandbox: true, contextIsolation: true, backgroundThrottling: false, devTools: !app.isPackaged, spellcheck: false },
   });
   windows[who] = w; born[who] = Date.now(); w.removeMenu?.(); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

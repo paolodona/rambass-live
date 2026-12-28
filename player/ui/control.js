@@ -1,10 +1,15 @@
 // The window for before the gig: open a show, choose the sound card, the screens and the pedal, get
-// Windows quiet, and start. While the show runs it is hidden.
+// Windows quiet, and start. One screen for each, picked in the menu on the left; the header with
+// what is still missing and the start button is on all of them. While the show runs it is hidden.
 import { h, fill } from '/shared/lib/dom.js';
 import { ready } from '/lib/ready.js';
+import { PAGES, badges, firstStop } from '/lib/pages.js';
 
 const { gig } = window; let s = null; let computer = null; let error = ''; let busy = ''; let learning = false; let foot = '';
-const body = h('main'); const head = h('header'); document.body.append(head, body);
+let page = null;
+const body = h('main'); const head = h('header'); const nav = h('nav', { 'aria-label': 'Screens' }); document.body.append(head, nav, body);
+/** To another screen, at its top. */
+const go = (to) => { page = to; error = ''; draw(); body.scrollTop = 0; };
 
 async function ask(name, data, what = '') {
   error = ''; if (what) { busy = what; draw(); }
@@ -34,21 +39,37 @@ function draw() {
   if (!s) return;
   const { show, settings, engine, screens } = s; const list = ready({ ...s, computer }); const stops = list.filter((x) => x.level === 'stop').length;
   const at = document.activeElement; const spot = at && at !== document.body ? [...document.querySelectorAll('button, select, input')].indexOf(at) : -1;
-  fill(head, h('div', {}, h('h1', {}, show ? show.name : 'Ramba Player'), h('p', { class: busy ? '' : stops ? 'err' : 'good' }, busy || (show ? stops ? `${stops} ${stops === 1 ? 'thing' : 'things'} to put right first` : 'Ready for the gig' : 'Open the show file from the site'))),
+  page ??= show ? 'songs' : 'show';
+  const first = show && firstStop(list); const counts = badges(list);
+  fill(head, h('div', {}, h('h1', {}, show ? show.name : 'Ramba Player'), h('p', { class: busy ? '' : stops ? 'err' : 'good' }, busy || (show ? stops ? h('button', { type: 'button', class: 'link', onclick: () => go(first) }, `${stops} ${stops === 1 ? 'thing' : 'things'} to put right first`) : 'Ready for the gig' : 'Open the show file from the site'))),
     show ? button('Start the show', () => ask('stage', 0), { class: 'primary big' }) : button('Open a show', open, { class: 'primary big' }));
-  fill(body, error ? h('p', { class: 'err', role: 'alert' }, error) : null,
-    h('section', {}, h('h2', {}, 'Show'), told(list, 'show'),
+  fill(nav, PAGES.map(([id, title]) => { const c = show && counts[id]; return h('button', { type: 'button', class: 'tab', 'aria-current': id === page ? 'page' : null, onclick: () => go(id) }, h('span', {}, title),
+    c ? h('span', { class: `badge ${c.level}`, 'aria-label': `${c.n} ${c.level === 'stop' ? 'to put right' : 'to look at'}` }, c.n) : null); }));
+  const screen_ = { songs: () => songsPage(list), show: () => showPage(list), setup: () => setupPage(list), check: () => machine(list), player: thePlayer }[page];
+  fill(body, error ? h('p', { class: 'err', role: 'alert' }, error) : null, screen_());
+  if (spot >= 0) document.querySelectorAll('button, select, input')[spot]?.focus();
+}
+function showPage(list) {
+  const { show, settings } = s;
+  return h('section', { id: 'show' }, h('h2', {}, 'Shows'), told(list, 'show'),
       show ? h('p', { class: 'quiet' }, [show.venue, show.date, `${show.songs.length} songs`].filter(Boolean).join(', '), '. Changes on the site come in by themselves through Google Drive.') : h('p', { class: 'quiet' }, 'The show comes in by itself through Google Drive. Without it: on the site, Show, then "Download for the player", and open that file here.'),
       h('p', { class: s.update?.state === 'waiting' || s.update?.state === 'nodrive' ? 'bad quiet' : 'quiet' }, kept(s)),
       h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.freeze, onchange: (e) => set({ freeze: e.target.checked }) }), 'Keep the show as it is (after the last rehearsal)'),
       s.update?.state === 'nodrive' ? h('div', { class: 'row' }, button('Choose the Google Drive folder', async () => { const got = await ask('driveFolder'); if (got) { s = { ...s, ...got }; draw(); } })) : null,
-      h('div', { class: 'row' }, button('Open a show', open), s.shows.length > 1 ? pick('Shows on this computer', show?.id, s.shows.map((x) => [x.id, `${x.name}, ${new Date(x.made).toLocaleString()}`]), async (id) => { const next = id && await ask('choose', id); if (next) { s = next; draw(); } }, 'An earlier show') : null)),
-    show ? h('section', {}, h('h2', {}, 'Songs'), told(list.filter((x) => !show.songs.some((g) => x.text.startsWith(`${g.title}: `))), 'songs'),
+      h('div', { class: 'row' }, button('Open a show', open), s.shows.length > 1 ? pick('Shows on this computer', show?.id, s.shows.map((x) => [x.id, `${x.name}, ${new Date(x.made).toLocaleString()}`]), async (id) => { const next = id && await ask('choose', id); if (next) { s = next; draw(); } }, 'An earlier show') : null));
+}
+function songsPage(list) {
+  const { show, settings } = s;
+  if (!show) return h('section', { id: 'songs' }, h('h2', {}, 'Set list'), h('p', { class: 'quiet' }, 'No show yet.'), h('div', { class: 'row' }, button('Go to Shows', () => go('show'))));
+  return h('section', { id: 'songs' }, h('h2', {}, 'Set list'), told(list.filter((x) => !show.songs.some((g) => x.text.startsWith(`${g.title}: `))), 'songs'),
       h('p', { class: 'quiet' }, 'Every song gets the same loudness by itself. Use − and + for the ones that still stick out.'),
       h('ol', { class: 'songs' }, show.songs.map((g, i) => h('li', {}, h('span', { class: 'n' }, i + 1), h('b', {}, g.title), h('span', { class: 'long' }, clock(g.length)),
         g.silent ? h('span', { class: 'quiet' }, 'Nothing plays') : stepper(settings.trims[g.ref] || 0, (v) => set({ trims: { ...settings.trims, [g.ref]: Math.max(-12, Math.min(6, v)) } }), g.title),
-        button('Start here', () => ask('stage', i), { 'aria-label': `Start the show at ${g.title}` }), g.problems.length ? h('p', { class: 'bad quiet' }, g.problems.join(' ')) : null)))) : null,
-    h('section', {}, h('h2', {}, 'Sound'), told(list, 'sound'),
+        button('Start here', () => ask('stage', i), { 'aria-label': `Start the show at ${g.title}` }), g.problems.length ? h('p', { class: 'bad quiet' }, g.problems.join(' ')) : null))));
+}
+function setupPage(list) {
+  const { settings, engine, screens } = s;
+  return [h('section', {}, h('h2', {}, 'Sound'), told(list, 'sound'),
       h('div', { class: 'fields' }, pick('Sound card to the PA', settings.sound && (engine.cards || []).find((c) => c.label === settings.sound.label)?.id, (engine.cards || []).map((c) => [c.id, c.label]), (id) => { const c = engine.cards.find((x) => x.id === id); set({ sound: c ? { id: c.id, label: c.label } : null }); }),
         h('label', { class: 'field' }, 'Count-in volume', stepper(settings.count, (v) => set({ count: Math.max(-24, Math.min(12, v)) }), 'Count-in')), button('Test left, right, both', () => gig.send('engine', { name: 'beep' })))),
     h('section', {}, h('h2', {}, 'Screens'), told(list, 'screens'),
@@ -58,11 +79,9 @@ function draw() {
     h('section', {}, h('h2', {}, 'Pedal'), told(list, 'pedal'),
       h('div', { class: 'fields' }, pick('Pedal that changes its sounds', settings.pedalOut, (engine.outs || []).map((n) => [n, n]), (n) => set({ pedalOut: n }), 'None')),
       h('div', { class: 'row' }, button(learning ? 'Now press the footswitch once' : settings.foot ? 'Learn another footswitch' : 'Learn the footswitch', () => { learning = true; gig.send('engine', { name: 'learn' }); draw(); }), settings.foot ? h('span', { class: 'good' }, foot || 'Press it to try it') : null),
-      h('p', { class: 'quiet' }, 'A tap starts the song. Held for a second and a half, it stops a song that plays, or goes back to the song before. A tap while a song plays does nothing, so nobody stops the band by accident.')),
-    machine(list), thePlayer());
-  if (spot >= 0) document.querySelectorAll('button, select, input')[spot]?.focus();
+      h('p', { class: 'quiet' }, 'A tap starts the song. Held for a second and a half, it stops a song that plays, or goes back to the song before. A tap while a song plays does nothing, so nobody stops the band by accident.'))];
 }
-const checkIt = async () => { const got = await ask('check', null, 'Checking'); if (got) s = { ...s, ...got }; await look(); document.querySelector('#check')?.scrollIntoView(); };
+const checkIt = async () => { go('check'); const got = await ask('check', null, 'Checking'); if (got) s = { ...s, ...got }; await look(); };
 /** One line of the check, whatever it is about. */
 const said = (level, title, text, more) => h('li', { class: level }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, title), text ? h('p', { class: 'quiet' }, text) : null, more));
 function machine(list) {
@@ -74,7 +93,7 @@ function machine(list) {
   const others = (programs || []).filter((p) => p.level !== 'fine'); const fine = (programs || []).filter((p) => p.level === 'fine'); const open_ = others.filter((p) => p.close);
   const one = (p) => said(p.level === 'fine' ? 'ok' : p.level, p.title, p.why, p.level !== 'fine' && p.close ? h('div', { class: 'row' }, button('Quit it', () => quit([p]), { 'aria-label': `Quit ${p.title}` }), settings.fine.includes(p.key) ? null : button('This one is fine', () => set({ fine: [...settings.fine, p.key] }), { 'aria-label': `${p.title} is fine` })) : null);
   const stops = lines.filter((l) => l.level === 'stop').length + others.filter((p) => p.level === 'stop').length; const looks = lines.filter((l) => l.level === 'look').length + others.filter((p) => p.level === 'look').length;
-  return h('section', { id: 'check' }, h('h2', {}, 'This computer'), told(extra, 'computer'),
+  return h('section', { id: 'check' }, h('h2', {}, 'Gig check'), told(extra, 'computer'),
     h('p', { class: 'quiet' }, 'For the gig, not needed to try things out. The check takes a minute or two and changes nothing. It compares the files with Google Drive, tries the sound card for gaps, sends the patch changes to the pedal, and looks at Windows, the memory, the disk and every program that runs.'),
     h('div', { class: 'row' }, button('Run the prerequisites check', checkIt, { class: 'primary' }), s.show?.drive ? button('Choose the Google Drive folder', async () => { const got = await ask('driveFolder'); if (got) { s = { ...s, ...got }; draw(); if (s.facts) checkIt(); } }) : null),
     facts ? h('p', { class: stops ? 'err' : 'good' }, stops ? `Not ready: ${stops} to put right${looks ? `, ${looks} to look at` : ''}` : looks ? `Nothing in the way, ${looks} to look at` : 'Ready for the gig') : null,
@@ -97,14 +116,14 @@ function machine(list) {
 /** The program itself. It goes online for this and nothing else, and only from here. */
 function thePlayer() {
   const { version, newest } = s; const find = async () => { const got = await ask('lookForPlayer', null, 'Asking the site'); if (got) s = { ...s, ...got }; draw(); };
-  return h('section', { id: 'player' }, h('h2', {}, 'The player'),
+  return h('section', { id: 'player' }, h('h2', {}, 'Player'),
     h('p', { class: 'quiet' }, `Version ${version}. It never changes by itself. Take a new version at home, not on the day of the gig, and on the spare computer too.`),
     newest ? h('p', { class: newest.newer ? '' : 'good' }, newest.newer ? `Version ${newest.version} is there, ${Math.round(newest.bytes / 1e6)} MB. Your shows and settings stay.` : 'This is the newest version.') : null,
     h('div', { class: 'row' }, newest?.newer ? button(`Install version ${newest.version}`, () => ask('installPlayer', null, 'Downloading'), { class: 'primary' }) : button('Look for a new version', find)));
 }
 async function mode(what, text) { const got = await ask('gigmode', what, text); if (got) s = { ...s, ...got }; await look(); }
 async function look() { computer = await ask('computer') ?? computer; draw(); }
-async function open(file) { const next = await ask('open', typeof file === 'string' ? file : null, 'Copying the show to this computer'); if (next) { s = next; } draw(); }
+async function open(file) { const next = await ask('open', typeof file === 'string' ? file : null, 'Copying the show to this computer'); if (next) { s = next; page = 'songs'; body.scrollTop = 0; } draw(); }
 
 gig.on((name, data) => {
   if (!s) return;
