@@ -1,4 +1,4 @@
-"""One Reaper project per song: made once, then kept up to date in the same file, in Drive too."""
+"""One Reaper project per song: made by itself and kept up to date in one file, in Drive too."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from test_drive_sync import AUDIO, SONG, Rig
 from test_drums_build import make as make_song
 from test_show import sound
 
+from rambass.hosted.drive import names
 from rambass.hosted.errors import ApiError
 from rambass.hosted.jobs import Jobs
-from rambass.hosted.reaper_jobs import KIND, SITE, keep_current
+from rambass.hosted.reaper_jobs import KIND, SITE, at_start, keep_current
 from rambass.hosted.uploads import Uploads
 from rambass.manifest import load_song
 from rambass.reaper import parse_rpp
@@ -110,10 +111,22 @@ def test_a_new_backing_track_reaches_the_same_file_by_itself(live):
     assert live.status()["attention"] == []
 
 
-def test_nothing_is_made_before_somebody_asks(live):
+def test_every_song_gets_one_without_being_asked(live):
+    """Paolo: for some songs the backing track is made *in* the project, so it cannot wait
+    for there to be one, nor for somebody to press a button."""
+    at_start(live.jobs)
+    settle(live)
+    assert live.drive.find(*DRIVE).data == live.read(PATH)
+    assert parse_rpp(live.read(PATH).decode()).track("DRUMS MIDI")
+    for ref in live.store.refs():
+        name = names.project_path(ref)
+        assert (live.store.version(ref, name) is None) == (ref == TONNO), ref
+
+
+def test_a_change_to_a_song_is_enough_to_make_it(live):
     live.write("render/guitars.wav", live.wav(20))
     settle(live)
-    assert live.store.version(MANLIO, PATH) is None
+    assert items(live.read(PATH), "guitars")[0].length == 20
 
 
 def test_work_saved_in_reaper_while_the_site_changed_it_too_keeps_both(live):

@@ -1,9 +1,10 @@
-"""The song's one Reaper project, `reaper/<slug>.RPP`, made once and then kept up to date.
+"""The song's one Reaper project, `reaper/<slug>.RPP`, made by itself and then kept up to date.
 
-Somebody presses the button once. From then on every change of what is in it -- drums, backing
-tracks, sections, tempo, video -- goes into that same file, and so does a version somebody saved
-in Reaper from an older one. `rambass.rpp.merge` changes only what the app put there. A merge that
-changes nothing writes nothing, so saving in Reaper does not start a round of updates.
+Every song has one, backing track or not: some are made *in* it. Every change of what is in it
+-- drums, backing tracks, sections, tempo, video -- goes into that same file, and so does a version
+somebody saved in Reaper from an older one. `rambass.rpp.merge` changes only what the app put
+there. A merge that changes nothing writes nothing, so saving in Reaper does not start a round of
+updates.
 
 The paths in it are those of the Drive folder, because that is where it is opened.
 """
@@ -103,9 +104,7 @@ def _dummy(run: JobRun) -> None:
 
 
 def keep_current(jobs: Jobs, ref: str, author: str) -> None:
-    """Only a song that has a project: making the first one is for a person to ask."""
-    if jobs.store.version(ref, names.project_path(ref)) is None:
-        return
+    """Make it or bring it up to date. A song that cannot have one is refused at the door."""
     with contextlib.suppress(ApiError):
         jobs.enqueue(ref, KIND, {}, author or SITE)
 
@@ -120,7 +119,8 @@ def on_change(jobs: Jobs, row: FileVersion) -> None:
 
 
 def at_start(jobs: Jobs) -> None:
-    """What changed while the site was away, or what a new version of the app puts in."""
+    """Songs with no project yet, what changed while the site was away, or what a new version
+    of the app puts in."""
     for ref in jobs.store.refs():
         with contextlib.suppress(Exception):
             keep_current(jobs, ref, SITE)

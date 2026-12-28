@@ -2,11 +2,12 @@
 
 ## One project per song, made by the site
 
-On the song page, **Backing track > Reaper project > Make the Reaper project**. It appears in Drive
+Every song gets one by itself, backing track or not, holding whatever the song has so far (empty
+tracks included, so a backing track can be made in it). It appears in Drive
 as `Songs/<nn Title>/Reaper/<slug>.RPP`; open it from there with a double click. Nothing to
 run, and no Reaper needed to make it (`src/rambass/rpp.py`, `hosted/reaper_jobs.py`).
 
-There is **one file per song, always the same one**. After the first time the site keeps it up to
+There is **one file per song, always the same one**. The site keeps it up to
 date by itself:
 
 | changes on the site or in Drive | in the project |
@@ -33,7 +34,7 @@ tracks, items and markers, and a trim or fade on one of the site's items while i
 How it tells the two apart: every track, item and marker of the site has an id starting with
 `52414D42`, and the id of a take or marker also holds a digest of what the site put there. The lines
 written are those of the band's own projects, saved by Reaper 6.82. A song that changes tempo on the
-way is refused for now.
+way is refused for now, and an a cappella song needs none.
 
 The rest of this page is the older route through a script. It is still how the whole-show project is
 made.

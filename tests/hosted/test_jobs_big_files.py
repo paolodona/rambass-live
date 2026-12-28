@@ -76,6 +76,8 @@ def test_the_oldest_goes_first_when_there_is_no_room(store, client):
     for n in range(3):
         put(store, b"%d" % n * 500_000)
         put(store, b"%d" % (n + 5) * 500_000, ref=SUPERMAN)
+    # Each of those also updates the song's Reaper project: let that finish before measuring.
+    assert client.app.state.jobs.wait_idle(30)
     data = store.root.parent
     everything = sum(os.lstat(os.path.join(f, n)).st_size
                      for f, _d, names in os.walk(data) for n in names)

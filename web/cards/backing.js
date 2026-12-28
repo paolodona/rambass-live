@@ -12,7 +12,7 @@ function reaperProject(el, piece, song, ctx) {
   el.append(h('details', { open: made }, h('summary', {}, 'Reaper project'),
     h('p', { class: 'quiet' }, made
       ? 'New drums, backing tracks, sections and tempo go into it by themselves. Your plugins, levels and own tracks stay. If it is open in Reaper, open it again to see what is new.'
-      : 'Makes one project with the drums, the backing tracks, the count-in, the click and a marker for every section. It appears in the Reaper folder of this song in Drive.'),
+      : 'The site makes one by itself, with whatever the song has so far, and fills in the rest as it appears. It goes into the Reaper folder of this song in Drive.'),
     jobWidget({ ref: song.ref, kind: 'reaper_project', ctx, primary: false,
       label: made ? 'Update it now' : 'Make the Reaper project', again: 'Update it now' }).el));
 }
