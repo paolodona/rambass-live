@@ -22,3 +22,10 @@ p, h1 { margin: 0; }
 .wait { display: grid; align-content: center; gap: 2.5vh; padding: 0 6vw; background: #000; } .wait h1 { font-weight: 900; font-size: min(20vh, 11vw); line-height: .98; letter-spacing: -.02em; text-wrap: balance; } .wait .go { color: var(--amber); font-weight: 800; font-size: 7vh; } .wait .first { color: var(--soft); font-size: 5vh; }
 .sung { padding: 3vh 5vw; font-size: 6vh; font-weight: 700; line-height: 1.25; white-space: pre-line; columns: 2; }
 .alarm { background: #8b1538; color: #fff; font-weight: 700; padding: .8vh 2.5vw; font-size: 3.6vh; }
+.wait .how { color: var(--soft); font-size: 3.2vh; }
+/* the way out */
+body.mouse { cursor: default; }
+.hint { position: fixed; left: 50%; bottom: 6vh; transform: translateX(-50%); z-index: 6; background: #fff; color: #15122c; font-weight: 800; font-size: 5vh; padding: 1.5vh 3vw; border-radius: 1vh; white-space: nowrap; overflow: hidden; }
+.hint.holding::after { content: ''; position: absolute; left: 0; bottom: 0; height: .9vh; width: 100%; background: #d5355f; transform-origin: left; animation: hold 1.5s linear both; } @keyframes hold { from { transform: scaleX(0); } }
+.exit { position: fixed; top: 1.5vh; right: 1.5vw; z-index: 7; display: flex; gap: 1vw; }
+.exit button { font: 800 4vh/1 Archivo, system-ui, sans-serif; padding: 1.8vh 2.2vw; border: 0; border-radius: 1vh; background: var(--amber); color: #15122c; cursor: pointer; } .exit button.plain { background: #3a3368; color: #fff; }

@@ -1,7 +1,7 @@
 {
   "name": "ramba-player",
   "productName": "Ramba Player",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Plays the whole show from a computer on stage: sound, LED wall, teleprompter and pedal.",
   "author": "Ramba S.S.",
   "private": true,

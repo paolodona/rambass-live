@@ -25,7 +25,9 @@ itself. The show session in Reaper stays as the **backup**.
 | hold it 1.5 s | back to the song before | fade out, and wait at the same song |
 | Space, Enter, Page Down | start the song | nothing |
 | arrows | choose a song | nothing |
-| hold Esc 1.5 s | leave the show | fade out |
+| hold Esc 1.5 s | leave the show | fade out; hold it again to leave |
+| move the mouse on the teleprompter, Exit | leave the show | asks once, then fades out and leaves |
+| any other key | says how to stop | says how to stop |
 | B | LED wall black, and back | the same |
 
 Songs marked **run on** in the setlist go into the next one without a stop. The songs that are only

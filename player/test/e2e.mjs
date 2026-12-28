@@ -37,6 +37,19 @@ try {
   assert.match(told, /The show is whole: 6 files/); assert.match(told, /1 file not the same as in the show/); assert.match(told, /Due: Songs\/Test\/02 Due\/Audio\/backing\.wav/); step('one half synced file in the Drive folder was found');
   if (pictures) await page('control').screenshot({ path: path.join(pictures, 'player-check.png'), fullPage: true });
 
+  // Out again, more than once: the key comes up in another window than it went down in.
+  const off = () => until('off the stage', () => state().onStage === false, 8000);
+  const begin = async () => { await page('control').click('text=Start the show'); await until('on the stage', () => state().onStage === true); await until('the teleprompter', async () => (await page('prompter').textContent('.wait h1')) === 'Uno'); await wait(600); };
+  for (let i = 0; i < 2; i += 1) { await begin(); await key('Escape', 'keyDown'); await wait(1700); await off(); }
+  step('held Esc left the show, twice');
+  await begin(); assert.match(await page('prompter').textContent('.wait'), /hold Esc to leave/i);
+  await key('Space'); await at(0, 'playing'); await wait(700); await key('Space');
+  await until('how to stop it', () => page('prompter').isVisible('text=Hold Esc to stop the song'), 2000);
+  assert.equal(await page('prompter').isVisible('text=Exit'), false, 'no button until the mouse moves');
+  await page('prompter').mouse.move(100, 100); await page('prompter').mouse.move(300, 200); await page('prompter').mouse.move(500, 300);
+  await page('prompter').click('text=Exit'); if (pictures) await page('prompter').screenshot({ path: path.join(pictures, 'player-exit.png') }); await wait(300); assert.equal(state().phase, 'playing', 'one click stops no song');
+  await page('prompter').click('text=Stop the song and leave'); await off(); step('the Exit button stopped the song and left the show');
+
   await page('control').click('text=Start the show');
   await until('the teleprompter', async () => (await page('prompter').textContent('.wait h1')) === 'Uno');
   if (pictures) await page('prompter').screenshot({ path: path.join(pictures, 'player-ready.png') });

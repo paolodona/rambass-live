@@ -66,9 +66,9 @@ function saveState(sure = false) {
 function act(what, n, from = '') {
   const before = state; const done = machine.press(state, what, performance.now(), n);
   state = done.state;
-  if (before === state) return;
+  if (before === state) return false;
   log(from || 'press', what, `${before.index + 1} ${before.phase} -> ${state.index + 1} ${state.phase}`);
-  follow(done.act);
+  follow(done.act); return true;
 }
 /** Make the sound do what the show says. */
 function follow(what, at = 0) {
@@ -82,6 +82,7 @@ function songEnded() {
   if (before === state) return;
   log('ended', show.songs[before.index].title, '->', state.phase, state.index + 1);
   if (state.phase !== 'playing') follow('select'); else { saveState(); publish(); }
+  if (leaving && state.phase !== 'playing') offStage();
 }
 /** Something the band has to know, kept small on the teleprompter. null: it is over. */
 function alarm(id, text) {
@@ -118,7 +119,7 @@ function make(who) {
     e.preventDefault();       // nothing on the stage closes by an accident of the keyboard
   });
   w.on('query-session-end', (e) => { if (onStage) { e.preventDefault(); log('Windows wanted to shut down; held back'); } });
-  w.on('blur', () => { if (onStage && who === 'prompter') setTimeout(() => { if (onStage && windows.prompter === w && !w.isDestroyed() && w.isVisible() && !w.isFocused()) w.focus(); }, 300); });
+  w.on('blur', () => { if (escape) letGo(); if (onStage && who === 'prompter') setTimeout(() => { if (onStage && windows.prompter === w && !w.isDestroyed() && w.isVisible() && !w.isFocused()) w.focus(); }, 300); });
   w.on('unresponsive', () => { log(who, 'does not answer'); if (who === 'wall' || who === 'prompter') w.webContents.forcefullyCrashRenderer(); });
   w.on('closed', () => { if (!quitting && windows[who] === w) bring(who); });
   w.loadURL(`app://player/${who}.html`);
@@ -160,7 +161,7 @@ function place() {
 
 function goOnStage(index = state.index, at = null) {
   if (!show) return;
-  onStage = true; rmSync(CLOSED, { force: true });
+  letGo(); leaving = false; onStage = true; rmSync(CLOSED, { force: true });
   state = at === null ? { ...machine.start(show.songs, index) } : { ...machine.start(show.songs, index), phase: 'playing', since: performance.now() };
   log('ON STAGE', show.name, `song ${index + 1}`, at === null ? '' : `at ${at.toFixed(1)} s`);
   if (awake === null) awake = powerSaveBlocker.start('prevent-display-sleep');
@@ -169,9 +170,18 @@ function goOnStage(index = state.index, at = null) {
 }
 function offStage() {
   if (!onStage || state.phase === 'playing' || state.phase === 'stopping') return;
-  onStage = false; log('OFF STAGE'); alarms.clear();
+  letGo(); leaving = false; onStage = false; log('OFF STAGE'); alarms.clear();
   if (awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
   place(); windows.control?.show(); windows.control?.focus(); saveState();
+}
+/** The Exit button: out of the show, whatever it is doing. A song that plays fades out first. */
+let leaving = false;
+function leave() {
+  if (!onStage) return;
+  log('exit'); if (state.phase === 'playing') act('stop', 0, 'Exit');
+  if (state.phase !== 'stopping') { offStage(); return; }
+  leaving = true;      // `songEnded` goes on from here; when the sound says nothing any more, so do we
+  setTimeout(() => { if (leaving && onStage) { log('the sound did not say it stopped'); songEnded(); } }, 6000);
 }
 /** Our programs go first on this computer. */
 function first() {
@@ -180,18 +190,22 @@ function first() {
 
 // ── the keyboard: the spare for the footswitch ───────────────────────────
 let escape = null;
+/** Esc is not held any more. The key may come up in another window, or in none that is ours. */
+function letGo() { clearTimeout(escape); escape = null; tell('prompter', 'holding', false); }
 function keys(event, input) {
   if (!onStage) return;
   const k = input.key;
   if (k === 'Escape') {
-    if (input.type === 'keyDown' && !input.isAutoRepeat && !escape) escape = setTimeout(() => { if (state.phase === 'playing') act('stop', 0, 'Esc'); else offStage(); }, 1500);
-    if (input.type === 'keyUp') { clearTimeout(escape); escape = null; }
+    if (input.type === 'keyDown' && !input.isAutoRepeat && !escape) { escape = setTimeout(() => { letGo(); if (state.phase === 'playing') act('stop', 0, 'Esc'); else offStage(); }, 1500); tell('prompter', 'holding', true); }
+    if (input.type === 'keyUp') letGo();
   }
   if (input.type === 'keyDown' && !input.isAutoRepeat) {
-    if ([' ', 'Enter', 'PageDown'].includes(k)) act('go', 0, 'key');
-    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) act('back', 0, 'key');
-    else if (['ArrowRight', 'ArrowDown'].includes(k)) act('next', 0, 'key');
-    else if (k === 'b' || k === 'B') tell('wall', 'dark');
+    let did = k === 'Escape';
+    if ([' ', 'Enter', 'PageDown'].includes(k)) did = act('go', 0, 'key');
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) did = act('back', 0, 'key');
+    else if (['ArrowRight', 'ArrowDown'].includes(k)) did = act('next', 0, 'key');
+    else if (k === 'b' || k === 'B') { tell('wall', 'dark'); did = true; }
+    if (!did) tell('prompter', 'hint');      // somebody looks for the way out
   }
   event.preventDefault();      // no F11, no Alt+F4, no Ctrl+W
 }
@@ -227,6 +241,7 @@ ipcMain.on('gig', (event, name, data) => {
     if (name === 'gesture' && onStage) act(data, 0, 'foot');
     if (name === 'log') log('sound:', data);
   }
+  if (who === 'prompter' && name === 'leave') leave();
   if (who === 'control' && name === 'engine') tell('engine', data.name, data.data);
 });
 
