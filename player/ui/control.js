@@ -59,7 +59,7 @@ function draw() {
       h('div', { class: 'fields' }, pick('Pedal that changes its sounds', settings.pedalOut, (engine.outs || []).map((n) => [n, n]), (n) => set({ pedalOut: n }), 'None')),
       h('div', { class: 'row' }, button(learning ? 'Now press the footswitch once' : settings.foot ? 'Learn another footswitch' : 'Learn the footswitch', () => { learning = true; gig.send('engine', { name: 'learn' }); draw(); }), settings.foot ? h('span', { class: 'good' }, foot || 'Press it to try it') : null),
       h('p', { class: 'quiet' }, 'A tap starts the song. Held for a second and a half, it stops a song that plays, or goes back to the song before. A tap while a song plays does nothing, so nobody stops the band by accident.')),
-    machine(list));
+    machine(list), thePlayer());
   if (spot >= 0) document.querySelectorAll('button, select, input')[spot]?.focus();
 }
 const checkIt = async () => { const got = await ask('check', null, 'Checking'); if (got) s = { ...s, ...got }; await look(); document.querySelector('#check')?.scrollIntoView(); };
@@ -93,6 +93,14 @@ function machine(list) {
       ['Every cable fixed with tape', 'USB, HDMI and power, at both ends.'],
       ['The show on a second computer', 'The same file on any Windows laptop is the spare.'],
     ].map(([a, b]) => h('li', { class: 'hand' }, h('span', { class: 'dot' }), h('div', {}, h('b', {}, a), h('p', { class: 'quiet' }, b))))));
+}
+/** The program itself. It goes online for this and nothing else, and only from here. */
+function thePlayer() {
+  const { version, newest } = s; const find = async () => { const got = await ask('lookForPlayer', null, 'Asking the site'); if (got) s = { ...s, ...got }; draw(); };
+  return h('section', { id: 'player' }, h('h2', {}, 'The player'),
+    h('p', { class: 'quiet' }, `Version ${version}. It never changes by itself. Take a new version at home, not on the day of the gig, and on the spare computer too.`),
+    newest ? h('p', { class: newest.newer ? '' : 'good' }, newest.newer ? `Version ${newest.version} is there, ${Math.round(newest.bytes / 1e6)} MB. Your shows and settings stay.` : 'This is the newest version.') : null,
+    h('div', { class: 'row' }, newest?.newer ? button(`Install version ${newest.version}`, () => ask('installPlayer', null, 'Downloading'), { class: 'primary' }) : button('Look for a new version', find)));
 }
 async function mode(what, text) { const got = await ask('gigmode', what, text); if (got) s = { ...s, ...got }; await look(); }
 async function look() { computer = await ask('computer') ?? computer; draw(); }

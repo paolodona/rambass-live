@@ -18,6 +18,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.13' }
       - run: npm ci
+      # Every run is a version of its own, always newer than the one before.
+      - name: Its version
+        shell: bash
+        run: npm version --no-git-tag-version --allow-same-version "$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").$GITHUB_RUN_NUMBER"
       - name: Tests, and Windows put back exactly as it was
         env: { RAMBA_GIGMODE_TEST: 'yes', PYTHON: python }
         run: npm test
@@ -40,5 +44,29 @@ jobs:
           if (Select-String -Path "$env:RAMBA_PLAYER_DATA/log.txt" -Pattern 'Z ERROR ' -CaseSensitive -Quiet) { throw 'Something went wrong.' }
           Set-Content "$env:RAMBA_PLAYER_DATA/closed" ''
           Stop-Process $p -Force
+      - name: It replaces itself with a newer one, and opens again
+        run: node test/update-installed.mjs
+      - name: What the site says about it
+        shell: bash
+        run: node -e "const fs=require('fs'),c=require('crypto');const {version}=require('./package.json');const b=fs.readFileSync('dist/Ramba-Player-Setup-'+version+'.exe');fs.writeFileSync('dist/player.json',JSON.stringify({version,bytes:b.length,sha256:c.createHash('sha256').update(b).digest('hex'),made:new Date().toISOString()}))"
       - uses: actions/upload-artifact@v4
-        with: { name: Ramba-Player-Setup, path: player/dist/Ramba-Player-Setup-*.exe, if-no-files-found: error }
+        with: { name: Ramba-Player-Setup, path: "player/dist/Ramba-Player-Setup-*.exe\nplayer/dist/player.json", if-no-files-found: error }
+  # Only from main, and only what passed above. The one job that may write, and it runs no code of
+  # the repository: it takes the tested installer and makes it a release, where the site finds it.
+  publish:
+    needs: windows
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Ramba-Player-Setup, path: new }
+      - name: Publish it
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          version=$(jq -r .version new/player.json)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "$(jq -r .sha256 new/player.json)  new/Ramba-Player-Setup-$version.exe" | sha256sum -c
+          gh release create "player-v$version" "new/Ramba-Player-Setup-$version.exe" new/player.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "Ramba Player $version" \
+            --notes "The gig player for Windows. In the player: Look for a new version."

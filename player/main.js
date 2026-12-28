@@ -2,7 +2,7 @@
 // windows on their screens and brings back whatever falls over. It is never in the way of the
 // sound: the engine window gets a whole song and plays it by itself (docs/gig-player.md).
 import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, rmSync, statSync, renameSync, writeFileSync } from 'node:fs';
 import { rm, statfs } from 'node:fs/promises';
 import os from 'node:os';
@@ -17,6 +17,7 @@ import { judge } from './lib/processes.js';
 import { filed, machine as machineFacts, tried } from './lib/facts.js';
 import * as drive from './lib/drive.js';
 import { follow as followDrive } from './lib/follow.js';
+import * as newPlayer from './lib/update.js';
 
 const HERE = import.meta.dirname;
 const shared = app.isPackaged ? path.join(process.resourcesPath, 'shared') : path.join(HERE, '..', 'web');
@@ -104,7 +105,7 @@ async function useShow(next, { index = 0 } = {}) {
 
 // ── kept up to date ──────────────────────────────────────────────────────
 /** What the folder Google Drive syncs says about the show in use; null before the first look. */
-let update = null; let looking = false; let checking = false;
+let newest = null; let update = null; let looking = false; let checking = false;
 async function keepUp() {
   if (looking || checking || busy || onStage || settings.freeze || process.env.RAMBA_PLAYER_NO_FOLLOW) return;
   looking = true;
@@ -340,6 +341,25 @@ const answers = {
     setTimeout(() => list.forEach((w) => w.destroy()), 4000);
   },
   async log() { await shell.openPath(LOG); },
+  // A newer player: only when somebody presses the button, never by itself and never during a show.
+  async lookForPlayer() {
+    if (onStage) throw new Error('Not during the show.');
+    newest = await newPlayer.look(newPlayer.site(process.env), app.getVersion()); log('newest player', newest.version, 'this one', app.getVersion());
+    return { newest };
+  },
+  async installPlayer() {
+    if (onStage || checking || looking) throw new Error(onStage ? 'Not during the show.' : 'The player is looking at files right now. Try again in a minute.');
+    if (process.platform !== 'win32' || !app.isPackaged) throw new Error('This only works in the installed player.');
+    if (!newest?.newer) throw new Error('There is no newer version.');
+    checking = true;      // no new show is taken in meanwhile
+    try {
+      const file = await newPlayer.fetchSetup(newPlayer.site(process.env), newest, path.join(DATA, 'update'), (p) => tell('control', 'step', `Downloading version ${newest.version}: ${Math.round(p * 100)} %`));
+      if (onStage) throw new Error('Not during the show.');
+      tell('control', 'step', 'Say yes to the question of Windows. The player closes, and opens again by itself'); log('install', newest.version);
+      await new Promise((done, no) => { execFile('powershell.exe', newPlayer.install(file), { windowsHide: true }, (err) => (err ? no(new Error('It was not installed: Windows did not get a yes. Nothing was changed.')) : done())); });
+      quit(); return null;
+    } finally { checking = false; }
+  },
 };
 /** The show's own files read again, and the folder Google Drive syncs compared with the show. */
 async function lookAtFiles(tell_) {
@@ -354,7 +374,7 @@ async function lookAtFiles(tell_) {
   if (out.list.every((x) => x.state === 'ok')) settings.driveRight = { [mine.id]: new Date().toLocaleString() }; else delete settings.driveRight[mine.id];
   saveSettings(); return out;
 }
-const facts = () => (trial || found ? [...filed(files), ...tried(trial, settings), ...machineFacts(found?.facts, settings)] : null);
+const facts = () => (trial || found ? [{ id: 'version', title: `Ramba Player ${app.getVersion()}`, level: 'ok', text: 'The spare computer should have the same one.' }, ...filed(files), ...tried(trial, settings), ...machineFacts(found?.facts, settings)] : null);
 /** The engine tries the sound and the pedal; null when it says nothing. */
 let answered = null;
 const tryOut = () => new Promise((done) => { const late = setTimeout(() => done(null), 40_000); answered = (data) => { clearTimeout(late); done(data); }; tell('engine', 'prerequisites'); });

@@ -33,6 +33,9 @@ export async function showScreen(root, route, app) {
     chosen = '';
     show = await load();
   }
+  // The page is about the show: without an answer about the player there is just no button.
+  let player = null;
+  fetch('/player.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((p) => { if (p && app.current(route)) { player = p; draw(); } });
   const status = h('p', { class: 'sr', role: 'status' });
   const body = h('div', {});
   fill(root, status, body);
@@ -68,6 +71,7 @@ export async function showScreen(root, route, app) {
       h('p', {}, 'One file for Ramba Player on the stage computer: every song in this order, with the count-in, the words, the pedal changes and the screens. Download it again after every change here.'),
       missing.length > 0 && h('p', { class: 'notice' }, `Not complete yet: ${missing.length > 5 ? `${missing.length} songs` : missing.map((s) => s.title).join(', ')} ${missing.length === 1 ? 'has' : 'have'} something missing.`),
       h('a', { class: 'btn primary', href: `${API}/show/gig?${new URLSearchParams({ setlist: show.chosen })}`, download: '', 'data-focus': 'show-gig' }, 'Download for the player'),
+      player && h('p', {}, h('a', { class: 'btn', href: player.url, 'data-focus': 'show-player' }, `Download the player, ${weighs(player.bytes)}`), ' ', h('span', { class: 'quiet' }, `Version ${player.version}, for Windows. Once it is installed it can look for a new version itself.`)),
       h('h2', {}, 'The show for Reaper'),
       h('p', {}, 'One zip with every song in this order, and a script that puts them in place. "READ ME FIRST" in it says how.'),
       h('label', { class: 'check' }, box, h('span', {}, 'With the click track of each song, muted')),

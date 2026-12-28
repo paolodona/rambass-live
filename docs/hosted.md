@@ -141,6 +141,12 @@ left out, with each one's shift, tunings (semitones from E standard), keys and t
 the practice tool's `/set.json`, which has the same shape (`rambass-set/1`). It names the fields it sends:
 never notes, people or files. `slug`s are not the same in the two apps, so compare by title too.
 
+## `/player.json` and `/player/<version>`: the player, for anybody
+
+Also without sign-in (`hosted/player.py`), because the player has none: the newest version, its size and
+checksum, and a redirect to the installer. Both come from the releases of the public repository, which
+`.github/workflows/player.yml` makes. GitHub's answer is kept for five minutes.
+
 ## API (`/api/v1`, JSON, cookie session, same-origin for writes)
 
 Errors are `{"error": "<code>", "message": "<plain sentence>"}`. A stale write is 409 `conflict` with

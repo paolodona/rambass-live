@@ -34,6 +34,7 @@ from sqlalchemy import event  # noqa: E402
 from rambass.hosted.app import create_app  # noqa: E402
 from rambass.hosted.auth.google import GoogleOidc  # noqa: E402
 from rambass.hosted.db.session import make_engine, migrate  # noqa: E402
+from rambass.hosted.player import Newest
 from rambass.hosted.settings import Settings  # noqa: E402
 from rambass.manifest import Section  # noqa: E402
 
@@ -104,6 +105,9 @@ def make_client(data_dir, engine, google, songs) -> Callable[..., TestClient]:
                           http=httpx.Client(transport=httpx.MockTransport(google.handler)))
         app = create_app(settings, engine=engine, oidc=oidc, drive=drive,
                          encode=encode or (lambda _src, dst: dst.write_bytes(b"small copy")))
+        # No test asks GitHub which player is the newest.
+        app.state.player = Newest(httpx.Client(transport=httpx.MockTransport(
+            lambda _request: httpx.Response(404))))
         return TestClient(app, base_url=PUBLIC_URL, follow_redirects=False)
 
     return _make

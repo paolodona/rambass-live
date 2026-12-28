@@ -113,7 +113,8 @@ def test_every_route_but_the_public_ones_needs_a_session(make_client):
               "/api/v1/auth/logout", "/", "/signin.html",
               # Google sends a browser here: answers a stranger with a redirect, not JSON.
               "/api/v1/drive/oauth/callback",
-              "/set.json"}  # public on purpose: hosted/set_json.py
+              "/set.json",  # public on purpose: hosted/set_json.py
+              "/player.json", "/player/{version}"}  # and so is this: hosted/player.py
     anonymous = make_client(drive=True)
     fill = {"album": "tutti-in-fila", "folder": "09-manlio", "key": "facts", "n": "0"}
     checked = 0
