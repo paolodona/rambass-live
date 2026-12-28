@@ -123,7 +123,7 @@ During the show the engine goes on counting: a gap is written in the diary with 
 It never updates by itself. At home, with internet: "Look for a new version", at the bottom of the
 window, then "Install". It downloads from `live.rambass.com`, checks the file against the checksum the
 site gives, asks Windows, and opens again. Shows and settings stay. It is refused during a show. The
-first time, or on another computer: the page Show of the site, "Download the player".
+first time, or on another computer: the page Show of the site, "Get Ramba Player".
 
 Every change of the player on `main` that passes all tests on Windows becomes a version by itself
 (`.github/workflows/player.yml`): `0.2.<number of the run>`, a release of the public repository. The
