@@ -1764,6 +1764,7 @@ def cmd_lyrics_transcribe(args: argparse.Namespace) -> int:
     from .audio import load_audio
     from .lyrics import (
         HEARD_NAME,
+        fit_words,
         listen,
         phrases,
         problems,
@@ -1783,6 +1784,11 @@ def cmd_lyrics_transcribe(args: argparse.Namespace) -> int:
             _say(f"{song.slug}: nothing to transcribe — no stems/vocals.* and no source/")
             continue
         from_vocals = song.stem_path("vocals") is not None and not args.file
+        written = Path(args.words) if args.words else song.path("lyrics.txt")
+        if args.words and not written.is_file():
+            raise ProjectError(f"no such file: {written}")
+        text = ("" if args.no_words or not written.is_file()
+                else written.read_text(encoding="utf-8-sig"))
         prompt = args.prompt
         if not prompt and args.prompt_file:
             prompt = Path(args.prompt_file).read_text(encoding="utf-8")
@@ -1796,7 +1802,16 @@ def cmd_lyrics_transcribe(args: argparse.Namespace) -> int:
         )
         samples, rate = load_audio(source, 16000, 1)
         words = snap_words(words, samples[:, 0], rate)
-        cues = wrap_lines(phrases(words, max_chars=args.max_chars), args.max_chars)
+        fit = fit_words(text, words)
+        cues = wrap_lines(phrases(fit.words or words, max_chars=args.max_chars,
+                                  breaks=fit.breaks), args.max_chars)
+        if fit.words:
+            rows = [r for r in text.splitlines() if any(c.isalnum() for c in r)]
+            _say(f"   the words are the ones in {written.name}; only their times were heard")
+            for n in fit.guessed:
+                _say(f"   ? not heard, so its time is a guess: {rows[n].strip()}")
+            for cue in fit.extra:
+                _say(f"   + sung at {cue.start:.0f} s and not in {written.name}: {cue.text}")
         for key, value in report.items():
             _say(f"   {key:<22} {value}")
         target = song.path(args.output)
@@ -3029,9 +3044,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--language", default="it")
     p.add_argument("--device", default="auto", help="auto, cpu, cuda")
     p.add_argument("--max-chars", type=int, default=42, help="characters per rendered line")
+    p.add_argument("--words", metavar="FILE",
+                   help="the real words, kept as they are written and only timed "
+                        "(default: the song's lyrics.txt when there is one)")
+    p.add_argument("--no-words", action="store_true",
+                   help="write down what is heard even when there is a lyrics.txt")
     p.add_argument("--prompt", default="",
-                   help="bias the decoder — paste the real words if you have them")
-    p.add_argument("--prompt-file", help="read the bias text from a file")
+                   help="a hint for the spelling; it only reaches the first half minute")
+    p.add_argument("--prompt-file", help="read the hint from a file")
     p.add_argument("--output", default="lyrics.draft.srt",
                    help="where to write the draft (default lyrics.draft.srt, so it "
                         "cannot clobber a hand-timed lyrics.srt)")

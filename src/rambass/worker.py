@@ -142,8 +142,8 @@ def _words(song: Song) -> Path:
 
 
 def _draft_argv(song: Song, params: dict, ref: str) -> list[str]:
-    # The real words, when somebody typed them, make the draft spell them the band's way.
-    words = ["--prompt-file", str(_words(song))] if _words(song).is_file() else []
+    # The real words, when somebody typed them, are kept as they are and only timed.
+    words = ["--words", str(_words(song))] if _words(song).is_file() else []
     return ["lyrics", "transcribe", ref, "--model", params["model"], *words]
 
 
