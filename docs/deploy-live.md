@@ -145,6 +145,61 @@ show once.
 Downloading the show is one long answer, as long as all the backing tracks and videos together. It
 is sent as it is read, so it needs hardly any memory, and it tells the proxy not to collect it first.
 
+## Deploy from anywhere (GitHub Actions)
+
+A push to `main` runs ruff and every test, then waits. You approve it on GitHub (website or mobile
+app), and Actions tells the VPS over SSH to deploy that commit. `.github/workflows/deploy.yml` is the
+workflow, `scripts/vps-deploy.sh` the script on the VPS. A push that only touches docs, songs,
+setlists or the player does not start it; **Actions -> Deploy -> Run workflow** always does. The PC
+script still works.
+
+**Why it is safe on a public repo**
+
+- Only people with write access can push to `main` or start the workflow. It never runs for a pull
+  request, and GitHub gives a pull request from a fork no secrets.
+- The SSH key lives in the `production` environment: only `main`, and only after you approve.
+- On the VPS that key can run one command, `live-deploy <commit>`: no shell, no port forwarding.
+  It deploys only a commit that is on `main` and not older than the running one. So a leaked key
+  could redeploy `main` and nothing else.
+- **Who can push to `main` effectively controls the server**: the deploy runs that commit's compose
+  file with Docker, which can reach the whole machine. Keep two-factor sign-in on for GitHub. The
+  approval stops accidents and strangers; it does not protect against someone signed in as you.
+- Actions logs are public, so the build's output stays on the VPS, in `~/live-deploy.log`.
+
+### Set it up (once)
+
+On the VPS, signed in as the deploy user, install the script and make a key only for this (no
+`sudo` needed):
+
+```bash
+cd ~/live-production && git pull --ff-only
+install -D -m 555 scripts/vps-deploy.sh ~/.local/bin/live-deploy
+ssh-keygen -t ed25519 -N '' -C live-actions -f ~/live_actions
+printf '\nrestrict,command="%s/.local/bin/live-deploy" %s\n' "$HOME" "$(cat ~/live_actions.pub)" >> ~/.ssh/authorized_keys
+ssh -i ~/live_actions -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new localhost bash
+```
+
+The last line checks the lock: it must answer `live-deploy: expected a full commit id`, and not
+open a shell. SSH must accept connections from anywhere, because GitHub's machines have no fixed
+address.
+
+On GitHub, **Settings -> Environments -> New environment** `production`: required reviewer you,
+"Prevent self-review" off, administrators may not bypass, deployment branches `main` only. Its
+**environment secrets**:
+
+| Name | Value |
+|---|---|
+| `DEPLOY_SSH_KEY` | `cat ~/live_actions`, BEGIN and END lines included |
+| `DEPLOY_HOST` | the VPS address |
+| `DEPLOY_USER` | the deploy user |
+| `DEPLOY_KNOWN_HOSTS` | the VPS address, a space, then `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` |
+
+Then the repository variable `DEPLOY_ENABLED` = `true` (until then the workflow only tests), run
+the workflow once, approve it, and `rm ~/live_actions ~/live_actions.pub`.
+
+To switch it off, delete the line from `~/.ssh/authorized_keys`. A later change to
+`scripts/vps-deploy.sh` does nothing until the `install` line is run again, on purpose.
+
 ## Day to day, on the server
 
 ```bash

@@ -5,3 +5,5 @@
 *.RPP  text eol=lf
 *.rpp  text eol=lf
 *.lua  text eol=lf
+# The server runs these: a Windows checkout must not give them CRLF.
+*.sh   text eol=lf

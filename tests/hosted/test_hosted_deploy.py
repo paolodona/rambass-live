@@ -11,7 +11,7 @@ import yaml
 from rambass.hosted.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = sorted((ROOT / "scripts").glob("*.ps1")) + [ROOT / "scripts" / "backup-db.sh"]
+SCRIPTS = sorted((ROOT / "scripts").glob("*.ps1")) + sorted((ROOT / "scripts").glob("*.sh"))
 
 
 def code(path: Path) -> str:

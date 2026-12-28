@@ -1,0 +1,75 @@
+# Test every push to main; then, once approved on GitHub, deploy it to live.rambass.com.
+# Setup and the reasoning: docs/deploy-live.md, "Deploy from anywhere".
+#
+# This repo is PUBLIC, so:
+#  * never add a pull_request / pull_request_target trigger here: anyone can open one;
+#  * the job that holds the SSH key runs no code from the repo and no third-party action. That is
+#    why the checkout is plain git rather than somebody's action;
+#  * logs are public. The build's output stays on the VPS (scripts/vps-deploy.sh).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "songs/**", "setlists/**", "player/**", ".agent_session/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        run: |
+          git init -q .
+          git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Install the tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends ffmpeg fonts-dejavu-core
+          pipx install uv==0.9.22
+          uv sync --frozen --extra server --extra dev --python 3.12
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync pytest -q
+      - run: node --test --test-reporter=dot web/tests/*.test.*js
+
+  deploy:
+    needs: test
+    # DEPLOY_ENABLED is a repository variable, set last, once the environment is protected.
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production # its rules: required reviewer, main only
+      url: https://live.rambass.com
+    steps:
+      - name: Tell the VPS to deploy this commit
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+        run: |
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/known_hosts" \
+            -o ConnectTimeout=20 -o ServerAliveInterval=30 "$TARGET" "$GITHUB_SHA"
+      - name: Check the live site runs it
+        run: |
+          for _ in $(seq 48); do
+            body=$(curl -fsS -m 10 https://live.rambass.com/api/v1/health || true)
+            if jq -e --arg ref "${GITHUB_SHA:0:12}" '.git_ref == $ref' <<<"$body" >/dev/null 2>&1; then
+              echo "$body"
+              jq -e '.ok == true' <<<"$body" >/dev/null && exit 0
+              echo "::error::Deployed, but the health check reports problems"; exit 1
+            fi
+            sleep 5
+          done
+          echo "::error::The site does not report this commit. Last answer: ${body:-none}"; exit 1
