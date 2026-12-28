@@ -209,6 +209,13 @@ Google (`/dev/as/admin|member|stranger` signs in at once). The way in exists onl
   `drafts`, `approve(piece)`, `claim(piece, bool)`. A card may also export `action(piece, song, ctx)`, its one
   obvious button (`{label, run(el)}` or null); see `web/cards/README.md`. Also `#/drive`.
 
+## Bar 1 of a finished base
+
+A backing-track song has no drum work to measure bar 1, so its page offers one: `GET /bar-one` finds
+the grid at the song's tempo and the first beat at which anything sounds (`rambass.bar_one`). It is
+only a suggestion, drawn and said to be unchecked; `PUT /bar-one` saves what a person settled on as a
+one-anchor `practice/align.yaml`. A map with measured beats is never changed this way.
+
 ## Google Drive
 
 `Rambass Live/` is made by the app and moved by hand into the band's shared folder; the app finds it by

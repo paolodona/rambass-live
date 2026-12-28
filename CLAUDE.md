@@ -506,7 +506,11 @@ still left no bar 1 could not measure it, so the page stops offering it and asks
 first-strong-hit guess put Tutti In Fila's bar 1 at 14.270 s against the true 0.352 s (drums enter
 at bar 7) and the map still looked healthy (517 anchors, 39 ms leave-one-out) — while the
 transcription, the lyrics editor and the drums page all read align.yaml's bar 1 as measured. The
-CLI guesses only with `--refit-bar-one`. And the smoothing is **solved banded** (`align._pinned_solve`,
+CLI guesses only with `--refit-bar-one`. The one place a bar 1 is offered from
+listening is a `backing-track` song (`bar_one.py`, fixed tempo): a suggestion on the page, saved only
+when a person presses Save. Its beat is chosen by the weight of every instrument, **not the bass**:
+ForMayGrana's kick and bass push half a beat ahead, and going by them put bar 1 on the "and"
+(marked by ear at 0.08 s; found 0.072). And the smoothing is **solved banded** (`align._pinned_solve`,
 LDL^T plus the Takahashi recurrence for the leverages, O(N), no BLAS): the dense inverse in the
 rejection loop took 101 s for 1800 beats single-threaded and 225 s with default OpenBLAS threads,
 on the site's one light-job thread; banded, 1500 beats with 75 rejected take under a second.

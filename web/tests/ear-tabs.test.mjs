@@ -29,3 +29,23 @@ test('Song facts offers tempo, bar 1 and the last bar, and switching moves the t
   t.view.mode(['sections', 'bar1']);
   assert.equal(t.on(), 'Sections');
 });
+
+test('A bar 1 the site found is used, and can be saved with the song', async () => {
+  installDom();
+  const asked = [];
+  const withSound = createState().page('tutti-in-fila/09-manlio');
+  const view = byEar(withSound, { drafts, refresh() {}, api: async (path, more) => {
+    asked.push([more?.method || 'GET', path.split('/').at(-1), more?.json]);
+    if (more?.method === 'PUT') return { recording: { source: 'x.wav', anchors: [{ bar: 1, beat: 1, at: more.json.at }] }, tempo_changes: [] };
+    return path.endsWith('/bar-one') ? { guess: 1.947 } : { recording: null, tempo_changes: [] };
+  } });
+  view.mode(['sections', 'bar1']);
+  await view.start();
+  const press = (key) => view.el.querySelectorAll('button').find((b) => b.attrs['data-focus'] === key);
+  press('tab-bar1').listeners.click[0]({});
+  assert.match(view.el.textContent, /Now at 1\.95 seconds/);
+  press('one-save').listeners.click[0]({ currentTarget: press('one-save') });
+  await new Promise((done) => setTimeout(done, 0));
+  assert.deepEqual(asked.at(-1), ['PUT', 'bar-one', { at: 1.947 }]);
+  assert.equal(press('one-save'), undefined);
+});
