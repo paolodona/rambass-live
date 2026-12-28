@@ -32,6 +32,7 @@ from sqlalchemy import Engine, func, or_
 from sqlmodel import Session, col, delete, select
 
 from ...songfiles import size_problem
+from ..page import running_order
 from ..room import Room
 from ..store import BIG_KEPT_IN, BLOB_LIMIT, Conflict, NotFound, Store, StoreError
 from . import names
@@ -47,6 +48,7 @@ from .client import (
     check_service_account,
 )
 from .models import DriveFile, DriveFolder, DriveSeen, DriveState
+from .publish import publish
 from .secrets import SERVICE_ACCOUNT, TOKEN, Secrets
 
 log = logging.getLogger("live.drive")
@@ -99,7 +101,8 @@ class DriveSync:
         self._paused: dict[str, float] = {}
         self.problems: dict[str, str] = {}  # side -> code
         self._force_full = self._force_poll = self._force_scan = True
-        self._last_scan = self._last_root = float("-inf")
+        self._last_scan = self._last_root = self._last_tidy = float("-inf")
+        self._last_publish = self._last_checked_show = float("-inf")
         #: Told the ref of a song when one of its files got another name or place in Drive.
         self.on_names: list[Callable[[str], None]] = []
         self._names: dict[str, set[tuple[str, str, str]]] | None = None
@@ -127,7 +130,7 @@ class DriveSync:
         """Somebody pressed "Check now", or just repaired something: no waiting."""
         self._paused.clear()
         self._force_full = self._force_poll = self._force_scan = True
-        self._last_root = float("-inf")
+        self._last_root = self._last_publish = self._last_checked_show = float("-inf")
         with Session(self.engine) as db:
             for link in db.exec(select(DriveFile).where(DriveFile.state == "failed")):
                 link.next_try = 0
@@ -260,6 +263,18 @@ class DriveSync:
             self._settle_all()
         finally:
             self._tell_names()
+        self._guard(self._publish, self.writer())
+
+    def _publish(self, writer: DriveClient) -> None:
+        """The show for the player, once a minute at most: it reads every song."""
+        now = self.clock()
+        if self.root_id is None or now - self._last_publish < POLL_S:
+            return
+        self._last_publish = now
+        check = now - self._last_checked_show >= FULL_S
+        publish(self, writer, check=check)
+        if check:
+            self._last_checked_show = now
 
     def _tell_names(self) -> None:
         """A Reaper project points at files by the names they have in Drive."""
@@ -373,13 +388,68 @@ class DriveSync:
         with Session(self.engine) as db:
             made = set(db.exec(select(DriveFolder.key).where(
                 DriveFolder.made == 1, DriveFolder.ours == 1)))
-        for song in self.store.songs():
-            if song.excluded or song.directory is None:
+        songs = [s for s in self.store.songs() if s.directory is not None]
+        for song in songs:
+            if song.excluded:
                 continue
             ref = f"{song.directory.parent.name}/{song.directory.name}"
             for part in names.STANDARD:
                 if f"song:{ref}/{part}" not in made:
                     self._folder(writer, f"song:{ref}/{part}")
+        self._file_song_folders(writer, songs)
+        self._bin_album_folders(writer)
+
+    def _song_names(self, songs: list[Any]) -> dict[str, str]:
+        """``ref -> folder name``: the number is the song's place in the set, as the site shows
+        it. A song that is not in the running order has its title only."""
+        by_ref = {f"{s.directory.parent.name}/{s.directory.name}": s for s in songs}
+        played = [r for r in running_order(self.store)[1]
+                  if r in by_ref and not by_ref[r].excluded]
+        place = {ref: number for number, ref in enumerate(played, 1)}
+        return {ref: names.song_title(place.get(ref, 0), s.title) for ref, s in by_ref.items()}
+
+    def _file_song_folders(self, writer: DriveClient, songs: list[Any]) -> None:
+        """Keep every song folder in Songs, under the name the running order gives it now."""
+        if not running_order(self.store)[1]:
+            return  # a setlist that cannot be read must not take every number away
+        wanted = self._song_names(songs)
+        parent = self._folder_id("songs")
+        with Session(self.engine, expire_on_commit=False) as db:
+            rows = list(db.exec(select(DriveFolder).where(
+                col(DriveFolder.key).startswith("song:"),
+                DriveFolder.ours == 1, DriveFolder.made == 1)))
+        for row in rows:
+            name = wanted.get(row.key.partition(":")[2])  # None for the folders inside a song
+            if name is None or (row.name, row.parent_id) == (name, parent):
+                continue
+            found = writer.get(row.folder_id)
+            if found is None or found.get("trashed"):
+                continue  # made again when something next goes into it
+            writer.place(row.folder_id, name, parent, found.get("parents") or [])
+            with Session(self.engine) as db:
+                row.name, row.parent_id = name, parent
+                db.merge(row)
+                db.commit()
+
+    def _bin_album_folders(self, writer: DriveClient) -> None:
+        """The folders per album the songs were in before. The one thing the site puts in the
+        bin: a folder it made itself, with nothing at all left in it."""
+        reader = self.reader()
+        if reader is None or self.clock() - self._last_tidy < POLL_S:
+            return
+        with Session(self.engine) as db:
+            albums = list(db.exec(select(DriveFolder.folder_id).where(
+                col(DriveFolder.key).startswith("album:"), DriveFolder.ours == 1)))
+        for folder_id in albums:
+            self._last_tidy = self.clock()
+            items, whole = reader.children([folder_id])  # the reader sees people's files too
+            if items or not whole:
+                continue
+            writer.trash(folder_id)
+            with Session(self.engine) as db:
+                db.exec(delete(DriveFolder).where(  # type: ignore[call-overload]
+                    col(DriveFolder.folder_id) == folder_id))
+                db.commit()
 
     def _check_root(self, writer: DriveClient, root: str) -> None:
         found = writer.get(root)
@@ -393,17 +463,13 @@ class DriveSync:
                  "inbox": ("Inbox", "root"), "songs": ("Songs", "root")}
         if key in fixed:
             return fixed[key]
-        kind, _, rest = key.partition(":")
-        if kind == "album":
-            return names.album_title(rest), "songs"
+        rest = key.partition(":")[2]
         parts = rest.split("/")
         if len(parts) > 2:
             return parts[-1], f"song:{'/'.join(parts[:-1])}"
-        try:
-            song = self.store.song(*parts)
-        except Exception:  # noqa: BLE001 -- a song.yaml that does not load still has a folder
-            return names.safe_name(parts[1]), f"album:{parts[0]}"
-        return names.song_title(song.track, song.title), f"album:{parts[0]}"
+        songs = [s for s in self.store.songs() if s.directory is not None]
+        # A song.yaml that does not load still has a folder.
+        return self._song_names(songs).get(rest) or names.safe_name(parts[1]), "songs"
 
     def _folder(self, writer: DriveClient, key: str, *, check: bool = False) -> str:
         """The id of the app's folder for *key*, making it, and what it goes in, if needed."""

@@ -33,7 +33,6 @@ _IGNORED_SUFFIXES = (
     ".tmp", ".temp", ".part", ".partial", ".crdownload", ".lock", ".lnk",
     ".rpp-bak", ".rpp-undo", ".reapeaks", ".reapindex", ".gdoc", ".gsheet", ".gslides",
 )
-_SMALL = {"in", "e", "di", "da", "del", "la", "il", "un", "and", "the", "of"}
 _BASE = re.compile(r"(^|[^a-z])base([^a-z]|$)", re.IGNORECASE)
 MAX_NAME = 120
 
@@ -56,15 +55,9 @@ def safe_name(name: str) -> str:
     return f"_{out}" if _RESERVED.fullmatch(out) else out
 
 
-def album_title(slug: str) -> str:
-    words = slug.replace("_", "-").split("-")
-    return safe_name(" ".join(
-        w if i and w in _SMALL else w[:1].upper() + w[1:] for i, w in enumerate(words) if w
-    ))
-
-
-def song_title(track: int, title: str) -> str:
-    return safe_name(f"{track:02d} {title}" if track else title)
+def song_title(number: int, title: str) -> str:
+    """A song folder: its place in the set and its title; 0 is a song that is not in the set."""
+    return safe_name(f"{number:02d} {title}" if number else title)
 
 
 def ignored(name: str) -> bool:

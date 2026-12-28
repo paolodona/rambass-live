@@ -16,6 +16,15 @@ const set = async (change) => { const next = await ask('settings', change); if (
 const button = (text, onclick, more = {}) => h('button', { type: 'button', onclick, disabled: !!busy, ...more }, text);
 const pick = (label, value, options, change, none = 'Choose') => h('label', { class: 'field' }, label,
   h('select', { onchange: (e) => change(e.target.value) }, h('option', { value: '', selected: !value }, none), options.map(([v, t]) => h('option', { value: v, selected: v === value }, t))));
+/** What the folder of Google Drive said last, in one line. */
+function kept({ update, settings }) {
+  if (settings.freeze) return 'Kept as it is: changes on the site do not come in.';
+  if (!update) return 'Looking for changes in Google Drive.';
+  if (update.state === 'nodrive') return 'The Google Drive folder is not here, so changes on the site do not come in. Start Google Drive, or choose the folder below.';
+  if (update.state === 'none') return 'Google Drive has no show from the site yet.';
+  if (update.state === 'waiting') return `A newer show is coming. Waiting for Google Drive: ${update.missing.slice(0, 3).join(', ')}${update.missing.length > 3 ? ` and ${update.missing.length - 3} more` : ''}.`;
+  return `Up to date with Google Drive, looked at ${new Date(update.at).toLocaleTimeString()}.`;
+}
 const clock = (t) => (t ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '');
 const db = (v) => (v ? `${v > 0 ? '+' : ''}${v} dB` : 'as it is');
 const stepper = (v, change, name) => h('div', { class: 'trim' }, button('−', () => change(v - 1), { 'aria-label': `${name} quieter` }), h('span', {}, db(v)), button('+', () => change(v + 1), { 'aria-label': `${name} louder` }));
@@ -29,7 +38,10 @@ function draw() {
     show ? button('Start the show', () => ask('stage', 0), { class: 'primary big' }) : button('Open a show', open, { class: 'primary big' }));
   fill(body, error ? h('p', { class: 'err', role: 'alert' }, error) : null,
     h('section', {}, h('h2', {}, 'Show'), told(list, 'show'),
-      show ? h('p', { class: 'quiet' }, [show.venue, show.date, `${show.songs.length} songs`].filter(Boolean).join(', '), '. Changed something on the site? Download the show there again and open the new file here.') : h('p', { class: 'quiet' }, 'On the site: Show, then "Download for the player". Open that file here, or drop it on this window.'),
+      show ? h('p', { class: 'quiet' }, [show.venue, show.date, `${show.songs.length} songs`].filter(Boolean).join(', '), '. Changes on the site come in by themselves through Google Drive.') : h('p', { class: 'quiet' }, 'The show comes in by itself through Google Drive. Without it: on the site, Show, then "Download for the player", and open that file here.'),
+      h('p', { class: s.update?.state === 'waiting' || s.update?.state === 'nodrive' ? 'bad quiet' : 'quiet' }, kept(s)),
+      h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.freeze, onchange: (e) => set({ freeze: e.target.checked }) }), 'Keep the show as it is (after the last rehearsal)'),
+      s.update?.state === 'nodrive' ? h('div', { class: 'row' }, button('Choose the Google Drive folder', async () => { const got = await ask('driveFolder'); if (got) { s = { ...s, ...got }; draw(); } })) : null,
       h('div', { class: 'row' }, button('Open a show', open), s.shows.length > 1 ? pick('Shows on this computer', show?.id, s.shows.map((x) => [x.id, `${x.name}, ${new Date(x.made).toLocaleString()}`]), async (id) => { const next = id && await ask('choose', id); if (next) { s = next; draw(); } }, 'An earlier show') : null)),
     show ? h('section', {}, h('h2', {}, 'Songs'), told(list.filter((x) => !show.songs.some((g) => x.text.startsWith(`${g.title}: `))), 'songs'),
       h('p', { class: 'quiet' }, 'Every song gets the same loudness by itself. Use − and + for the ones that still stick out.'),
@@ -98,6 +110,7 @@ gig.on((name, data) => {
   if (name === 'screens') { s = { ...s, screens: data }; draw(); }
   if (name === 'damaged') { s = { ...s, damaged: data }; draw(); }
   if (name === 'opened') { s = data; busy = ''; draw(); } if (name === 'failed') { error = data; busy = ''; draw(); }
+  if (name === 'updating') { head.querySelector('p').textContent = `Taking in the newer show from Google Drive: ${data[0]} of ${data[1]}`; }
   if (name === 'step') { busy = data; head.querySelector('p').textContent = busy; }
   if (name === 'taking') { busy = `Copying the show to this computer: ${Math.round(data * 100)} %`; head.querySelector('p').textContent = busy; }
 });

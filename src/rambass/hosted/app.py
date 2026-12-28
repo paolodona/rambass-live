@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from . import token_page
+from . import set_json, token_page
 from .auth.google import GoogleOidc
 from .db.session import make_engine, migrate
 from .deps import Db, optional_user, require_same_origin
@@ -163,6 +163,7 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
         return response
 
     app.add_middleware(BodyLimit)  # added last, so it is outside everything above
+    app.include_router(set_json.router)  # at the root, and for anybody
     app.include_router(token_page.router)
     web = Path(settings.web_dir) if settings.web_dir else REPO / "web"
 

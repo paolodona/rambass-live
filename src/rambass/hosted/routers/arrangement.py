@@ -8,13 +8,18 @@ from __future__ import annotations
 
 import logging
 import math
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 
 import yaml
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from ...align import load_align
+from ...align import AlignMap, Anchor, load_align, save_align
+from ...audio import AudioError
+from ...bar_one import find_bar_one
+from ...beats import stem_envelope
 from ...gx100 import (
     CONFIG_NAME,
     ProgramMap,
@@ -149,6 +154,58 @@ def get_arrangement(song: SongDep, _user: CurrentUser) -> dict:
     """What placing things by ear needs and the song page does not have."""
     return {"recording": _recording(song),
             "tempo_changes": [change.to_dict() for change in song.tempo_changes]}
+
+
+# ── bar 1 in the recording ───────────────────────────────────────────────
+MAP = "practice/align.yaml"
+#: What a recording was found to say, by the files listened to: it takes some seconds to hear.
+_guesses: dict[tuple, float | None] = {}
+
+
+class BarOne(BaseModel):
+    at: float = Field(ge=0, le=3600, allow_inf_nan=False)
+
+
+def _guess(song: Song) -> float | None:
+    paths = [p for p in map(song.stem_path, ("drums", "bass", "other")) if p]
+    paths = paths or [p for p in [song.source_path()] if p]
+    if not paths or song.tempo_changes:
+        return None
+    key = (song.bpm, *((str(p), p.stat().st_size, p.stat().st_mtime_ns) for p in paths))
+    if key not in _guesses:
+        try:
+            _guesses[key] = find_bar_one([stem_envelope(p) for p in paths], song.bpm)
+        except (AudioError, OSError):
+            log.warning("%s: bar 1 could not be looked for", ref_of(song), exc_info=True)
+            return None
+    return _guesses[key]
+
+
+@router.get("/bar-one")
+def get_bar_one(song: SongDep, _user: CurrentUser) -> dict:
+    """A suggestion for a finished base nobody has marked, to be confirmed by ear. Never saved
+    by itself, and not offered where the drum work measures bar 1."""
+    if song.drums_origin != "backing-track" or _recording(song):
+        return {"guess": None}
+    found = _guess(song)
+    return {"guess": None if found is None else round(found, 3)}
+
+
+@router.put("/bar-one")
+def put_bar_one(body: BarOne, song: SongDep, store: StoreDep, user: CurrentUser) -> dict:
+    ref = ref_of(song)
+    version = store.version(ref, MAP)
+    if len(load_align(song.path("practice", "align.yaml")).anchors) > 1:
+        raise ApiError(409, "conflict", "The beats of this recording were measured, bar 1 with "
+                       "them, so it is not changed from here. If it is wrong, write a comment.")
+    with tempfile.TemporaryDirectory() as folder:
+        made = Path(folder) / "align.yaml"
+        save_align(made, AlignMap(anchors=[Anchor(bar=1, at=body.at)],
+                                  source=song.source_audio or "", detected_bpm=song.bpm,
+                                  note="bar 1 set by ear on the site"))
+        data = made.read_bytes()
+    store.write(ref, MAP, data, author=user.name, base_version=version)
+    return get_arrangement(store.song(*ref.split("/")), user)
 
 
 # ── the pedal ────────────────────────────────────────────────────────────

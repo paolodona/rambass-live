@@ -54,7 +54,8 @@ who should add files need to be Editors.
 * A file somebody deletes in Drive stays on the site, which offers to put it back.
 * If a file changed on the site and in Drive, both stay as they are until somebody chooses.
 * Reaper projects are copied to the site and never changed in Drive.
-* The site never deletes anything in Drive. A file removed on the site stays there.
+* The site never deletes a file in Drive. A file removed on the site stays there.
+* Song folders are numbered as the set is, and renamed when the running order changes.
 
 ## When something is wrong
 

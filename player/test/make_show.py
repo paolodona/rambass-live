@@ -1,5 +1,12 @@
 """A small show for the tests, written by the same code the site sends its gig file with."""
-import hashlib, io, json, math, pathlib, struct, sys, wave  # noqa: E401
+import hashlib
+import io
+import json
+import math
+import pathlib
+import struct
+import sys
+import wave
 
 sys.path.insert(0, sys.argv[2])
 from rambass.hosted.zipstream import Entry, ZipStream  # noqa: E402
@@ -37,15 +44,23 @@ def song(number, title, seconds, **more):
                       "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
         (synced / place).parent.mkdir(parents=True, exist_ok=True)
         (synced / place).write_bytes(data[:1000] if (number, role) == (2, "backing") else data)
-    lines = [{"start": 2 + i, "end": 2.9 + i, "text": f"Riga {i + 1} di {title}"} for i in range(int(seconds))]
-    songs.append({"ref": f"a/{number:02d}-x", "number": number, "title": title, "bpm": 120, "key": "",
-                  "silent": not seconds, "run_on": False, "count_in": 2.0 if seconds else 0,
-                  "clicks": [[i / 2, 1, i + 1] for i in range(4)] if seconds else [], "bar_seconds": 2,
-                  "beats": [[2 + i / 2, 1 + i // 4, 1 + i % 4] for i in range(int(seconds * 2))],
-                  "sections": [{"name": "intro", "bar": 1, "at": 2}, {"name": "verse", "bar": 3, "at": 6}],
+    lines = [{"start": 2 + i, "end": 2.9 + i, "text": f"Riga {i + 1} di {title}"}
+             for i in range(int(seconds))]
+    songs.append({"ref": f"a/{number:02d}-x", "number": number, "title": title,
+                  "bpm": 120, "key": "",
+                  "silent": not seconds, "run_on": False,
+                  "count_in": 2.0 if seconds else 0,
+                  "clicks": [[i / 2, 1, i + 1] for i in range(4)] if seconds else [],
+                  "bar_seconds": 2,
+                  "beats": [[2 + i / 2, 1 + i // 4, 1 + i % 4]
+                            for i in range(int(seconds * 2))],
+                  "sections": [{"name": "intro", "bar": 1, "at": 2},
+                               {"name": "verse", "bar": 3, "at": 6}],
                   "wall": lines, "prompter": lines, "words": "" if seconds else "La la la\nla",
-                  "pedal": [{"at": 0, "bank": 0, "program": number, "memory": "U01-1", "name": "Clean"},
-                            {"at": 4, "bank": 0, "program": number + 10, "memory": "U03-1", "name": "Lead"}],
+                  "pedal": [{"at": 0, "bank": 0, "program": number,
+                             "memory": "U01-1", "name": "Clean"},
+                            {"at": 4, "bank": 0, "program": number + 10,
+                             "memory": "U03-1", "name": "Lead"}],
                   "channel": 1, "files": files, "problems": [], **more})
 
 

@@ -214,6 +214,9 @@ class FakeDrive:
                 assert self._visible(self.items[params["addParents"]], who)
                 item.parent = params["addParents"]
                 self._touch(item)
+            if body.get("name") and body["name"] != item.name:
+                item.name = body["name"]
+                self._touch(item)
             if body.get("trashed"):
                 self.person_deletes(item)
             return httpx.Response(200, json=self._json(item))

@@ -134,6 +134,13 @@ longest ago going first (`drop_oldest`, called by `Room` when an upload needs th
 and other text 5 MB, pictures and anything else 50 MB, audio and video 2 GB. `song.yaml`, `provenance.yaml` and setlists may not use YAML references
 (`&a`, `*a`), and names in `song.yaml` (slug, `source.audio`, `source.backing_track`, `video.lyrics`) have to stay inside the song.
 
+## `/set.json`: the set, for anybody
+
+Not under `/api/v1` and no sign-in (`hosted/set_json.py`): the songs of `setlists/gig.yaml` in order, cut songs
+left out, with each one's shift, tunings (semitones from E standard), keys and tempo. It is for comparing with
+the practice tool's `/set.json`, which has the same shape (`rambass-set/1`). It names the fields it sends:
+never notes, people or files. `slug`s are not the same in the two apps, so compare by title too.
+
 ## API (`/api/v1`, JSON, cookie session, same-origin for writes)
 
 Errors are `{"error": "<code>", "message": "<plain sentence>"}`. A stale write is 409 `conflict` with
@@ -202,14 +209,25 @@ Google (`/dev/as/admin|member|stranger` signs in at once). The way in exists onl
   `drafts`, `approve(piece)`, `claim(piece, bool)`. A card may also export `action(piece, song, ctx)`, its one
   obvious button (`{label, run(el)}` or null); see `web/cards/README.md`. Also `#/drive`.
 
+## Bar 1 of a finished base
+
+A backing-track song has no drum work to measure bar 1, so its page offers one: `GET /bar-one` finds
+the grid at the song's tempo and the first beat at which anything sounds (`rambass.bar_one`). It is
+only a suggestion, drawn and said to be unchecked; `PUT /bar-one` saves what a person settled on as a
+one-anchor `practice/align.yaml`. A map with measured beats is never changed this way.
+
 ## Google Drive
 
 `Rambass Live/` is made by the app and moved by hand into the band's shared folder; the app finds it by
 the id it stored, never by name.
 
 ```
-Show/  Inbox/  Songs/<Album title>/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,Reaper}/
+Show/  Inbox/  Songs/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,Reaper}/
 ```
+
+`nn` is the song's place in `setlists/gig.yaml`, the number the site shows; a song not in the set has
+its title only. The folders are renamed (by id, contents and all) when the running order changes. The
+album folders of the earlier layout are binned once empty, which is the only thing the site bins.
 
 | song folder | Drive |
 |---|---|
@@ -229,7 +247,7 @@ Show/  Inbox/  Songs/<Album title>/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,
   Compare md5 to the last synced one, so our own uploads never come back as changes.
 * Both sides changed since the last sync: keep both, record a conflict, let a person choose.
 * Deleted in Drive: mark missing and offer "put back". Never delete on our side, and never delete or
-  overwrite a file the app did not create.
+  overwrite a file the app did not create. (An empty album folder of the app's own is binned, above.)
 * `.RPP` files are read, never written, except the app's own one per song (`names.project_path`). When both
   sides changed that one, there is no conflict to settle: the person's version comes down, `reaper_project`
   merges the site's side into it (`rpp.merge`), and the result goes up.

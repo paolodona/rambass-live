@@ -265,9 +265,10 @@ class Jobs:
     # asking -------------------------------------------------------------------------------
 
     def enqueue(self, ref: str, kind: str, params: dict | None, author: str, *,
-                wait: bool = False) -> Job:
+                wait: bool = False, changed: bool = False) -> Job:
         """Start one, or return the one that is open. ApiError 400 says what is missing.
-        `wait`: queue it even while the PC says it cannot; it is taken once it can."""
+        `wait`: queue it even while the PC says it cannot; it is taken once it can.
+        `changed`: a file it is made from has just changed, so one that is running runs again."""
         known = KINDS.get(kind)
         if known is None:
             raise ApiError(400, "unknown_kind", "The site does not know how to make that.")
@@ -286,7 +287,8 @@ class Jobs:
                 row = Job(ref=ref, kind=kind, place=known.place, params=wanted, author=author)
             elif row.state == "waiting":
                 row.params, row.author = _both(row.params, checked), author
-            elif row.place == "server" and (row.params != wanted or self._behind(row)):
+            elif row.place == "server" and (changed or row.params != wanted
+                                            or self._behind(row)):
                 # It is being made from what the song was before this change.
                 if row.again:
                     wanted = _both(row.params, checked)

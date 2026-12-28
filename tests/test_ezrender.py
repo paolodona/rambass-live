@@ -226,8 +226,13 @@ def test_doctor_reports_the_vst_extra(monkeypatch):
     reproduce. `doctor` is where "is this machine set up" is answered, and it
     has to name the plug-in as well as the package: `pedalboard` installed
     with no VST3 found renders nothing and says nothing about why."""
-    from rambass.doctor import run_checks
+    from rambass import doctor
 
-    names = {check.name: check for check in run_checks()}
-    assert "pedalboard" in names
-    assert "VST3 instrument" in names
+    real = doctor._module
+    for installed in (True, False):
+        # Said here rather than read off this machine: CI has no pedalboard.
+        monkeypatch.setattr(doctor, "_module",
+                            lambda name, at=installed: at if name == "pedalboard" else real(name))
+        names = {check.name: check for check in doctor.run_checks()}
+        assert "pedalboard" in names
+        assert ("VST3 instrument" in names) is installed

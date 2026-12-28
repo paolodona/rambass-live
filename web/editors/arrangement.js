@@ -31,7 +31,7 @@ export function byEar(first, firstCtx) {
   let song = first; let ctx = firstCtx;
   const { ref } = song;
   const kept = ctx.drafts.get(earKey(ref)) || {};
-  const st = { tab: null, trial: Number(kept.trial) || null, barOne: kept.barOne || {}, taps: [], tapped: null, kind: 0, picked: null, info: { recording: null, tempo_changes: [] }, output: null, sound: null, repeat: false, notice: '', shown: TABS.map(([key]) => key) };
+  const st = { tab: null, guess: null, trial: Number(kept.trial) || null, barOne: kept.barOne || {}, taps: [], tapped: null, kind: 0, picked: null, info: { recording: null, tempo_changes: [] }, output: null, sound: null, repeat: false, notice: '', shown: TABS.map(([key]) => key) };
   let base = song.sections || []; let rows = R.toRows(base);
   const ear = new Ear();
   const status = h('p', { class: 'player-note', role: 'status' });
@@ -57,12 +57,16 @@ export function byEar(first, firstCtx) {
     return r.anchors;
   }
   const mine = () => (st.output ? st.barOne[st.output.path] : undefined);
+  const ofTheRecording = () => Boolean(st.output && /^(source|stems)\//.test(st.output.path));
+  /** Bar 1 as the site heard it, while nobody has marked or saved one. */
+  const suggested = () => st.guess !== null && mine() === undefined && !known() && ofTheRecording();
   function barOne() {
     if (mine() !== undefined) return mine();
     if (known()) { const a = known()[0]; return a.at - R.toBeats(a, sig().num) * (60 / saved()) * (4 / sig().den); }
+    if (suggested()) return st.guess;
     return clockName() === 'show' ? countInSeconds(facts()) : 0;
   }
-  const placed = () => !st.output || mine() !== undefined || Boolean(known()) || clockName() !== 'recording';
+  const placed = () => !st.output || mine() !== undefined || Boolean(known()) || suggested() || clockName() !== 'recording';
   /** Tempo and bar 1 are judged against a steady click. The rest follows the band where the
    *  recording was measured, since a flag has to sit where the band plays it. */
   function grid() {
@@ -193,6 +197,7 @@ export function byEar(first, firstCtx) {
     keepFocus(top, () => fill(top,
       !st.output && h('p', { class: 'quiet' }, 'There is no recording of this song here yet: one can be uploaded above. Without it you still have the click, and you can tap along to the song playing somewhere else.'),
       st.output && pitchLine(ref, st.output) && h('p', { class: 'quiet' }, pitchLine(ref, st.output)),
+      suggested() && h('p', { class: 'notice' }, 'Bar 1 here was found by the site and nobody has checked it. Listen, then save it in the Bar 1 tab.'),
       st.info.tempo_changes.length > 0 && h('p', { class: 'notice' }, 'The tempo changes inside this song. The click and the bars here only work with one tempo, so they are off.'),
       status));
     keepFocus(transport, () => fill(transport, g && [button(playWord, { class: 'primary ear-play', 'data-focus': 'ear-play', onclick: toggle }), where]));
@@ -296,7 +301,12 @@ export function byEar(first, firstCtx) {
     if (!st.output) return [h('p', {}, 'Bar 1 is found in a recording, and there is none here yet.')];
     const nudge = (ms) => button(`${ms > 0 ? '+' : '−'}${Math.abs(ms)} ms`, { class: 'small', 'aria-label': `Bar 1 ${Math.abs(ms)} milliseconds ${ms > 0 ? 'later' : 'earlier'}`, 'data-focus': `one${ms}`, onclick: () => putOne(barOne() + ms / 1000) });
     const putOne = (t) => { st.barOne[st.output.path] = Math.max(0, Number(t.toFixed(4))); retune(); };
-    const from = mine() !== undefined ? 'You marked it.' : known() ? 'It was measured before, for the drum work.'
+    const beats = (n) => putOne(barOne() + n * g.step);
+    const move = (n, label) => button(label, { class: 'small', 'data-focus': `one-beat${n}`, onclick: () => beats(n) });
+    // Measured beats, more than bar 1 alone, are the drum work's and are not changed from here.
+    const canSave = ofTheRecording() && (st.info.recording?.anchors.length || 0) <= 1 && (mine() !== undefined || suggested());
+    const from = mine() !== undefined ? 'You marked it.' : known() ? (known().length > 1 ? 'It was measured before, for the drum work.' : 'It is saved with the song.')
+      : suggested() ? 'The site found it by itself. Listen: does the click start on the first beat?'
       : clockName() === 'recording' ? 'Nobody has marked it in this recording yet.' : clockName() === 'show' ? 'It comes after the count-in.' : 'A backing track starts on bar 1.';
     return [
       h('p', {}, `Bar 1 is the first beat the band plays, bar ${rulerBar(1, facts())} in Reaper.`),
@@ -306,10 +316,21 @@ export function byEar(first, firstCtx) {
         button('Listen from bar 1', { 'data-focus': 'one-hear', onclick: () => playFrom(Math.max(0, barOne())) }),
         button('Look closer', { 'data-focus': 'one-near', onclick: async () => { if (placed()) await ear.seek(barOne()); picture.near(300); } })),
       h('div', { class: 'ear-steps' }, nudge(-50), nudge(-10), nudge(10), nudge(50)),
+      g && h('div', { class: 'ear-steps' }, move(-1, 'A beat earlier'), move(-0.5, 'Half a beat earlier'), move(0.5, 'Half a beat later'), move(1, 'A beat later')),
+      canSave && h('div', { class: 'buttons' }, button('Save bar 1 with the song', { class: 'primary', 'data-focus': 'one-save', onclick: saveBarOne })),
       mine() !== undefined && h('div', { class: 'buttons' }, button('Forget my bar 1', { class: 'small', 'data-focus': 'one-forget', onclick: () => { delete st.barOne[st.output.path]; retune(); } })),
       h('p', { class: 'quiet' }, 'Click and first hit should sound like one.'),
-      h('p', { class: 'quiet' }, `Kept in this browser only, not saved with the song.${known() && mine() !== undefined ? ' The drum work goes on using the measured one. If that one is wrong, write it in a comment.' : ''}`),
+      mine() !== undefined && h('p', { class: 'quiet' }, canSave ? 'Kept in this browser only until you save it.' : `Kept in this browser only, not saved with the song.${known() ? ' The drum work goes on using the measured one. If that one is wrong, write it in a comment.' : ''}`),
     ];
+  }
+
+  async function saveBarOne() {
+    try {
+      st.info = await ctx.api(`${songPath(ref)}/bar-one`, { method: 'PUT', json: { at: Number(barOne().toFixed(3)) } });
+    } catch (err) { fill(status, problem(err)); return; }
+    delete st.barOne[st.output.path]; st.guess = null;
+    toast('Bar 1 saved with the song');
+    retune(); drawTop();
   }
 
   // the last bar ---------------------------------------------------------------------------------
@@ -486,6 +507,10 @@ export function byEar(first, firstCtx) {
       st.output = theSound(song);
       st.tab = firstTab();
       await open(st.output);
+      if (st.info.recording || !ofTheRecording()) return;
+      // It takes some seconds to hear, so the tools are already open.
+      try { st.guess = (await ctx.api(`${songPath(ref)}/bar-one`)).guess ?? null; } catch { return; }
+      if (st.guess !== null && !stopped) { retune(); drawTop(); }
     },
     stop() { loading += 1; ear.pause(); stopped = true; },
   };

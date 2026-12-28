@@ -162,18 +162,19 @@ def _first_lyrics(run: JobRun, song: Song) -> list[LyricLine]:
     return cues
 
 
-def keep_current(jobs: Jobs, ref: str, author: str) -> None:
+def keep_current(jobs: Jobs, ref: str, author: str, *, changed: bool = False) -> None:
     store = jobs.store
     if store.version(ref, LYRICS) is None and store.version(ref, HEARD_NAME) is None:
         return
     with contextlib.suppress(ApiError):
-        jobs.enqueue(ref, KIND, {}, author or SITE)
+        jobs.enqueue(ref, KIND, {}, author or SITE, changed=changed)
 
 
 def on_change(jobs: Jobs, row: FileVersion) -> None:
     mine = row.path == PROMPTER_NAME and row.source != "job"
     if (mine or row.path in WATCHED) and row.ref in jobs.store.refs():
-        keep_current(jobs, row.ref, row.author)
+        # A job that has already saved would not see it: the lines would stay the old ones.
+        keep_current(jobs, row.ref, row.author, changed=True)
 
 
 def at_start(jobs: Jobs) -> None:

@@ -187,3 +187,39 @@ def test_a_song_without_these_pieces_has_no_editor(client):
         response = client.put(f"/api/v1/songs/{TONNO}/{what}",
                               json={"base_version": page["version"], **body})
         assert response.status_code == 404
+
+
+# bar 1 ------------------------------------------------------------------------------------
+BASE = f"/api/v1/songs/{SUPERMAN}"
+MAP = "practice/align.yaml"
+
+
+def test_bar_one_marked_by_ear_is_saved_with_the_song(client, data_dir, songs):
+    edit(songs / SUPERMAN, lambda s: setattr(s, "source_audio", "master.wav"))
+    saved = client.put(f"{BASE}/bar-one", json={"at": 1.9612})
+    assert saved.status_code == 200
+    assert saved.json()["recording"] == {
+        "source": "master.wav", "anchors": [{"bar": 1, "beat": 1.0, "at": 1.961}]}
+    assert load_song(songs / SUPERMAN).align_anchor() == pytest.approx(1.961)
+    client.put(f"{BASE}/bar-one", json={"at": 2.5})
+    assert client.get(f"{BASE}/arrangement").json()["recording"]["anchors"][0]["at"] == 2.5
+
+
+def test_bar_one_never_overwrites_the_beats_that_were_measured(client, folder):
+    target = folder / "practice" / "align.yaml"
+    target.parent.mkdir(exist_ok=True)
+    target.write_text("source: x.wav\nanchors:\n  - {bar: 1, at: 1.0}\n  - {bar: 2, at: 5.0}\n",
+                      encoding="utf-8")
+    refused = client.put(f"{SONG}/bar-one", json={"at": 3})
+    assert refused.status_code == 409
+    assert "beats" in refused.json()["message"]
+    assert "at: 5.0" in target.read_text(encoding="utf-8")
+
+
+def test_bar_one_is_guessed_only_for_a_finished_base_nobody_has_marked(client, songs, monkeypatch):
+    monkeypatch.setattr("rambass.hosted.routers.arrangement._guess", lambda _song: 1.5)
+    assert client.get(f"{BASE}/bar-one").json() == {"guess": 1.5}
+    assert client.get(f"{SONG}/bar-one").json() == {"guess": None}  # the drum work measures it
+    client.put(f"{BASE}/bar-one", json={"at": 2})
+    assert client.get(f"{BASE}/bar-one").json() == {"guess": None}
+    assert client.put(f"{BASE}/bar-one", json={"at": -1}).status_code == 422
