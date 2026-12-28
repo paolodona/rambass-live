@@ -24,8 +24,10 @@ SRT is also simply what subtitle software wants, which is the point.
 from __future__ import annotations
 
 import difflib
+import functools
 import json
 import re
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -493,13 +495,15 @@ WEAK = frozenset(
 
 
 def phrases(words: list[Word], *, max_words: int = MAX_WORDS,
-            max_chars: int = MAX_CHARS_PER_LINE) -> list[LyricLine]:
+            max_chars: int = MAX_CHARS_PER_LINE,
+            breaks: Sequence[int] = ()) -> list[LyricLine]:
     """Short phrases for the video, each up from its first word: a joke is not on the wall before
-    it is sung."""
+    it is sung. *breaks* are the words that begin a line somebody wrote."""
     groups: list[list[Word]] = [[]]
-    for word in words:
+    begins = set(breaks)
+    for n, word in enumerate(words):
         before = groups[-1][-1] if groups[-1] else None
-        if before and (word.start - before.end >= PHRASE_PAUSE
+        if before and (n in begins or word.start - before.end >= PHRASE_PAUSE
                        or re.search(r"[.!?…:;][\"'”»)]*$", before.text)):
             groups.append([])
         groups[-1].append(word)
@@ -661,6 +665,204 @@ def prompter(cues: list[LyricLine], *, sections: Sequence[float] = (),
     return prompter_lines(cues, prompter_starts(cues, sections=sections, previous=previous))
 
 
+# ── the band's own words, timed by what was heard ────────────────────────
+#: Below this two words are different words, not one heard badly.
+SAME_WORD = 0.6
+#: What a jump over words costs, whichever side they are on. Without it a chorus written once and
+#: sung twice is matched half here and half there.
+GAP_OPEN, GAP_STEP = 0.9, 0.02
+#: How fast somebody sings a word nobody heard, when nothing says better.
+GUESSED_WORD = 0.35
+
+
+@dataclass(frozen=True)
+class Fit:
+    """The written words with times. `guessed` are the lines (from 0, empty ones not counted) of
+    which less than half was heard, `extra` what was sung and is not written, and `breaks` the
+    words that begin a line."""
+
+    words: list[Word]
+    breaks: list[int]
+    guessed: list[int]
+    extra: list[LyricLine]
+
+
+def written_words(text: str) -> tuple[list[str], list[int]]:
+    """The words of a text and the line each is on. A mark without letters is no word: it stays
+    with the one before it, or the one after at the start of a line."""
+    words: list[str] = []
+    lines: list[int] = []
+    line = 0
+    for raw in text.splitlines():
+        row: list[str] = []
+        lead = ""
+        for part in raw.split():
+            if _plain(part):
+                row.append(lead + part)
+                lead = ""
+            elif row:
+                row[-1] += " " + part
+            else:
+                lead += part + " "
+        if row:
+            words += row
+            lines += [line] * len(row)
+            line += 1
+    return words, lines
+
+
+def _plain(word: str) -> str:
+    letters = unicodedata.normalize("NFKD", word.lower())
+    return "".join(c for c in letters if c.isalnum())
+
+
+def fit_words(text: str, heard: list[Word]) -> Fit:
+    """The words somebody wrote, exactly as written, at the times they were heard.
+
+    The listener mangles this band's words but hears *when* they are sung, so its words are only
+    used to find where each written one belongs."""
+    written, lines = written_words(text)
+    sung = [w for w in heard if _plain(w.text)]
+    if not written or not sung:
+        return Fit([], [], [], [])
+    times: list[tuple[float, float] | None] = [None] * len(written)
+    used: set[int] = set()
+    for i, wide, j, many in _pairs([_plain(w) for w in written], [_plain(w.text) for w in sung]):
+        used.update(range(j, j + many))
+        times[i:i + wide] = _share(written[i:i + wide], [(sung[j].start, sung[j + many - 1].end)])
+    known = [t is not None for t in times]
+    extra: list[LyricLine] = []
+    _fill(written, lines, times, sung, used, extra)
+    words: list[Word] = []
+    for word, at in zip(written, times, strict=True):
+        assert at is not None
+        start = max(at[0], words[-1].start + 0.02 if words else 0.0)
+        if words and words[-1].end > start:
+            words[-1] = replace(words[-1], end=round(start, 3))
+        words.append(Word(round(start, 3), round(max(at[1], start + 0.02), 3), word))
+    breaks = [n for n, line in enumerate(lines) if n and line != lines[n - 1]]
+    guessed = [line for line in range(lines[-1] + 1)
+               if 2 * sum(k for k, at in zip(known, lines, strict=True) if at == line)
+               < lines.count(line)]
+    return Fit(words, breaks, guessed, extra)
+
+
+def _pairs(a: list[str], b: list[str]) -> list[tuple[int, int, int, int]]:
+    """Which written words are which heard ones, as (first, how many, first, how many): one and
+    one, or one that was heard as two, or two heard as one."""
+    @functools.cache
+    def worth(x: str, y: str) -> float:
+        match = difflib.SequenceMatcher(None, x, y, autojunk=False)
+        if match.quick_ratio() < SAME_WORD or match.ratio() < SAME_WORD:
+            return -1.0
+        return (0.25 + 0.75 * min(len(x), 6) / 6) * (2 * match.ratio() - 1)
+
+    n, m = len(a), len(b)
+    low = float("-inf")
+    # on[i][j]: the best that ends with a pair at i, j. off[i][j]: the best up to there in all,
+    # when the next thing is a jump that is paid for already.
+    on = [[low] * (m + 1) for _ in range(n + 1)]
+    off = [[0.0] * (m + 1) for _ in range(n + 1)]
+    on[0][0], off[0][0] = 0.0, -GAP_OPEN      # a jump at the start costs what one at the end does
+    came: dict[tuple[int, int], tuple[int, int]] = {}
+    back: dict[tuple[int, int], tuple[int, int] | None] = {}
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i and j:
+                for wide, many in ((1, 1), (1, 2), (2, 1)):
+                    if i < wide or j < many:
+                        continue
+                    value = worth("".join(a[i - wide:i]), "".join(b[j - many:j]))
+                    if value <= 0:
+                        continue
+                    if (wide, many) != (1, 1):
+                        value -= 0.05
+                    p, q = i - wide, j - many
+                    value += max(on[p][q], off[p][q])
+                    if value > on[i][j]:
+                        on[i][j] = value
+                        came[i, j] = (wide, many)
+            if i or j:
+                best, step = on[i][j] - GAP_OPEN, None
+                if i and off[i - 1][j] - GAP_STEP > best:
+                    best, step = off[i - 1][j] - GAP_STEP, (i - 1, j)
+                if j and off[i][j - 1] - GAP_STEP > best:
+                    best, step = off[i][j - 1] - GAP_STEP, (i, j - 1)
+                off[i][j], back[i, j] = best, step
+    out = []
+    i, j = n, m
+    paired = on[n][m] > off[n][m] + 1e-9      # as good twice: the first time it was sung
+    while i or j:
+        if paired:
+            wide, many = came[i, j]
+            i, j = i - wide, j - many
+            out.append((i, wide, j, many))
+            paired = on[i][j] >= off[i][j]
+        else:
+            step = back[i, j]
+            if step is None:
+                paired = True
+            else:
+                i, j = step
+    return out[::-1]
+
+
+def _share(words: list[str], spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The time in *spans* shared out over *words* by their length."""
+    sizes = [len(_plain(w)) + 1 for w in words]
+    total = sum(e - s for s, e in spans)
+
+    def at(part: float, *, end: bool = False) -> float:
+        left = part * total
+        for s, e in spans:
+            if left < e - s or (end and left <= e - s + 1e-9):
+                return s + left
+            left -= e - s
+        return spans[-1][1]
+
+    out, done = [], 0
+    for size in sizes:
+        out.append((at(done / sum(sizes)), at((done + size) / sum(sizes), end=True)))
+        done += size
+    return out
+
+
+def _fill(written: list[str], lines: list[int], times: list, sung: list[Word], used: set[int],
+          extra: list[LyricLine]) -> None:
+    """Times for the words nobody heard, and what was sung where nothing is written."""
+    edges = [-1, *(n for n, t in enumerate(times) if t), len(written)]
+    for a, b in zip(edges, edges[1:], strict=False):
+        after = times[a][1] if a >= 0 else 0.0
+        before = times[b][0] if b < len(written) else float("inf")
+        between = [w for k, w in enumerate(sung)
+                   if k not in used and w.start >= after - 0.01 and w.end <= before + 0.01]
+        missing = list(range(a + 1, b))
+        if not missing:
+            if len(between) > 2:
+                extra.append(LyricLine(between[0].start, between[-1].end,
+                                       " ".join(w.text for w in between)))
+            continue
+        words = [written[k] for k in missing]
+        # Heard wrong: the singing is there, only the words are not.
+        if len(between) * 3 >= len(missing) and sum(w.end - w.start for w in between) >= (
+                0.08 * len(missing)):
+            times[a + 1:b] = _share(words, [(w.start, max(w.end, w.start + 0.02))
+                                            for w in between])
+            continue
+        # Not heard at all: the rest of a line follows it, the rest goes before what comes next.
+        room = max(0.0, before - after)
+        pace = min(GUESSED_WORD, room / len(missing))
+        first = [k for k in missing if a >= 0 and lines[k] == lines[a]]
+        rest = missing[len(first):]
+        if b == len(written) or not rest:
+            first, rest = missing, []
+        for n, k in enumerate(first):
+            times[k] = (after + n * pace, after + (n + 1) * pace)
+        for n, k in enumerate(rest):
+            at = before - (len(rest) - n) * pace
+            times[k] = (at, at + pace)
+
+
 # ── automatic transcription ──────────────────────────────────────────────
 def listen(
     audio,
@@ -679,13 +881,9 @@ def listen(
     invented words, dialect, shouted asides and anything buried in the mix —
     which, for this band, is a lot of the funniest lines.
 
-    Two things make it markedly better and are worth the effort:
-
-    * run it on a separated **vocal stem** rather than the full mix
-      (``rambass stems`` produces one), and
-    * pass the real words via *prompt* when you have them, which biases the
-      decoder towards the band's spellings instead of the nearest dictionary
-      word.
+    Run it on a separated **vocal stem** rather than the full mix (``rambass stems`` makes one),
+    and give the real words, when there are any, to :func:`fit_words` afterwards. *prompt* is no
+    substitute: Whisper forgets it after its first half minute.
 
     Then read every line against the audio and fix it. The point is to skip the
     typing, not the listening.

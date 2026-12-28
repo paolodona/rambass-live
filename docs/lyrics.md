@@ -62,31 +62,36 @@ right approach:
 
 ### 1. Get the words into a file
 
-Paste the lyrics from the doc into `lyrics.txt` in the song folder. Strip the
-chords and section headings; keep the lines as they are sung.
+Paste the lyrics from the doc into `lyrics.txt` in the song folder (on the site: "Type or paste the
+words"). Strip the chords and section headings; keep the lines as they are sung, and write a chorus
+out every time it is sung. `lyrics.txt` is only an ingredient: the video and the teleprompter read
+`.srt` files.
 
 ### 2. Draft the timing
 
 ```
-rambass stems 04-bambolina                          # isolate the vocal
-rambass lyrics transcribe 04-bambolina \
-    --prompt-file songs/diversamente-giovani/04-bambolina/lyrics.txt
+rambass stems 04-bambolina                 # isolate the vocal
+rambass lyrics transcribe 04-bambolina     # finds lyrics.txt by itself
 ```
 
-Whisper runs on `stems/vocals.wav` and writes `lyrics.draft.srt` — never over
-`lyrics.srt`, so a hand-timed file cannot be clobbered.
+Whisper runs on `stems/vocals.wav` and writes `lyrics.draft.srt` -- never over `lyrics.srt`, so a
+hand-timed file cannot be clobbered. **Run it on the separated vocal, not the full mix.**
 
-Two things make a large difference and are worth doing:
+With a `lyrics.txt`, the words and lines of the draft are the ones in it, exactly as written:
+`Itturfiatrugoy` stays `Itturfiatrugoy`. The computer's own hearing is only used for *when* each word
+is sung (`lyrics.fit_words`). It then says two things worth reading:
 
-* **Run it on the separated vocal, not the full mix.** `rambass stems` produces
-  `vocals.wav`. The command warns you if it falls back to the mix.
-* **Pass the real words with `--prompt-file`.** This biases the decoder towards
-  the band's spellings — `Itturfiatrugoy`, `ForMayGrana`, `simpaticoni` — instead
-  of the nearest dictionary word.
+* `? not heard`: a written line it did not hear, so its time is a guess;
+* `+ sung at ... and not in lyrics.txt`: singing that is not written, usually a chorus that comes
+  back or a shouted aside. Add it to `lyrics.txt` and run it again.
+
+Without a `lyrics.txt`, or with `--no-words`, the draft is what the computer heard. The words used to
+be passed as a hint for the spelling (`--prompt-file`): Whisper drops that hint after the first half
+minute, which is why they are matched afterwards instead.
 
 ### 3. Fix it by hand
 
-Sung Italian over a full band is close to the hardest case there is for speech
+Without the real words, sung Italian over a full band is close to the hardest case there is for speech
 recognition. Expect it to get the shape and rough position of each phrase, and
 to mangle invented words, dialect, shouted asides and anything buried in the mix
 — which for this band is a lot of the funniest lines. The point of the draft is
