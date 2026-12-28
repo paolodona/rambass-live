@@ -172,7 +172,7 @@ def test_connecting_again_after_the_folder_was_deleted_for_good(connected, fake,
     fake.person_deletes_for_good(fake.find("Rambass Live"))
     assert connect(connected) == "connected"
     sync.run_once()
-    assert fake.find("Rambass Live", "Songs", "Diversamente Giovani", "10 Superman", "Audio",
+    assert fake.find("Rambass Live", "Songs", "01 Superman", "Audio",
                      "superman.wav")
 
 
@@ -242,7 +242,7 @@ def test_a_site_without_google_keys(make_client):
 
 
 def test_settling_a_file(connected, fake, sync):
-    fake.person_deletes(fake.find("Rambass Live", "Songs", "Diversamente Giovani", "10 Superman",
+    fake.person_deletes(fake.find("Rambass Live", "Songs", "01 Superman",
                                   "Audio", "superman.wav"))
     assert connected.post(f"{API}/check").status_code == 202
     sync.run_once()

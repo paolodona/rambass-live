@@ -25,7 +25,7 @@ PEM = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_byt
     serialization.NoEncryption()).decode()
 KEY = {"type": "service_account", "client_email": READER_EMAIL, "private_key": PEM,
        "private_key_id": "k1"}
-SONG = ("Rambass Live", "Songs", "Tutti in Fila", "09 Manlio")
+SONG = ("Rambass Live", "Songs", "02 Manlio")
 AUDIO = (*SONG, "Audio")
 
 
@@ -105,7 +105,7 @@ def test_the_folders_are_made_once(rig):
     d = rig.drive
     assert d.listing(d.find("Rambass Live")) == ["Inbox", "Show", "Songs"]
     assert d.listing(d.find(*SONG)) == ["Audio", "Lyrics", "MIDI", "Practice", "Reaper", "Video"]
-    assert not d.all("Rambass Live", "Songs", "Tutti in Fila", "10 Solero")  # cut from the show
+    assert not d.all("Rambass Live", "Songs", "10 Solero")  # cut from the show
     before = len(d.items)
     rig.boot()
     rig.run()
@@ -143,11 +143,81 @@ def test_the_folder_is_found_by_id_after_it_was_moved_and_renamed(live):
     assert next(i for i in live.drive.items.values() if i.name == "a.mid").data == b"one"
 
 
+# one flat list, numbered as the set is -----------------------------------------------------
+
+
+def set_order(rig, *refs):
+    path = rig.store.project.setlists_dir / "gig.yaml"
+    path.write_text("name: The gig\nsongs:\n" + "".join(f"  - {r}\n" for r in refs),
+                    encoding="utf-8")
+
+
+def songs_folder(rig):
+    return rig.drive.listing(rig.drive.find("Rambass Live", "Songs"))
+
+
+def test_the_songs_are_one_list_numbered_as_the_set_is(rig):
+    rig.sync.run_once()
+    # Tonno is in no setlist, so it has no number; the cut song has no folder.
+    assert songs_folder(rig) == ["01 Superman", "02 Manlio", "Tonno"]
+
+
+def test_a_new_running_order_renames_the_folders_and_keeps_what_is_in_them(live):
+    live.write("midi/a.mid", b"one")
+    live.run()
+    before = live.drive.find(*SONG).id
+    mine = live.drive.person_adds("notes.txt", live.drive.find(*SONG).id)
+    set_order(live, MANLIO, SUPERMAN)
+    live.run()
+    assert songs_folder(live) == ["01 Manlio", "02 Superman", "Tonno"]
+    assert live.drive.find("Rambass Live", "Songs", "01 Manlio").id == before
+    assert mine.parent == before
+    assert live.link("midi/a.mid").state == "synced"
+
+
+def test_no_usable_setlist_takes_no_number_away(live):
+    (live.store.project.setlists_dir / "gig.yaml").unlink()
+    live.run()
+    assert "02 Manlio" in songs_folder(live)
+
+
+def album_layout(rig):
+    """The folders as the site made them until 2026-12: Songs/<Album>/<nn Title>."""
+    songs = rig.drive.find("Rambass Live", "Songs")
+    song = rig.drive.find(*SONG)
+    with Session(rig.engine) as db:
+        row = db.get(DriveFolder, song.id)
+        album = rig.drive.new_id()
+        rig.sync.writer().create_folder(album, "Tutti in Fila", songs.id)
+        db.add(DriveFolder(folder_id=album, key="album:tutti-in-fila", name="Tutti in Fila",
+                           parent_id=songs.id, made=1))
+        row.parent_id, row.name = album, "09 Manlio"
+        db.add(row)
+        db.commit()
+    song.parent, song.name = album, "09 Manlio"
+    return album
+
+
+def test_the_old_album_folders_are_emptied_into_the_list_and_binned(live):
+    album = album_layout(live)
+    live.run()
+    assert songs_folder(live) == ["01 Superman", "02 Manlio", "Tonno"]
+    assert live.drive.items[album].trashed
+
+
+def test_an_album_folder_somebody_put_something_in_is_left_alone(live):
+    album = album_layout(live)
+    theirs = live.drive.person_adds("cover art.jpg", album)
+    live.run()
+    assert "02 Manlio" in songs_folder(live)
+    assert not live.drive.items[album].trashed and not theirs.trashed
+
+
 # up -----------------------------------------------------------------------------------------
 
 
 def test_what_is_already_there_goes_up_on_the_first_run(live):
-    base = live.drive.find("Rambass Live", "Songs", "Diversamente Giovani", "10 Superman",
+    base = live.drive.find("Rambass Live", "Songs", "01 Superman",
                            "Audio", "superman.wav")
     assert base.data == b"RIFF-not-really-audio" and base.by_app
     everything = {i.name for i in live.drive.items.values()}

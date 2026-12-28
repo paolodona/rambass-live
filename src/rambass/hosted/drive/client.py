@@ -383,8 +383,17 @@ class DriveClient:
             params["removeParents"] = ",".join(away_from)
         self._json("PATCH", f"{API}/files/{file_id}", params=params, json={})
 
+    def place(self, file_id: str, name: str, parent: str, parents: list[str]) -> None:
+        """Give one of the app's own folders its name, and put it in *parent*."""
+        params = {"fields": "id"}
+        if parent not in parents:
+            params["addParents"] = parent
+            if parents:
+                params["removeParents"] = ",".join(parents)
+        self._json("PATCH", f"{API}/files/{file_id}", params=params, json={"name": name})
+
     def trash(self, file_id: str) -> None:
-        """Only the self test uses this, and only on files it made a moment before."""
+        """For the self test's own files, and an album folder of the app's that is empty."""
         self._json("PATCH", f"{API}/files/{file_id}", params={"fields": "id"},
                    json={"trashed": True})
 

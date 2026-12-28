@@ -3,7 +3,7 @@
 ## One project per song, made by the site
 
 On the song page, **Backing track > Reaper project > Make the Reaper project**. It appears in Drive
-as `Songs/<Album>/<nn Title>/Reaper/<slug>.RPP`; open it from there with a double click. Nothing to
+as `Songs/<nn Title>/Reaper/<slug>.RPP`; open it from there with a double click. Nothing to
 run, and no Reaper needed to make it (`src/rambass/rpp.py`, `hosted/reaper_jobs.py`).
 
 There is **one file per song, always the same one**. After the first time the site keeps it up to

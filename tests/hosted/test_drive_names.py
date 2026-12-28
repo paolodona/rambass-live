@@ -77,5 +77,4 @@ def test_where_a_new_file_belongs(folder, name, path):
 
 
 def test_titles():
-    assert names.album_title("tutti-in-fila") == "Tutti in Fila"
     assert names.song_title(9, "Manlio") == "09 Manlio"

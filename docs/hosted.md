@@ -215,8 +215,12 @@ Google (`/dev/as/admin|member|stranger` signs in at once). The way in exists onl
 the id it stored, never by name.
 
 ```
-Show/  Inbox/  Songs/<Album title>/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,Reaper}/
+Show/  Inbox/  Songs/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,Reaper}/
 ```
+
+`nn` is the song's place in `setlists/gig.yaml`, the number the site shows; a song not in the set has
+its title only. The folders are renamed (by id, contents and all) when the running order changes. The
+album folders of the earlier layout are binned once empty, which is the only thing the site bins.
 
 | song folder | Drive |
 |---|---|
@@ -236,7 +240,7 @@ Show/  Inbox/  Songs/<Album title>/<nn Title>/{Audio,MIDI,Lyrics,Video,Practice,
   Compare md5 to the last synced one, so our own uploads never come back as changes.
 * Both sides changed since the last sync: keep both, record a conflict, let a person choose.
 * Deleted in Drive: mark missing and offer "put back". Never delete on our side, and never delete or
-  overwrite a file the app did not create.
+  overwrite a file the app did not create. (An empty album folder of the app's own is binned, above.)
 * `.RPP` files are read, never written, except the app's own one per song (`names.project_path`). When both
   sides changed that one, there is no conflict to settle: the person's version comes down, `reaper_project`
   merges the site's side into it (`rpp.merge`), and the result goes up.
