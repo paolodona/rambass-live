@@ -3,6 +3,7 @@
 // keyboard and a screen reader have one thing to follow, not two thousand.
 import { h, fill } from '../lib/dom.js';
 import { drumName } from '../lib/kit.js';
+import { wheelMove } from '../lib/wheel.js';
 import { cells, dueAt, loopSpan, sayBeat } from './drums-model.js';
 
 export const ZOOMS = [12, 17, 24, 32, 44, 60];
@@ -98,6 +99,25 @@ export function drumGrid({ look, onAdd, onPick, onKey, onHear, onSeek = () => {}
     band.hidden = !loop;
     if (loop) { band.style.left = `${nameWidth() + loop.from * total()}px`; band.style.width = `${(loop.to - loop.from) * total()}px`; }
   }
+
+  // Ctrl and the wheel zoom about the pointer, alt and the wheel slide along.
+  let turned = 1; let turning = null;
+  scroller.addEventListener('wheel', (event) => {
+    const turn = v && wheelMove(event, scroller.clientWidth - nameWidth());
+    if (!turn) return;
+    event.preventDefault();
+    if (turn.slide !== undefined) { scroller.scrollLeft += turn.slide; return; }
+    // Every row is built again, so the turns of one frame are done at once.
+    turned *= turn.zoom;
+    const x = Math.max(0, event.clientX - scroller.getBoundingClientRect().left - nameWidth());
+    if (turning === null) requestAnimationFrame(() => {
+      const at = (scroller.scrollLeft + turning) / total();
+      zoom = Math.min(ZOOMS[ZOOMS.length - 1], Math.max(14, zoom * turned)); wide = zoom * v.subdivision;
+      turned = 1; draw();
+      scroller.scrollLeft = at * total() - turning; turning = null; drawWave();
+    });
+    turning = x;
+  }, { passive: false });
 
   // the cursor ---------------------------------------------------------------------------
   const under = (r = at.row, c = at.cell) => {

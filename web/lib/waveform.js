@@ -29,13 +29,14 @@
 //   el, setMedia(audio | null), setOverlays(list), setLines(list), select(id, { focus, show }),
 //   zoomTo(start, end), view() -> { start, end }, now() -> seconds, seek(seconds), destroy()
 //
-// Mouse: drag the picture to move along, ctrl + wheel zooms where the pointer is, a click plays
-// from there. Fingers: drag moves along, two fingers zoom. Keys on a block: left and right move it
+// Mouse: drag the picture to move along, ctrl + wheel zooms where the pointer is, alt or shift +
+// wheel slides along, a click plays from there. Fingers: drag moves along, two fingers zoom. Keys on a block: left and right move it
 // 10 ms (shift: 100 ms), up and down choose the one before and after. Its ends are sliders of
 // their own. Keys on the picture: left and right one second, + and - zoom, 0 shows everything.
 import { rawFetch, songPath, ApiError } from '../api.js';
 import { h, fill } from './dom.js';
 import { button, problem } from './ui.js';
+import { wheelMove } from './wheel.js';
 
 // ── sums, without a page ───────────────────────────────────────────────
 export const MIN_SPAN = 0.5;
@@ -398,8 +399,9 @@ export function waveform({ ref, path, sha256, label = 'Recording', offset = 0, s
   pad.addEventListener('pointerup', lift);
   pad.addEventListener('pointercancel', lift);
   stage.addEventListener('wheel', (e) => {
-    if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.004), here(e.clientX)); } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      e.preventDefault(); shift((e.deltaX || e.deltaY) / width());
+    const turn = wheelMove(e, width());
+    if (turn?.zoom) { e.preventDefault(); zoom(turn.zoom, here(e.clientX)); } else if (turn) { e.preventDefault(); shift(turn.slide / width()); } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      e.preventDefault(); shift(e.deltaX / width());
     }
   }, { passive: false });
   pad.addEventListener('keydown', (e) => {

@@ -483,7 +483,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
       h('div', { class: 'dr-tool' }, h('h3', {}, 'MIDI file for Reaper'), h('p', { class: 'quiet' }, 'It is made again each time you save.'), st.make.el),
       even && h('div', { class: 'dr-tool' }, h('h3', {}, 'Repeated bars'), h('p', { class: 'quiet' }, 'Best done once, when all sections are marked and before you fix single hits.'), even.el),
       h('div', { class: 'dr-tool' }, h('h3', {}, 'Studio kit'), h('p', { class: 'quiet' }, "The kit here is a simple one, for finding mistakes. Paolo's computer records the part on the real one after each change; then there is a Studio kit switch next to Play."), kit.el))),
-    h('p', { class: 'quiet dr-keys' }, 'On a keyboard: P plays, O changes between original and new part, B is the band, K the click, [ and ] change section, Ctrl+Z undoes.'));
+    h('p', { class: 'quiet dr-keys' }, 'On a keyboard: P plays, O changes between original and new part, B is the band, K the click, [ and ] change section, Ctrl+Z undoes. Over the grid, Ctrl and the wheel zoom, Alt and the wheel slide along.'));
   }
   /** What the part rests on moved, in a way making the file again does not put right. */
   function behind() {

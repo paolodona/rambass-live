@@ -2,6 +2,7 @@
 // marker. It scrolls like any other box; only what is in view is drawn.
 import { h, fill } from '../lib/dom.js';
 import { rulerBar } from '../lib/clock.js';
+import { wheelMove } from '../lib/wheel.js';
 import { PEAK_RATE } from './arrangement-audio.js';
 import { toBar, sayPosition } from './arrangement-rules.js';
 
@@ -11,7 +12,7 @@ const CLOSEST = 400;              // pixels a second
 
 /** `on`: {seek(seconds), move(row, {bar, beat}), pick(row)}. `view()` says what to draw:
  *  {sound, seconds, now, grid, facts, rows, lastBar, picked}. */
-export function wave(view, on) {
+export function wave(view, on, onZoom = () => {}) {
   const canvas = h('canvas', { height: HEIGHT, class: 'ear-canvas', tabindex: 0, role: 'slider', 'aria-label': 'Marker in the song', 'data-focus': 'ear-marker' });
   const marker = h('div', { class: 'ear-now', 'aria-hidden': 'true' });
   const flags = h('div', {});
@@ -134,6 +135,20 @@ export function wave(view, on) {
   function size() { inner.style.width = `${Math.max(wide(), Math.floor(view().seconds * px()))}px`; drawFlags(); later(); }
 
   el.addEventListener('scroll', () => { if (Date.now() - ours > 150) handsOff = Date.now() + 3000; later(); }, { passive: true });
+  // Ctrl and the wheel zoom about the pointer, alt and the wheel slide along. Either is somebody
+  // looking, so the marker does not pull the picture back at once.
+  el.addEventListener('wheel', (event) => {
+    const turn = wheelMove(event, wide());
+    if (!turn) return;
+    event.preventDefault(); handsOff = Date.now() + 3000;
+    if (turn.slide !== undefined) { el.scrollLeft += turn.slide; later(); return; }
+    const x = event.clientX - el.getBoundingClientRect().left; const at = (el.scrollLeft + x) / px();
+    closer(turn.zoom); ours = Date.now(); el.scrollLeft = at * px() - x; onZoom();
+  }, { passive: false });
+  function closer(times) {
+    const next = Math.min(CLOSEST, px() * times);
+    scale = next <= fit() * 1.05 ? 0 : next; size();
+  }
   canvas.addEventListener('click', (event) => on.seek((event.clientX - inner.getBoundingClientRect().left) / px()));
   canvas.addEventListener('keydown', (event) => {
     const v = view(); const n = v.grid.num;
@@ -163,10 +178,7 @@ export function wave(view, on) {
     },
     follow() { place(); if (Date.now() > handsOff) keep(); },
     moved() { place(); keep(); },
-    zoom(times) {
-      const next = Math.min(CLOSEST, px() * times);
-      scale = next <= fit() * 1.05 ? 0 : next; size(); show(view().now);
-    },
+    zoom(times) { closer(times); show(view().now); },
     /** At least this close, with the marker in the middle. */
     near(perSecond) { if (px() < perSecond) scale = perSecond; size(); show(view().now); },
     closest: () => px() >= CLOSEST - 1, whole: () => px() <= fit() * 1.05,
