@@ -609,3 +609,33 @@ def test_warps_made_before_the_gauge_reached_the_site_are_measured_at_start(
     assert store.path(MANLIO, CHECK).is_file()
     assert store.version(MANLIO, WARPED_DRUMS) == warped
     assert "ms of the new part's kick and snare" in client.get(DRUMS).json()["band"]["lined_up"]
+
+
+# ── what the pages that judge against the grid may play ──────────────────
+def on_click(client, ref=MANLIO):
+    album, folder = ref.split("/")
+    return client.get(f"{API}/songs/{album}/{folder}").json()["on_click"]
+
+
+def test_the_song_page_names_the_one_sound_that_is_on_the_click(client, song, store, jobs):
+    """Paolo, 2026-12-29: the Sections tab played the original under a click and nothing said so.
+    "no fallback anywhere": the current stretched recording, or nothing and why."""
+    put(store, "source/take.wav", bed_bytes(value=0.4))
+    said = on_click(client)
+    assert said["path"] is None and said["why"]
+    put(store, BED, bed_bytes())
+    put(store, MAP, map_bytes())
+    assert jobs.wait_idle(30)
+    assert on_click(client) == {"path": ORIGINAL, "why": "", "kind": None, "params": {}}
+
+
+def test_a_stretched_recording_that_fell_behind_is_not_named(client, song, store, jobs,
+                                                             monkeypatch):
+    put(store, "source/take.wav", bed_bytes(value=0.4))
+    put(store, BED, bed_bytes())
+    put(store, MAP, map_bytes())
+    assert jobs.wait_idle(30)
+    store.path(MANLIO, BED).write_bytes(bed_bytes(seconds=41))  # listener not told
+    said = on_click(client)
+    assert said["path"] is None and said["why"] and said["kind"] == align_jobs.KIND
+

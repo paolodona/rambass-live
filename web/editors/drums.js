@@ -5,13 +5,12 @@
 // the server together, which writes them into the song; then the MIDI is made again from that.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { act, button, confirmDialog, problem } from '../lib/ui.js';
-import { audioPlayer, stopAll } from '../lib/player.js';
+import { stopAll } from '../lib/player.js';
 import { pitchSwitch } from '../lib/pitch.js';
 import { jobWidget } from '../lib/jobs.js';
 import { recordingUpload } from '../lib/recording.js';
 import { person, plural } from '../lib/state.js';
 import { songPath } from '../api.js';
-import { markedBar1 } from '../lib/clock.js';
 import { DRUMS, drumName, inOrder } from '../lib/kit.js';
 import { BATCH, DrumModel, HATS, bandNotice, dueAt, sayBeat, loopSpan } from './drums-model.js';
 import { DrumPlayer, SPEEDS, onOneClock } from './drums-player.js';
@@ -37,11 +36,9 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const { ref } = song; const base = `${songPath(ref)}/drums`;
   // Hits somebody tapped into an empty grid and did not save: that is where they go on.
   if (ctx.drafts.get(draftKey(ref))) scratch = true;
-  // Bar 1 of the recording as somebody marked it here, for a song nobody measured.
-  const barOne = markedBar1(ctx.drafts.get(`${ref}.byear`)) ?? ctx.drafts.get(`${ref}.lyrics.sound`)?.bar1;
-  const at = (path = '') => { const q = [scratch && !path && 'scratch=true', barOne !== undefined && `bar1=${barOne}`].filter(Boolean); return `${base}${path}${q.length ? `?${q.join('&')}` : ''}`; };
+  const at = (path = '') => `${base}${path}${scratch && !path ? '?scratch=true' : ''}`;
   const st = { page: null, model: null, at: 0, side: 'original', band: true, click: false, studio: false, together: true, picked: null, grid: 0, extra: new Set(), waves: new Map(), notice: null, busy: false, looked: 0, jobs: [] };
-  const player = new DrumPlayer(ref, { barOne, shift: song.pitch?.shift,
+  const player = new DrumPlayer(ref, { shift: song.pitch?.shift,
     hits: (s) => st.model.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })),
     clicks: (s) => s.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => ({ at: b.start - s.start + i * b.beat_seconds, one: !i }))).filter((c) => c.at > -0.001 && c.at < s.duration - 0.001),
     onState: () => { paintPlay(); cancelAnimationFrame(frame); frame = requestAnimationFrame(follow); },
@@ -286,31 +283,23 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     return el;
   }
   function help() {
-    const bandSide = st.side === 'original' ? 'ref-band' : 'cand-band'; const a = st.page.audio; const rec = !can('ref') && st.page.recording;
+    const bandSide = st.side === 'original' ? 'ref-band' : 'cand-band'; const a = st.page.audio;
     const text = !can('ref') && !st.page.recording ? 'Tap the grid to add a hit. Tap a hit to change it or take it out.'
       : !can('ref') ? a.ref.why
         : st.side === 'original' ? 'Listen to what was played. The section goes round until you stop. Then switch to New part.'
           : 'This is the part for the gig, on a stand-in kit. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid. Drag a hit sideways to move it in time, or up and down to another drum.';
-    const rough = st.side === 'original' && s().original?.approximate ? 'The recording is lined up by bar 1 alone, as it was marked by ear. The band moves around the click, so later in the song it may be a little off the grid.' : '';
     const why = !can(bandSide) && can('ref') ? a[bandSide].why : '';
     // How close the original, stretched onto the click, lands to the new part: measured by the
     // site when it lined the song up, said next to the switches it is about.
     const lined = can('ref') && onOneClock(s()) ? st.page.band?.lined_up || '' : '';
     const long = st.page.bars ? '' : st.page.start === 'recording' ? 'Nobody has said yet how long this song is, so the grid goes on to the last hit that was found. Fill in the bars under Song facts, and what comes after the end goes away.'
       : 'The site does not know yet how long this song is, so there are only a few bars here. Fill in the bars and the sections under Song facts first, or start here and go on later.';
-    const sign = `${text}|${why}|${lined}|${long}|${rough}|${rec}|${st.credit}`;
+    const sign = `${text}|${why}|${lined}|${long}|${st.credit}`;
     if (box.help.sign === sign) return;
     box.help.sign = sign;
-    fill(box.help, h('p', {}, text), rough && h('p', { class: 'quiet' }, rough), why && h('p', { class: 'quiet' }, why), lined && h('details', { class: 'dr-more' }, h('summary', {}, 'How well it lines up'), h('p', { class: 'quiet' }, lined)), long && h('p', { class: 'quiet' }, long), rec && recording(),
+    fill(box.help, h('p', {}, text), why && h('p', { class: 'quiet' }, why), lined && h('details', { class: 'dr-more' }, h('summary', {}, 'How well it lines up'), h('p', { class: 'quiet' }, lined)), long && h('p', { class: 'quiet' }, long),
       st.credit && h('p', { class: 'quiet' }, st.credit, ' ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Licence')));
   }
-  /** A recording nobody lined up with the grid still helps: on its own, with its own controls. */
-  function recording() {
-    const out = song.pieces?.flatMap((p) => p.outputs || []).find((o) => o.path === st.page.recording) || { path: st.page.recording, label: 'The recording' };
-    const p = audioPlayer(ref, out); p.media.addEventListener('play', () => player.stop());
-    return p.el;
-  }
-
   function same() {
     const twins = st.model.twins(s()); const more = [...st.model.drums()].filter((d) => !drumsHere().includes(d)).length;
     redraw(grid.all, (more > 0 || st.all) && button(st.all ? 'Only the drums of this section' : `Show ${plural(more, 'more drum')}`, { class: 'small', 'data-focus': 'all', onclick: () => { st.all = !st.all; draw(); } }));

@@ -418,24 +418,30 @@ def test_each_take_has_its_own_band_or_none(client, song):
     tone(song.path("stems", "no_drums.wav"))
     audio = show(client)["audio"]
     assert not any(side["available"] for side in audio.values())
-    assert "where bar 1 is" in audio["ref"]["why"] or "no recording" in audio["ref"]["why"]
+    assert audio["ref"]["why"]
     line_up(song)
-    audio = show(client)["audio"]
-    assert {k for k, side in audio.items() if side["available"]} == {"ref", "ref-band"}
-    assert "lined up" in audio["cand-band"]["why"]  # never the recording's own band instead
-    assert client.get(f"{URL}/clip", params={"side": "cand-band", "bar": 1}).status_code == 404
+    audio = show(client)["audio"]  # measured, not stretched: still nothing stands in
+    assert not any(side["available"] for side in audio.values())
+    assert "lined up" in audio["cand-band"]["why"]
+    assert client.get(f"{URL}/clip", params={"side": "ref", "bar": 1}).status_code == 404
     tone(song.path("practice", "no_drums-aligned.wav"))
     assert not show(client)["audio"]["cand-band"]["available"]  # nothing says what it is
     warped(song)
-    assert show(client)["audio"]["cand-band"]["available"]
+    audio = show(client)["audio"]
+    assert {k for k, side in audio.items() if side["available"]} == {"cand-band"}
+    warped_both(song)
+    audio = show(client)["audio"]
+    assert {k for k, side in audio.items() if side["available"]} == {"ref", "ref-band",
+                                                                     "cand-band"}
 
 
-def test_a_recording_that_was_not_split_plays_whole(client, song):
+def test_a_recording_that_was_not_split_is_not_played(client, song):
+    """It runs on its own clock, so it is not "the original" of anything on the grid."""
     tone(song.path("source", "take.wav"))
     line_up(song)
     audio = show(client)["audio"]
-    assert audio["ref"]["whole"] and not audio["ref-band"]["available"]
-    assert "already" in audio["ref-band"]["why"]
+    assert not audio["ref"]["available"] and not audio["ref-band"]["available"]
+    assert audio["ref"]["why"]
 
 
 def test_the_base_of_the_song_is_not_its_drums(client, song):
@@ -443,11 +449,11 @@ def test_the_base_of_the_song_is_not_its_drums(client, song):
     assert not show(client)["audio"]["cand"]["available"]
 
 
-def test_a_clip_is_cut_on_the_clock_of_its_side(client, song, monkeypatch):
+def test_a_clip_is_cut_on_the_grid(client, song, monkeypatch):
     tone(song.path("stems", "drums.wav"))
     tone(song.path("stems", "no_drums.wav"))
     line_up(song)
-    warped(song)
+    warped_both(song)
     cuts = []
 
     def cut(source, target, start, duration):
@@ -462,8 +468,7 @@ def test_a_clip_is_cut_on_the_clock_of_its_side(client, song, monkeypatch):
         assert answer.status_code == 200 and "immutable" in answer.headers["cache-control"]
         assert answer.headers["content-type"] == "audio/flac"
     start, long = round(verse["start"], 3), round(verse["duration"], 3)
-    assert cuts == [("drums.wav", round(start + 1.5, 3), long),
-                    ("no_drums-aligned.wav", start, long)]
+    assert cuts == [("drums-aligned.wav", start, long), ("no_drums-aligned.wav", start, long)]
     gone = client.get(f"{URL}/clip", params={"side": "ref", "bar": 5, "beat": 3, "v": "0" * 16})
     assert gone.status_code == 404
 
@@ -498,7 +503,7 @@ def test_with_the_drums_stretched_too_every_side_is_on_the_grid(client, song, mo
                                                               "cand-band"))
     verse = page["sections"][1]
     assert verse["original"] == {"start": verse["start"], "duration": verse["duration"],
-                                 "approximate": False, "clock": "grid"}
+                                 "clock": "grid"}
     for side in ("ref", "ref-band", "cand", "cand-band"):
         answer = client.get(f"{URL}/clip", params={"side": side, "bar": 5, "beat": 3,
                                                    "v": verse["clips"][side]})
@@ -510,16 +515,16 @@ def test_with_the_drums_stretched_too_every_side_is_on_the_grid(client, song, mo
     assert verse["clips"]["ref-band"] == verse["clips"]["cand-band"]
 
 
-def test_while_the_stretched_drums_are_behind_the_original_keeps_its_own_clock(client, song):
-    """The fallback is today's pairing: the recording on its own clock, with its own band."""
+def test_while_the_stretched_drums_are_behind_the_original_is_not_played(client, song):
+    """Paolo, 2026-12-29: "no fallback anywhere". It used to play on its own clock instead."""
     tone(song.path("stems", "drums.wav"))
     tone(song.path("stems", "no_drums.wav"))
     line_up(song)
     warped_both(song)
     tone(song.path("stems", "drums.wav"), seconds=43)  # split again: that warp is behind
-    verse = show(client)["sections"][1]
-    assert verse["original"]["start"] == round(verse["start"] + 1.5, 4)
-    assert "clock" not in verse["original"]
+    page = show(client)
+    assert not page["audio"]["ref"]["available"] and not page["audio"]["ref-band"]["available"]
+    assert page["audio"]["ref"]["why"] and page["sections"][1]["original"] is None
 
 
 def test_a_real_cut_is_exact_even_before_the_recording_starts(tmp_path):
@@ -631,30 +636,22 @@ def test_bringing_back_an_earlier_song_takes_the_drums_along(client, song):
     assert page["sections"][0]["done"]
 
 
-def test_bar_1_marked_by_ear_lets_the_recording_play_along(client, scratch):
-    """No `align.yaml`: what somebody marked in this browser goes with the question. It is not
-    saved, and what was measured wins."""
+def test_bar_1_marked_by_ear_does_not_play_the_recording_along(client, scratch):
+    """Lined up by bar 1 alone the band drifts against the grid, so it is not played."""
     tone(scratch.path("source", "take.wav"))
     made = load_song(scratch.dir)
     made.source_audio = "take.wav"
     save_song(made)
-    assert not show(client, FREE)["audio"]["ref"]["available"]
     page = show(client, FREE, bar1=2.5)
-    section = page["sections"][1]
-    assert page["audio"]["ref"]["available"] and section["original"]["approximate"]
-    assert section["original"]["start"] == pytest.approx(section["start"] + 2.5, abs=1e-3)
-    ask = {"side": "ref", "bar": section["bar"], "beat": section["beat"],
-           "v": section["clips"]["ref"]}
-    assert client.get(f"{FREE}/clip", params=ask).status_code == 404
-    assert client.get(f"{FREE}/clip", params={**ask, "bar1": 2.5}).status_code == 200
-    line_up(made, at=1.0)
-    assert show(client, FREE, bar1=2.5)["sections"][1]["original"]["start"] == pytest.approx(
-        section["start"] + 1.0, abs=1e-3)
+    assert not page["audio"]["ref"]["available"]
+    assert page["sections"][1]["original"] is None
 
 
 def test_a_slower_clip_is_its_own_file(client, song, monkeypatch):
     tone(song.path("stems", "drums.wav"))
+    tone(song.path("stems", "no_drums.wav"))
     line_up(song)
+    warped_both(song)
     cuts = []
 
     def cut(source, target, start, duration, speed=100):
@@ -719,11 +716,12 @@ def test_only_what_was_taken_from_the_recording_moves_to_the_gig_pitch(client, s
     """The drums are never shifted: not the stem, not the studio kit's take. The browser says
     only "gig"; which side moves, and how far, is the server's."""
     # Three different files, or the same bytes are one clip.
-    for seconds, name in enumerate(("stems/drums.wav", "stems/no_drums.wav", "qa/candidate.wav")):
-        tone(song.path(*name.split("/")), seconds=40.0 + seconds)
+    for seconds, name in ((43, "stems/drums.wav"), (44, "stems/no_drums.wav"),
+                          (42, "qa/candidate.wav")):
+        tone(song.path(*name.split("/")), seconds=seconds)
     at_gig_pitch(song)
     line_up(song)
-    warped(song)
+    warped_both(song)
     cuts = []
 
     def cut(source, target, start, duration, speed=100, shift=0):
@@ -741,8 +739,9 @@ def test_only_what_was_taken_from_the_recording_moves_to_the_gig_pitch(client, s
 
     for side in ("ref", "ref-band", "cand", "cand-band"):
         get(side, shift=-1)
-    assert cuts == [("drums.wav", 100, 0), ("no_drums.wav", 100, -1),
-                    ("candidate.wav", 100, 0), ("no_drums-aligned.wav", 100, -1)]
+    # The band under either side is one file, so one clip.
+    assert cuts == [("drums-aligned.wav", 100, 0), ("no_drums-aligned.wav", 100, -1),
+                    ("candidate.wav", 100, 0)]
     # A drum side asked at the gig pitch is the very file it always was.
     cuts.clear()
     assert get("ref").headers["etag"] == get("ref", shift=-1).headers["etag"]
@@ -751,26 +750,9 @@ def test_only_what_was_taken_from_the_recording_moves_to_the_gig_pitch(client, s
     assert get("ref-band").headers["etag"] != get("ref-band", shift=-1).headers["etag"]
     get("ref-band", shift=-1, speed=50)
     get("ref-band", shift=-1, speed=50)
-    assert cuts == [("no_drums.wav", 100, 0), ("no_drums.wav", 50, -1)]
+    assert cuts == [("no_drums-aligned.wav", 100, 0), ("no_drums-aligned.wav", 50, -1)]
     assert client.get(f"{URL}/clip", params={"side": "ref-band", "bar": 5, "beat": 3,
                                              "shift": 13}).status_code == 422
-
-
-def test_a_whole_recording_standing_in_for_the_drums_moves_too(client, song, monkeypatch):
-    tone(song.path("source", "take.wav"))
-    at_gig_pitch(song)
-    line_up(song)
-    cuts = []
-
-    def cut(source, target, start, duration, speed=100, shift=0):
-        cuts.append((source.name, shift))
-        target.write_bytes(b"fLaC")
-
-    monkeypatch.setattr(routes, "cut_flac", cut)
-    verse = show(client)["sections"][1]
-    client.get(f"{URL}/clip", params={"side": "ref", "bar": 5, "beat": 3,
-                                      "v": verse["clips"]["ref"], "shift": -1})
-    assert cuts == [("take.wav", -1)]
 
 
 def test_a_shifted_slow_cut_keeps_its_length_and_moves_its_pitch(tmp_path):

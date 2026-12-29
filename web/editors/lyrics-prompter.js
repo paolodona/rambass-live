@@ -5,7 +5,7 @@ import { act, button, problem } from '../lib/ui.js';
 import { songPath } from '../api.js';
 import { prompterStage, SIZES } from '../lib/prompter-stage.js';
 import * as m from './lyrics-model.js';
-import { choices, sound } from './lyrics-sound.js';
+import { choices, defaultSound, sound } from './lyrics-sound.js';
 import { fullScreen } from './lyrics-watch.js';
 
 const SIZE = 'prompter.size';
@@ -20,7 +20,7 @@ export function prompterPanel(song, ctx) {
   const slot = h('div', { class: 'slot' }); const list = h('div', {});
   let frame = 0;
   const snd = sound(song.ref, { onChange: () => { if (!frame) run(); }, say: (what) => fill(said, what) });
-  const sounds = choices(song);
+  const sounds = [defaultSound(song, choices(song))].filter(Boolean);
   const play = button('Play', { class: 'ly-play', 'data-focus': 'tp-play', onclick: () => snd.toggle({ whole: true }) });
   const bar = h('input', { type: 'range', min: 0, max: 1, step: 0.1, value: 0, 'aria-label': 'Position in the teleprompter', oninput: () => snd.seek(Number(bar.value)) });
   const clock = h('span', { class: 'ly-clock' });
@@ -70,7 +70,7 @@ export function prompterPanel(song, ctx) {
           : next.recording.how !== 'measured' && typeof own === 'number' ? [[own, next.count_in]] : next.recording.pairs);
       }
       const choose = button('Choose the lines', { 'data-focus': 'tp-choose', 'aria-expanded': 'false', onclick: () => { choosing = !choosing; choose.setAttribute('aria-expanded', String(choosing)); drawLines(); } });
-      fill(el, stage.el, sounds.length > 0 && h('div', { class: 'ly-transport' }, play, bar, clock), said,
+      fill(el, stage.el, sounds.length > 0 ? h('div', { class: 'ly-transport' }, play, bar, clock) : h('p', { class: 'quiet' }, song.on_click?.why), said,
         h('div', { class: 'buttons' }, fullScreen(stage.el), button('A−', { 'aria-label': 'Smaller letters', onclick: () => grow(-1) }), button('A+', { 'aria-label': 'Bigger letters', onclick: () => grow(1) }), choose),
         slot, list);
       take(next);

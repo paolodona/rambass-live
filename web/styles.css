@@ -308,7 +308,7 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
 .dr-zoom { gap: .25rem; margin-left: auto; } .dr-zoom .btn { width: 44px; padding: 0; font-size: 1.25rem; }
 .dr-help { display: grid; gap: .5rem; max-width: 80ch; }
 .dg-box { min-width: 0; margin-inline: -1rem; } .dg { --row: 38px; --name: 6.5rem; overflow-x: auto; overscroll-behavior-x: contain; background: #18133a; border-block: 1.5px solid var(--line); }
-.dg-inner { position: relative; width: calc(var(--name) + var(--w)); min-width: 100%; }
+.dg-inner { position: relative; width: calc(var(--name) + var(--w) + var(--cell)); min-width: 100%; }
 .dg-name { position: sticky; left: 0; z-index: 3; width: var(--name); flex: none; font: inherit; font-size: .8125rem; font-weight: 600; line-height: 1.1; text-align: left; color: var(--ink); background: var(--flat); border: 0; border-right: 1.5px solid var(--edge); padding: 0 .5rem; display: flex; align-items: center; }
 button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--raised); }
 .dg-top, .dg-wave, .dg-row { display: flex; } .dg-top { height: 26px; } .dg-wave { height: 112px; } .dg-view { position: sticky; left: var(--name); height: 112px; }

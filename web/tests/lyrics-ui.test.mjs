@@ -7,7 +7,7 @@ import * as m from '../editors/lyrics-model.js';
 import { firstMode, savePlan, timingOf } from '../editors/lyrics-editor.js';
 import { soundLine } from '../editors/lyrics-soundpanel.js';
 import { decode } from '../editors/lyrics-words.js';
-import { sound, choices } from '../editors/lyrics-sound.js';
+import { sound, choices, defaultSound } from '../editors/lyrics-sound.js';
 import { lyricList } from '../editors/lyrics-list.js';
 import * as card from '../cards/lyrics.js';
 import { editor, render } from '../cards/lyrics.js';
@@ -107,12 +107,17 @@ test('the card is the words to read, and nothing to play', async () => {
 
 test('the editor listens to the whole recording on the click before anything else', () => {
   const out = (path, label) => ({ path, label, kind: 'audio' });
-  const song = { pieces: [
+  const song = { on_click: { path: 'practice/original-aligned.wav' }, pieces: [
     { key: 'lyrics', outputs: [out('practice/original-aligned.wav', 'Original'), out('stems/vocals.wav', 'Vocals')] },
     { key: 'backing', outputs: [out('render/base.wav', 'Backing track'), out('source/a.wav', 'Recording'), out('practice/drums-aligned.wav', 'Drums')] },
   ] };
   assert.deepEqual(choices(song).map((c) => [c.path, c.clock]), [['practice/original-aligned.wav', 'base'],
     ['render/base.wav', 'base'], ['stems/vocals.wav', 'recording']]);
+  assert.equal(defaultSound(song, choices(song)).path, 'practice/original-aligned.wav');
+  // Behind or missing: nothing is picked for you, and the stale file is not offered at all.
+  const behind = { ...song, on_click: { path: null, why: 'Not lined up.' } };
+  assert.equal(defaultSound(behind, choices(behind)), null);
+  assert.ok(!choices(behind).some((c) => c.path === 'practice/original-aligned.wav'));
 });
 
 test('the editor never writes markup or inline styles, and fetches nothing from outside', async () => {

@@ -470,27 +470,21 @@ so no guitar reconstruction and no time-warping happen on that album at all; and
 for those songs will be new drums plus guitar layers Paolo re-records. Don't
 reintroduce guitar-layer preservation as a problem to solve.
 
-**The band layer pairs each take with a bed on its own clock, and when the song
-is warped everything is on the grid's clock.** `b` lays the rest of the band
-under whichever side is audible, on the console and on the site's drums page.
-With both warps current (`review.on_the_grid`) the reference is
-`practice/drums-aligned.wav` — the original drums stretched with the same map
-and plan as the band — over `practice/no_drums-aligned.wav`, and all four sides
-are cut at the grid times the candidate is (`review.GRID_CLOCK`), so they start
-and last the same and switching sides is a pure mute that lands on the same
-beat. On the recording's own clock it did not: inside verse-1 of Tutti In Fila
-the original sat up to 380 ms from the same beat of the new part (200 ms on
-Manlio). Only as the **no-warp fallback** does the reference keep the
-recording's clock, with `stems/no_drums.wav` under it (`review.CLOCK_OF`); the
-candidate's bed is still `practice/no_drums-aligned.wav` or nothing. Crossing
-them is the whole bug — Manlio sits -88..+258 ms off the fixed grid, so the
-*unwarped* mix under programmed drums flams by a quarter second by the end, and
-a reviewer files that against the part they are judging. So a song with no warp
-gets a switch that says so; it does **not** get the album mix under the
-candidate. A clip cut on the grid's clock for a side that has a clock of its own
-has `~grid` in its name (`review.GRID_MARK`), so a cached cut from one clock is
-never served as the other. The stretched drums are drums: the pitch switch never
-moves them (`hosted/pitch.recorded`).
+**Nothing stands in for a sound that is not on the grid** (Paolo, 2026-12-29: *"why would we ever
+fall back to the original when there's no current stretched file?? that will silently mislead
+me!!!"*, then *"no fallback anywhere"*). The Sections tab had been playing the original under a
+click and saying nothing. Now a page that judges something against the grid plays the current
+stretched recording (the finished base, for a `backing-track` song) or **nothing, and says why**.
+`align_jobs.on_click` names that one sound on the song page (`on_click`), and the web only obeys it
+(`web/lib/onclick.js`): Sections, Last bar, the header player and the lyrics pages' default. Tempo
+and Bar 1 play the original, which is what they measure, and say so. The drums page and the console
+have an original only with both warps current (`review.on_the_grid`): `practice/drums-aligned.wav`
+over `practice/no_drums-aligned.wav`, all four sides cut at the grid times (`review.GRID_CLOCK`),
+so switching sides is a pure mute on the same beat. There is no recording-clock reference, no
+whole-recording stand-in and no bar-1-by-ear playback any more. A sound somebody picks by name in
+the lyrics editor is theirs to pick; nothing picks it for them. Do not add an "if there is no X,
+play Y". A clip cut on the grid's clock has `~grid` in its name (`review.GRID_MARK`), and the
+stretched drums are drums: the pitch switch never moves them (`hosted/pitch.recorded`).
 
 **A third warp is the whole recording**, `practice/original-aligned.wav` (`align.warp_original`, from
 the source file, not the two halves): what the lyrics editor plays and times against, so it is in step

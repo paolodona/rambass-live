@@ -72,6 +72,7 @@ export function createState() {
       const shift = ref.endsWith('manlio') ? -1 : 0;
       const moved = (path) => shift && /^(source|practice)\/|^qa\/in-context\.wav$|^stems\/(?!drums\.|parts\/)/.test(path);
       return { ...s, version: extra.version, facts: extra.facts, pitch: shift ? { shift } : {},
+        on_click: { path: 'render/song.wav', why: '', kind: null, params: {} },
         sections: [{ name: 'theme-intro', bar: 1, beat: 1 }, { name: 'verse-1', bar: 6, beat: 1 }, { name: 'verse-2', bar: 20, beat: 3 }],
         prev: rows[at - 1] ? rows[at - 1].ref : null, next: rows[at + 1] ? rows[at + 1].ref : null,
         pieces: s.pieces.map((p) => ({ ...p, title: TITLE[p.key], fingerprint: `fp-${p.key}`,

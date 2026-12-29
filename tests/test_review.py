@@ -698,7 +698,8 @@ def test_clip_sources_reports_each_side_independently(cwd_song):
     _touch(cwd_song.path("stems", "drums.wav"), "not-really-audio")
     sources = clip_sources(cwd_song)
 
-    assert sources["ref"].path == cwd_song.path("stems", "drums.wav")
+    assert sources["ref"].path is None
+    assert "not lined up" in sources["ref"].hint
     assert sources["cand"].path is None
     assert "qa/candidate.wav" in sources["cand"].hint
 
@@ -1125,7 +1126,7 @@ def test_each_side_gets_the_only_bed_that_lines_up_with_it(cwd_song):
 
     assert sources["cand-band"].path == cwd_song.path(
         "practice", "no_drums-aligned.wav")
-    assert sources["ref-band"].path == cwd_song.path("stems", "no_drums.wav")
+    assert not sources["ref-band"].available  # not on the grid, so not played
 
 
 def test_the_candidate_never_borrows_the_unwarped_bed(cwd_song):
@@ -1187,7 +1188,6 @@ def test_with_a_current_warp_every_side_is_cut_on_the_grid(song):
     on_grid = {side: clip_offsets(span, side, warped=True)
                for side in ("cand", "ref", "cand-band", "ref-band")}
     assert set(on_grid.values()) == {(span.candidate_start, span.duration)}
-    # Without one, the take keeps its own clock and its own band: the fallback.
     assert clip_offsets(span, "ref") == (span.reference_start, span.reference_duration)
 
 
@@ -1201,9 +1201,12 @@ def test_with_a_current_warp_the_original_is_its_stretched_drums(cwd_song):
     assert warped["ref"].path == cwd_song.path(WARPED_DRUMS)
     assert warped["ref-band"].path == cwd_song.path(ALIGNED_BED)
     assert warped["cand-band"].path == cwd_song.path(ALIGNED_BED)
+    # Without the warp there is no original to play: nothing stands in for it (Paolo,
+    # 2026-12-29, "no fallback anywhere").
     unwarped = clip_sources(cwd_song)
-    assert unwarped["ref"].path == cwd_song.path("stems", "drums.wav")
-    assert unwarped["ref-band"].path == cwd_song.path("stems", "no_drums.wav")
+    for side in ("ref", "ref-band"):
+        assert not unwarped[side].available
+        assert "rambass align" in unwarped[side].hint
 
 
 def test_a_clip_cut_on_the_grid_has_a_name_of_its_own(song):

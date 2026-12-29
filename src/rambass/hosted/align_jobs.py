@@ -37,6 +37,7 @@ from ..align import (
 )
 from ..beats import NO_BAR_ONE, check_due, fit_song, load_check, measure_line_up, save_check
 from ..manifest import DRUM_VARIANT_ORDER, MANIFEST_NAME, Song
+from ..pieces import inside
 from ..project import ProjectError
 from ..review import ALIGNED_BED, warp_state
 from ..transcribe import HEARD_PATH
@@ -54,6 +55,9 @@ WARPED_DRUMS, CHECK = "practice/drums-aligned.wav", "practice/align-check.yaml"
 WHOLE = "practice/original-aligned.wav"
 #: The drum parts `beats.part_hits` picks the most finished of, for the gauge.
 PARTS = tuple(f"midi/drums-{variant}.mid" for variant in DRUM_VARIANT_ORDER)
+NO_BASE = "This song has no backing track yet, so there is nothing that is on the click."
+NO_RECORDING = "There is no recording of this song here yet."
+NOT_ON_CLICK = "The recording has not been lined up with the click yet."
 #: What the warps rest on: a change to one of these is when they may have fallen behind.
 WATCHED = frozenset({MANIFEST_NAME, MAP, BED, DRUMS, *PARTS})
 #: What the map rests on -- the map too, because bar 1 alone, written by the drum transcription
@@ -313,6 +317,30 @@ def band(song: Song) -> dict:
     else:
         out.update(kind=KIND, why=BEHIND if state.state == "behind" else MAKING)
     return out
+
+
+def on_click(song: Song) -> dict:
+    """The one sound a page that judges against the grid may play, or why there is none.
+
+    `{path, why, kind, params}`. A finished base is on the grid by construction; every other song
+    plays the current stretched recording. **Nothing stands in for either** (Paolo, 2026-12-29,
+    "no fallback anywhere"): the Sections tab played the original under a click and said nothing.
+    """
+    none = {"path": None, "why": "", "kind": None, "params": {}}
+    if song.drums_origin in ("backing-track", "a-cappella"):
+        base = inside(song, song.backing_track_path())
+        if base is None:
+            return {**none, "why": NO_BASE}
+        return {**none, "path": base.relative_to(song.directory).as_posix()}
+    if not song.source_path():
+        return {**none, "why": NO_RECORDING}
+    found = band(song)
+    if found["state"] != "current":
+        return {**none, "why": found["why"] or NOT_ON_CLICK, "kind": found["kind"],
+                "params": found["params"]}
+    if whole_due(song):
+        return {**none, "why": NOT_ON_CLICK, "kind": KIND}
+    return {**none, "path": WHOLE}
 
 
 def keep_current(jobs: Jobs, ref: str, author: str) -> bool:

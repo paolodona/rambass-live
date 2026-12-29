@@ -428,7 +428,7 @@ file is stale?"* Tutti In Fila's warp was made at 12:41 on 2026-12-22, its stems
   bars, the code), without `rambass stale`'s cascade -- both files, the band and, when there is a
   drum stem, the original drums: missing when either is, else behind when either is. A drum stem
   split again leaves the band's warp current (the map describes the same recording) and puts the
-  stretched drums behind, so the drums page falls back to the original on its own clock until the
+  stretched drums behind, so the drums page does not play the original until the
   site has made them again.
 * A band that is behind is **not played**, the same rule as a missing one: it drifts. The drums
   page (`band` in `GET .../drums`: `{state, kind, params, why, lined_up}`) says why and offers the
@@ -542,16 +542,15 @@ A pedal change can only be at the start of a bar, also where a section starts in
   moved; `drums_transcribe` puts that right, a rebuild does not.
 * `not_evened` is a sentence when a part that was evened out has one section left, else "". Voting would make the whole song one
   bar, so the part is built from `drums-quantized.mid`, and `drums-consolidated.mid` stays where it is, unused.
-* `?bar1=<seconds>` on GET, `/preview`, `/edits`, `/notes/act` and `/clip` says where bar 1 is in the recording, as marked by
-  ear in that browser. It is used only when there is no `practice/align.yaml`, and never saved.
 * **One clock when the song is warped** (`review.on_the_grid`: both warps current). `ref` is then a clip of
   `practice/drums-aligned.wav` and `ref-band` of `practice/no_drums-aligned.wav`, cut at the grid times `cand` and
   `cand-band` are cut at (`review.GRID_CLOCK`), so all four start and last the same and switching sides is a mute that
   lands on the same beat. On its own clock the original sat up to 380 ms (Tutti In Fila, verse-1) / 200 ms (Manlio) from
   the same beat of the new part inside one section. A section's `original` says `"clock": "grid"` then.
-* Without a current warp, today's pairing is the fallback (`review.CLOCK_OF`): the original on the recording's clock with
-  `stems/no_drums.wav` under it, and the band under the new part is `practice/no_drums-aligned.wav` when its own warp is
-  current, or nothing. The site makes them again by itself (see Jobs).
+* **Without a current warp there is no original** (Paolo, 2026-12-29, "no fallback anywhere"): `ref` and
+  `ref-band` are unavailable with the reason, and the band under the new part is `practice/no_drums-aligned.wav` when
+  its own warp is current, or nothing. The song page's `on_click` `{path, why, kind, params}` names the one sound the
+  Sections and Last bar tools, the header player and the lyrics pages may play by themselves.
 
 ## The pitch of the recording
 

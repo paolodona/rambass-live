@@ -9,7 +9,7 @@ import { plural } from '../lib/state.js';
 import { songPath } from '../api.js';
 import { markedBar1 } from '../lib/clock.js';
 import * as m from './lyrics-model.js';
-import { choices, sound } from './lyrics-sound.js';
+import { choices, defaultSound, sound } from './lyrics-sound.js';
 import { soundPanel, soundLine } from './lyrics-soundpanel.js';
 import { lyricList } from './lyrics-list.js';
 import { wordsPane } from './lyrics-words.js';
@@ -151,7 +151,7 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
       else say('This is what you had not saved yet.');
     } else { doc = m.undoable(lines); if (draft) drafts.clear(draftKey(ref)); }
     app.cursor = m.dueAt(doc.now, Infinity); chosen = null;
-    const item = sounds.find((s) => s.path === own.path) || sounds[0] || null;
+    const item = sounds.find((s) => s.path === own.path) || defaultSound(song, sounds);
     if (item) snd.choose(item, app.pairs(item));
     if (first && next.problems) mapProblems(next.problems, m.closed(doc.now).filter((c) => c.start !== null));
     fill(body, list.el, pane, footer);
@@ -258,6 +258,7 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
   }
   function paintTransport() {
     if (!data) return;
+    playBtn.disabled = !snd.item;
     const at = snd.now(); const on = snd.playing();
     const label = on ? 'Pause' : 'Play';
     if (playBtn.textContent !== label) playBtn.textContent = label;

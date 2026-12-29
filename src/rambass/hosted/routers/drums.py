@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from ...align import AlignMap, Anchor, load_align
+from ...align import AlignMap, load_align
 from ...audio import AudioError, ffmpeg_path
 from ...drummap import CANONICAL, load_drum_map
 from ...manifest import MANIFEST_NAME, Section, Song
@@ -94,19 +94,14 @@ class _NoMap:
         return seconds
 
 
-#: Where bar 1 is in the recording, in seconds, as somebody marked it by ear in this browser. Good
-#: enough to hear the recording along with the grid. What was measured always comes first.
-Bar1 = Annotated[float | None, Query(ge=0, le=600, allow_inf_nan=False)]
-
-
-def _map(song: Song, bar1: float | None = None) -> AlignMap | None:
+def _map(song: Song) -> AlignMap | None:
     try:
         found = load_align(song.path("practice", "align.yaml"))
         if found.mode != "none":
             return found
     except (OSError, *UNREADABLE):
         pass
-    return AlignMap([Anchor(1, bar1)]) if bar1 is not None else None
+    return None
 
 
 def _spans(song: Song, lined_up: AlignMap | None, built: Built | None) -> list[ClipSpan]:
@@ -132,38 +127,29 @@ def _on_grid(song: Song, lined_up: AlignMap | None) -> bool:
     return lined_up is not None and on_the_grid(song)
 
 
-def _sources(store: Store, song: Song, lined_up: AlignMap | None,
-             grid: bool = False) -> dict[str, dict]:
-    """`{side: {path, sha, whole}}`: each side with its own bed, or without one. A band that
-    drifts against the drums would be heard as wrong drums, so no other bed stands in. On the
-    grid (`grid`), the original is the stretched drum stem over the stretched band."""
+def _sources(store: Store, song: Song, grid: bool = False) -> dict[str, dict]:
+    """`{side: {path, sha}}`: what can be heard. The original is the stretched drum stem over the
+    stretched band (`grid`) or nothing: nothing on a clock of its own stands in for it."""
     ref, out = ref_of(song), {}
     for side, source in clip_sources(song, warped=grid).items():
-        if side.endswith("-band") and (grid or side == "cand-band") and warp_state(
+        if side.startswith("ref") and not grid:
+            continue
+        if side == "cand-band" and warp_state(
                 song, ALIGNED_BED).state != "current":
             continue  # a band that fell behind drifts too; align_jobs makes it again
-        if source.available and (lined_up or side.startswith("cand")):
+        if source.available:
             path = source.path.relative_to(song.dir).as_posix()
             if not (side == "cand" and not path.startswith("qa/")):  # a base is not the drums
                 out[side] = {"path": path, "sha": store.version(ref, path)}
-    if "ref" not in out and lined_up and (whole := song.source_path()):
-        out.pop("ref-band", None)  # the band is in it already
-        path = whole.relative_to(song.dir).as_posix()
-        out["ref"] = {"path": path, "sha": store.version(ref, path), "whole": True}
     return {side: found for side, found in out.items() if found["sha"]}
 
 
-def _why_silent(song: Song, side: str, found: dict, lined_up: AlignMap | None) -> str:
-    if side == "ref":
-        if song.source_path() is None:
+def _why_silent(song: Song, side: str) -> str:
+    if side.startswith("ref"):
+        if song.source_path() is None and not song.stem_path("drums"):
             return "There is no recording of this song on the site yet."
-        return ("Nobody has worked out where bar 1 is in the recording yet, so it cannot play "
-                "along with the grid. You can mark it under Song facts, with “Work it out by "
-                "ear”.")
-    if side == "ref-band":
-        if found.get("ref", {}).get("whole"):
-            return "The band is in this recording already."
-        return "The band without its drums is not here. Split the recording into instruments."
+        return band(song)["why"] or (
+            "The original is not lined up with the click yet, so it is not played here.")
     if side == "cand-band":
         return band(song)["why"] or (
             "The band without drums, lined up with the click, is not here yet. The band from the "
@@ -171,19 +157,16 @@ def _why_silent(song: Song, side: str, found: dict, lined_up: AlignMap | None) -
     return "Nobody has played this part through the studio drum kit yet."
 
 
-def _original(span: ClipSpan, lined_up: AlignMap | None, grid: bool) -> dict | None:
-    """Where the original plays this section: on the grid's clock, or on its own."""
-    if not lined_up:
+def _original(span: ClipSpan, grid: bool) -> dict | None:
+    """Where the original plays this section, which is only ever on the grid's clock."""
+    if not grid:
         return None
-    if grid:
-        return {"start": round(span.candidate_start, 5), "duration": round(span.duration, 5),
-                "approximate": False, "clock": "grid"}
-    return {"start": round(span.reference_start, 4),
-            "duration": round(span.reference_duration, 4), "approximate": span.approximate}
+    return {"start": round(span.candidate_start, 5), "duration": round(span.duration, 5),
+            "clock": "grid"}
 
 
 def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: dict,
-              done: list[dict], lined_up: AlignMap | None, grid: bool = False) -> list[dict]:
+              done: list[dict], grid: bool = False) -> list[dict]:
     timeline = song.timeline()
     marked = {s.position: s for s in song.sections}
     declared = {(a.bar, round(a.beat, 2), a.instrument) for a in song.drum_additions}
@@ -205,7 +188,7 @@ def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: d
                       "beat_seconds": round(timeline.bar_beat_to_seconds(bar, 2)
                                             - timeline.bar_beat_to_seconds(bar), 6)}
                      for bar in range(lo[0], last + 1)],
-            "original": _original(span, lined_up, grid),
+            "original": _original(span, grid),
             "clips": {side: _clip_key(found["sha"], *clip_offsets(span, side, warped=grid))[:16]
                       for side, found in sources.items()},
             "done": is_done(done, *lo),
@@ -253,12 +236,11 @@ def _built_if_open(store: Store, song: Song) -> Built | None:
     return None if song.bars else build(song, store.project)
 
 
-def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger,
-             bar1: float | None = None) -> dict:
+def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger) -> dict:
     ref = ref_of(song)
-    lined_up = _map(song, bar1)
+    lined_up = _map(song)
     grid = _on_grid(song, lined_up)
-    sources = _sources(store, song, lined_up, grid)
+    sources = _sources(store, song, grid)
     spans = _spans(song, lined_up, built)
     recording = song.source_path() or song.stem_path("drums")
     midi, candidate = song.path(RESTORED), song.path("qa", "candidate.wav")
@@ -271,13 +253,12 @@ def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger,
         "count_in_bars": song.count_in_bars, "bars": song.bars, "bpm": song.bpm,
         "subdivision": song.drum_subdivision,
         "instruments": list(CANONICAL),
-        "sections": _sections(song, built, spans, sources, ledger.done, lined_up, grid),
+        "sections": _sections(song, built, spans, sources, ledger.done, grid),
         "notes": notes_payload(ledger.notes),
         "keeps_notes": song.drums_origin == "extracted",
         "audio": {side: {"available": side in sources,
-                         "whole": bool(sources.get(side, {}).get("whole")),
                          "why": "" if side in sources
-                         else _why_silent(song, side, sources, lined_up)}
+                         else _why_silent(song, side)}
                   for side in ("ref", "ref-band", "cand", "cand-band")},
         "band": band(song),
         "recording": recording.relative_to(song.dir).as_posix() if recording else None,
@@ -292,22 +273,20 @@ def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger,
     }
 
 
-def _show(store: Store, song: Song, bar1: float | None = None) -> dict:
-    return _payload(store, song, build(song, store.project), read_ledger(store, ref_of(song)),
-                    bar1)
+def _show(store: Store, song: Song) -> dict:
+    return _payload(store, song, build(song, store.project), read_ledger(store, ref_of(song)))
 
 
 OwnPart = Depends(own_part)
 
 
 @router.get("")
-def get_drums(store: StoreDep, song: Song = OwnPart, scratch: bool = False,
-              bar1: Bar1 = None) -> dict:
+def get_drums(store: StoreDep, song: Song = OwnPart, scratch: bool = False) -> dict:
     """`scratch`: show an empty grid for a song that waits for a recording."""
     built = build(song, store.project)
     if built is None and scratch:
         built = build(replace(song, drums_origin="programmed"), store.project)
-    return _payload(store, song, built, read_ledger(store, ref_of(song)), bar1)
+    return _payload(store, song, built, read_ledger(store, ref_of(song)))
 
 
 # ── changing ─────────────────────────────────────────────────────────────
@@ -363,19 +342,18 @@ def _part_or_empty(store: Store, song: Song) -> Built:
 
 
 @router.post("/preview")
-def preview(body: Preview, store: StoreDep, song: Song = OwnPart, bar1: Bar1 = None) -> dict:
+def preview(body: Preview, store: StoreDep, song: Song = OwnPart) -> dict:
     """The grid as it would be with these section settings. Nothing is saved."""
     _declare(song, body.sections)
     try:
         song.validate()
-        return _payload(store, song, _part_or_empty(store, song), Ledger("", [], []), bar1)
+        return _payload(store, song, _part_or_empty(store, song), Ledger("", [], []))
     except ProjectError as exc:
         raise Invalid(str(exc)) from exc
 
 
 @router.put("/edits")
-def put_edits(body: Edits, store: StoreDep, user: CurrentUser, song: Song = OwnPart,
-              bar1: Bar1 = None) -> dict:
+def put_edits(body: Edits, store: StoreDep, user: CurrentUser, song: Song = OwnPart) -> dict:
     """Everything somebody changed, together or not at all. Starting to write a part in a song
     that waits for a recording makes it a part that is written here."""
     ref = ref_of(song)
@@ -399,7 +377,7 @@ def put_edits(body: Edits, store: StoreDep, user: CurrentUser, song: Song = OwnP
         song = store.song(*ref.split("/"))
         if keep and notes_payload(ledger.notes) != before:
             save_ledger(store, song, ref, ledger, author=user.name, note="Drum corrections")
-        return _show(store, song, bar1)
+        return _show(store, song)
 
 
 class Keep(BaseModel):
@@ -409,8 +387,7 @@ class Keep(BaseModel):
 
 
 @router.put("/keep")
-def put_keep(body: Keep, store: StoreDep, user: CurrentUser, song: Song = OwnPart,
-             bar1: Bar1 = None) -> dict:
+def put_keep(body: Keep, store: StoreDep, user: CurrentUser, song: Song = OwnPart) -> dict:
     """Leave a bar as it was played when the sections are evened out, or stop doing so."""
     ref = ref_of(song)
 
@@ -422,7 +399,7 @@ def put_keep(body: Keep, store: StoreDep, user: CurrentUser, song: Song = OwnPar
         store.edit_song(ref, change, author=user.name, base_version=body.base_version,
                         note="Drum part: a bar kept as played" if body.keep
                         else "Drum part: a bar no longer kept as played")
-        return _show(store, store.song(*ref.split("/")), bar1)
+        return _show(store, store.song(*ref.split("/")))
 
 
 def _what(edits: list[Edit], sections: list) -> str:
@@ -477,7 +454,7 @@ def _named(ledger: Ledger, key: str) -> Note:
 
 @router.post("/notes/act")
 def act_on_note(body: NoteAction, store: StoreDep, user: CurrentUser,
-                song: Song = OwnPart, bar1: Bar1 = None) -> dict:
+                song: Song = OwnPart) -> dict:
     """Notes are named by what they say, so two people working on different ones do not clash."""
     if body.action in ("dismiss", "reopen", "remove"):
         def change(ledger: Ledger) -> None:
@@ -517,7 +494,7 @@ def act_on_note(body: NoteAction, store: StoreDep, user: CurrentUser,
         ledger.notes, _merged = merge_notes(ledger.notes)
         song = store.song(*ref.split("/"))
         save_ledger(store, song, ref, ledger, author=user.name, note="Drum note")
-        return _show(store, song, bar1)
+        return _show(store, song)
 
 
 @router.put("/done")
@@ -591,16 +568,16 @@ def get_by_drum(store: StoreDep, song: Song = OwnPart) -> Response:
 
 @router.api_route("/clip", methods=["GET", "HEAD"])
 def get_clip(request: Request, side: Side, bar: int, store: StoreDep, song: Song = OwnPart,
-             beat: float = 1.0, v: str = "", bar1: Bar1 = None,
+             beat: float = 1.0, v: str = "",
              speed: int = 100, shift: Annotated[int, Query(ge=-12, le=12)] = 0) -> Response:
     """One section of one side, on that side's clock (`review.clip_offsets`): the grid's for all
     four when the song is warped. `shift` not 0 asks for the pitch of the gig: only a side taken
     from the recording moves (`pitch.py`)."""
     if speed not in (100, 75, 50):
         raise ApiError(422, "bad_speed", "It plays at 100, 75 or 50 percent.")
-    lined_up = _map(song, bar1)
+    lined_up = _map(song)
     grid = _on_grid(song, lined_up)
-    found = _sources(store, song, lined_up, grid).get(side)
+    found = _sources(store, song, grid).get(side)
     span = next((s for s in _spans(song, lined_up, _built_if_open(store, song))
                  if s.start_bar == bar and abs(s.start_beat - beat) < 1e-6), None)
     if found is None or span is None:

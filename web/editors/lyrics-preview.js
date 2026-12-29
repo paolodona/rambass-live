@@ -4,7 +4,7 @@ import { h, fill } from '../lib/dom.js';
 import { button, problem } from '../lib/ui.js';
 import { songPath } from '../api.js';
 import * as m from './lyrics-model.js';
-import { choices, sound } from './lyrics-sound.js';
+import { choices, defaultSound, sound } from './lyrics-sound.js';
 import { lyricStage } from './lyrics-stage.js';
 import { fullScreen } from './lyrics-watch.js';
 
@@ -23,7 +23,7 @@ export function videoPreview(song, ctx, { titleOnly = false } = {}) {
       fill(el, stage.el, h('div', { class: 'buttons' }, fullScreen(stage.el)));
       return;
     }
-    const cues = m.fromServer(data.cues); const sounds = choices(song);
+    const cues = m.fromServer(data.cues); const sounds = [defaultSound(song, choices(song))].filter(Boolean);
     const stage = lyricStage(song.ref, data);
     const said = h('div', { class: 'ly-sound-said', role: 'status' });
     let frame = 0;
@@ -50,7 +50,7 @@ export function videoPreview(song, ctx, { titleOnly = false } = {}) {
     if (sounds.length) pick(sounds[0]);
     const select = sounds.length > 1 && h('select', { onchange: () => pick(sounds[Number(select.value)]) }, sounds.map((s, i) => h('option', { value: i }, s.label)));
     fill(el, h('h4', {}, 'How it will look'), stage.el,
-      sounds.length > 0 && h('div', { class: 'ly-transport' }, play, bar, clock), said,
+      sounds.length > 0 ? h('div', { class: 'ly-transport' }, play, bar, clock) : h('p', { class: 'quiet' }, song.on_click?.why), said,
       h('div', { class: 'buttons' }, fullScreen(stage.el)), select && h('label', { class: 'pick' }, 'Listen to', select),
       h('p', { class: 'quiet' }, cues.length ? 'The title is up during the count-in, then the words. The video itself has no sound: the backing track plays it.' : 'There are no timed words yet, so only the title shows.'));
     paint();

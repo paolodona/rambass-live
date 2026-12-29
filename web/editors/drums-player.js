@@ -31,8 +31,8 @@ export class DrumPlayer {
    *  over while it plays, so a change is heard the next time it comes round. */
   /** `shift` is the song's (the song page's `pitch.shift`): what brings the recording to the gig.
    *  Whether it is used is the song's pitch switch; which sides it moves is the server's. */
-  constructor(ref, { hits, clicks, barOne, shift = 0, onState = () => {}, onError = () => {}, onKit = () => {}, Context } = {}) {
-    Object.assign(this, { ref, hits, clicks, barOne, onState, onError, onKit });
+  constructor(ref, { hits, clicks, shift = 0, onState = () => {}, onError = () => {}, onKit = () => {}, Context } = {}) {
+    Object.assign(this, { ref, hits, clicks, onState, onError, onKit });
     this.gig = Number(shift) || 0;
     // The other pitch is other clips: what plays starts again where it was, as for a speed.
     this.quiet = this.gig ? onPitch(ref, () => this.#again()) : () => {};
@@ -66,7 +66,7 @@ export class DrumPlayer {
     for (const [name, level] of Object.entries(audible(this.how))) this.gains[name].gain.setTargetAtTime(level, this.ctx.currentTime, 0.008);
   }
   get shift() { return shiftFor(this.ref, { shift: this.gig }); }
-  url(s, side) { return `${songPath(this.ref)}/drums/clip?side=${side}&bar=${s.bar}&beat=${s.beat}&v=${s.clips[side]}${this.speed === 100 ? '' : `&speed=${this.speed}`}${this.shift ? `&shift=${this.shift}` : ''}${this.barOne === undefined ? '' : `&bar1=${this.barOne}`}`; }
+  url(s, side) { return `${songPath(this.ref)}/drums/clip?side=${side}&bar=${s.bar}&beat=${s.beat}&v=${s.clips[side]}${this.speed === 100 ? '' : `&speed=${this.speed}`}${this.shift ? `&shift=${this.shift}` : ''}`; }
   /** A recording is another file at another speed, so what plays starts again where it was. */
   setSpeed(speed) { if (speed !== this.speed) { this.speed = speed; this.#again(); } }
   /** Go round a part of the section, or with null the whole of it. */

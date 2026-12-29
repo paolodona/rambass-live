@@ -167,14 +167,21 @@ test('the facts form says what a new count-in costs before it is saved', async (
   drafts.clear('a/01-b.facts');
 });
 
-test('the tools by ear play the original, and the backing track only where there is no original', async () => {
-  const { theSound } = await import('../editors/arrangement.js');
+test('tempo and bar 1 are measured on the original; the backing track only where it is the song', async () => {
+  const { theSound, soundFor } = await import('../editors/arrangement.js');
   const { createState } = await import('./dev-fixtures.mjs');
   const page = createState().page('tutti-in-fila/09-manlio');
   const out = (path, clock) => ({ path, label: path, kind: 'audio', sha256: path, clock });
-  const song = (...outputs) => ({ ...page, recording: null, pieces: [{ key: 'facts', outputs }] });
+  const song = (onClick, ...outputs) => ({ ...page, recording: null, on_click: { path: onClick, why: onClick ? '' : 'Not lined up.' }, pieces: [{ key: 'facts', outputs }] });
   const base = out('render/manlio.wav', 'show'); const rec = out('source/a.wav', 'recording'); const vox = out('stems/vocals.wav', 'recording');
-  assert.equal(theSound(song(vox, base, rec)).path, 'source/a.wav');
-  assert.equal(theSound(song(vox, base)).path, 'render/manlio.wav');
-  assert.equal(theSound(song(out('render/click.wav', 'show'))), null);
+  const lined = out('practice/original-aligned.wav', 'base');
+  assert.equal(theSound(song(lined.path, vox, base, rec, lined)).path, 'source/a.wav');
+  assert.equal(theSound(song(base.path, vox, base)).path, base.path);
+  assert.equal(theSound(song(null, vox, base)), null);
+  // Sections and the last bar are judged against the grid: what is on the click, or nothing.
+  for (const tab of ['sections', 'last']) {
+    assert.equal(soundFor(song(lined.path, rec, lined), tab).path, lined.path);
+    assert.equal(soundFor(song(null, rec, lined), tab), null);
+  }
+  assert.equal(soundFor(song(lined.path, rec, lined), 'bar1').path, 'source/a.wav');
 });

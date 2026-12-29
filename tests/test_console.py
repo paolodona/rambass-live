@@ -535,13 +535,26 @@ def test_the_page_gives_an_unprovenanced_file_its_own_dot():
 # ── a blank canvas has to say which of the two sources is missing ────────────
 
 
+def _on_the_grid(song):
+    """Both warps made and stamped: the only state in which the original is played."""
+    from rambass import provenance
+
+    for stem, made in (("drums.wav", "drums-aligned.wav"),
+                       ("no_drums.wav", "no_drums-aligned.wav")):
+        source, warped = song.path("stems", stem), song.path("practice", made)
+        for path in (source, warped):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.is_file():
+                path.write_text("not-really-audio", encoding="utf-8")
+        provenance.stamp(song, warped, step="align warp",
+                         inputs=[song.path("practice", "align.yaml"), source])
+
+
 @pytest.fixture
 def stem_only(reviewable, monkeypatch):
     """Manlio's real state: a separated drum stem, no bounced candidate."""
     base, song = reviewable
-    path = song.path("stems", "drums.wav")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("not-really-audio", encoding="utf-8")
+    _on_the_grid(song)
 
     from rambass import review as review_module
 
@@ -570,7 +583,7 @@ def test_a_missing_candidate_does_not_blank_the_reference(stem_only):
 
     with urllib.request.urlopen(base + verse["ref_url"]) as response:
         assert response.status == 200
-    assert cut and cut[0][0].endswith("drums.wav")
+    assert cut and cut[0][0].endswith("drums-aligned.wav")
 
 
 def test_a_missing_candidate_clip_is_409_and_names_the_bounce(stem_only):
@@ -1426,9 +1439,10 @@ def test_a_stale_clip_is_cut_again_rather_than_served_from_the_cache(reviewable,
     from rambass import review as review_module
 
     base, song = reviewable
-    source = song.path("stems", "drums.wav")
+    source = song.path("practice", "drums-aligned.wav")
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"first")
+    _on_the_grid(song)
 
     cuts: list[str] = []
 
@@ -1447,6 +1461,7 @@ def test_a_stale_clip_is_cut_again_rather_than_served_from_the_cache(reviewable,
 
     # The source is replaced -- a re-render, a re-separation, anything.
     source.write_bytes(b"second")
+    _on_the_grid(song)  # made again, so stamped again
     os.utime(source, (time.time() + 100,) * 2)
     urllib.request.urlopen(base + url).close()
     assert cuts == ["first", "second"], "a moved source was served from cache"
@@ -1917,6 +1932,7 @@ def with_beds(reviewable, monkeypatch):
 
 def test_the_review_payload_offers_a_bed_url_per_side(with_beds):
     base, song, _ = with_beds
+    _on_the_grid(song)
     data = _get(base, f"/api/review/{song.slug}")
     verse = next(s for s in data["sections"] if s["name"] == "verse")
 
@@ -1926,30 +1942,19 @@ def test_the_review_payload_offers_a_bed_url_per_side(with_beds):
     assert data["sources"]["ref-band"]["available"] is True
 
 
-def test_each_bed_clip_is_cut_from_its_own_file_on_its_own_clock(with_beds):
-    """The trap this pins: the warped bed is on the candidate's clock and the
-    album mix is on the recording's. Cutting either one on the other clock
-    gives a bed that drifts against the drums it is under -- which reads as a
-    fault in the programmed part, and is the reason the file exists."""
+def test_without_the_warps_the_original_is_not_played(with_beds):
+    """Paolo, 2026-12-29: "no fallback anywhere". The take on its own clock drifts against the
+    part it is compared with, under a button that says reference."""
     base, song, cut = with_beds
     data = _get(base, f"/api/review/{song.slug}")
     verse = next(s for s in data["sections"] if s["name"] == "verse")
-    from rambass.align import load_align
-    from rambass.review import clip_spans
 
-    span = next(s for s in clip_spans(
-        song, load_align(song.path("practice", "align.yaml")))
-        if s.name == "verse")
-
-    for url in (verse["cand_band_url"], verse["ref_band_url"]):
-        with urllib.request.urlopen(base + url) as response:
-            assert response.status == 200
-    by_source = {name: (start, duration) for name, start, duration in cut}
-
-    assert by_source["no_drums-aligned.wav"] == (
-        round(span.candidate_start, 3), round(span.duration, 3))
-    assert by_source["no_drums.wav"] == (
-        round(span.reference_start, 3), round(span.reference_duration, 3))
+    for key in ("ref_url", "ref_band_url"):
+        with pytest.raises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(base + verse[key])
+        assert caught.value.code == 409
+        assert "rambass align" in json.loads(caught.value.read().decode("utf-8"))["error"]
+    assert cut == []
 
 
 def test_with_both_warps_current_the_reference_is_cut_on_the_grid(with_beds):

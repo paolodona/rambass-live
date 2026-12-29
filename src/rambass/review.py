@@ -881,11 +881,6 @@ def clip_sources(song, candidate_override=None, *,
                                candidate_path(song, candidate_override))
     except ProjectError as exc:
         candidate = ClipSource("cand", "candidate", hint=str(exc))
-    # The one command a button can offer: it is the stems step row's own
-    # string, which is what `run_step_command` whitelists -- a button offering
-    # anything else would be refused by the console. It makes both of these
-    # files, which is why the recorded bed carries it too.
-    stems = f"rambass stems {song.slug} --drums-only"
     if warped:
         return {
             "cand": candidate,
@@ -893,17 +888,29 @@ def clip_sources(song, candidate_override=None, *,
             "cand-band": resolve("cand-band", "band, warped onto the grid", aligned_bed_path),
             "ref-band": resolve("ref-band", "band, warped onto the grid", aligned_bed_path),
         }
+    # The original is played on the grid or not at all (Paolo, 2026-12-29, "no fallback
+    # anywhere"): on the recording's own clock it sat up to 380 ms from the same beat of the
+    # new part, under a button that said "reference".
+    off = (f"{song.slug}: the original is not lined up with the grid -- "
+           f"rambass align {song.slug} --fit --warp")
+    # A stem that is not there is still the thing to say first, with the command that makes it.
+    stems = f"rambass stems {song.slug} --drums-only"
+
+    def recorded(side, label, name, finder):
+        if song.path("stems", name).is_file():
+            return ClipSource(side, label, hint=off)
+        return resolve(side, label, finder, stems)
+
     return {
         "cand": candidate,
-        "ref": resolve("ref", "reference", reference_path, stems),
+        "ref": recorded("ref", "reference", "drums.wav", reference_path),
         # No command on the warped bed, and that is deliberate: the warp is a
         # practice step and practice is kept off the stage screens
         # (`STAGE_OF_STEP`), so the console has nothing whitelisted to run.
         # The hint names the two commands that make it.
         "cand-band": resolve("cand-band", "band, warped onto the grid",
                              aligned_bed_path),
-        "ref-band": resolve("ref-band", "band, as recorded",
-                            recorded_bed_path, stems),
+        "ref-band": recorded("ref-band", "band", "no_drums.wav", recorded_bed_path),
     }
 
 

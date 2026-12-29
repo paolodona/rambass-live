@@ -12,18 +12,22 @@ import { clockMap } from './lyrics-model.js';
 const ON_CLICK = 'practice/original-aligned.wav';
 
 /** The sounds that help: the recording on the click, the backing track, the singing, other mixes.
- *  The recording as it was is only there until the one on the click has been made. */
+ *  A stretched recording that is not current is not among them. */
 export function choices(song) {
   const base = (song.pieces.find((p) => p.key === 'backing')?.outputs || []).find((o) => o.label === 'Backing track')?.path;
   const media = songMedia(song);
-  const onClick = media.some((m) => m.path === ON_CLICK);
-  const rank = (m) => (m.path === ON_CLICK ? 0 : m.path === base ? 1 : /^stems\/vocals\./.test(m.path) ? 2
+  const onClick = song.on_click?.path === ON_CLICK;
+  const rank = (m) => (m.path === ON_CLICK ? (onClick ? 0 : 9) : m.path === base ? 1 : /^stems\/vocals\./.test(m.path) ? 2
     : m.path.startsWith('source/') && !onClick ? 3 : m.path.startsWith('render/') ? 4 : 9);
   return media
     .filter((m) => m.kind === 'audio' && rank(m) < 9 && !/^render\/(sticks|click)\b/.test(m.path))
     .map((m) => ({ ...m, isBase: m.path === base, clock: m.path.startsWith('render/') ? 'base' : m.clock }))
     .sort((a, b) => rank(a) - rank(b));
 }
+
+/** What plays without being asked for: the sound that is on the click, or nothing. The others
+ *  are there to be chosen by name. */
+export const defaultSound = (song, sounds) => sounds.find((s) => s.path === song.on_click?.path) || null;
 
 /**
  * One player. `lag` is how late the sound reaches the ear (wireless headphones), in seconds:

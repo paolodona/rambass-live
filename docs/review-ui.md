@@ -303,8 +303,9 @@ with the same map and plan as the band, so the reference becomes that file with
 the warped band under it, and every side is cut at the candidate's times
 (`review.GRID_CLOCK`, `review.on_the_grid`): same start, same length, and an `s`
 lands on the same beat — on its own clock the original sat up to 380 ms from the
-same beat of the new part inside one section of Tutti In Fila. The table above
-is the no-warp fallback. A reference clip cut on the grid has `~grid` in its
+same beat of the new part inside one section of Tutti In Fila. There is no
+no-warp fallback (2026-12-29): without both warps the reference is not played,
+whatever the table above says about the recording's clock. A reference clip cut on the grid has `~grid` in its
 file name, so the cache never serves one clock's cut for the other.
 
 Two smaller consequences worth not re-deriving:

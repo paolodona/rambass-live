@@ -29,6 +29,7 @@ from ..project import ProjectError
 from ..reaper import existing_card, project_length_seconds
 from ..setlist import Setlist
 from ..songfiles import AUDIO, path_problem, suffix
+from .align_jobs import on_click
 from .db.models import Approval, Claim, Comment, User
 from .errors import ApiError
 from .pitch import pitch_of, song_pitch
@@ -220,6 +221,7 @@ def song_page(app: FastAPI, db: Session, song: Song, me: User) -> dict:
         "excluded": song.excluded,
         "no_words": song.no_words, "title_only": title_only(song),
         "recording": recording_place(store, song),
+        "on_click": on_click(song),
     }
 
 

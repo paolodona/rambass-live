@@ -8,11 +8,11 @@ const secs = (s) => stamp(Math.abs(s) * 1000, 2);
 /** One sentence that is always on the screen: which sound this is and what its times are worth. */
 export function soundLine(app) {
   const { item } = app.snd;
-  if (!item) return '';
+  if (!item) return app.sounds.length ? `Nothing is chosen: ${app.song.on_click?.why || 'nothing here is on the click.'} Choose a sound under Sound.` : '';
   if (item.isBase) return 'Backing track. It starts after the count-in, so the lines land where the band plays them.';
   if (item.clock !== 'recording') return `${item.label}. It starts after the count-in, like the backing track.`;
   const later = app.sounds.some((s) => s.isBase) ? '' : ' No backing track yet: the lines may have to move when it comes.';
-  if (app.isMeasured()) return `${item.label}, lined up with the show bar by bar.${later}`;
+  if (app.isMeasured()) return `${item.label}, lined up with the show bar by bar. It is not stretched onto the click.${later}`;
   return `${item.label}, bar 1 at ${secs(app.bar1())}${app.bar1() || app.data.recording.how === 'saved' ? '' : ' (a guess, set it under Sound)'}.${later}`;
 }
 

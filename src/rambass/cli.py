@@ -1117,8 +1117,10 @@ def cmd_review_clips(args: argparse.Namespace) -> int:
         # Warped, the reference is the stretched drums and every side is cut on the
         # grid's clock (review.GRID_CLOCK); otherwise each take keeps its own.
         grid = on_the_grid(song)
+        if not grid:
+            reference_path(song)  # no stem at all is still an error that says what to run
         sources = clip_sources(song, args.candidate, warped=grid)
-        reference = sources["ref"].path if grid else reference_path(song)
+        reference = sources["ref"].path if sources["ref"].available else None
         # The band beds are optional here, unlike the two drum sides: a song
         # with no warped bed yet is still perfectly reviewable, and raising
         # would take the A/B away over the layer under it.
@@ -1130,13 +1132,16 @@ def cmd_review_clips(args: argparse.Namespace) -> int:
         for span in spans:
             cut_clip(candidate, target_dir / clip_name(span, "cand"),
                      start=span.candidate_start, duration=span.duration)
-            start, duration = clip_offsets(span, "ref", warped=grid)
-            cut_clip(reference, target_dir / clip_name(span, "ref", warped=grid),
-                     start=start, duration=duration)
+            if reference:
+                start, duration = clip_offsets(span, "ref", warped=grid)
+                cut_clip(reference, target_dir / clip_name(span, "ref", warped=grid),
+                         start=start, duration=duration)
             for side, source in beds.items():
                 start, duration = clip_offsets(span, side, warped=grid)
                 cut_clip(source.path, target_dir / clip_name(span, side, warped=grid),
                          start=start, duration=duration)
+        if not reference:
+            _say(f"   no reference clips: {sources['ref'].hint}")
         for side in ("cand-band", "ref-band"):
             if side not in beds:
                 _say(f"   no {side} layer: "

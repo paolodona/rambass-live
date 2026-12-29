@@ -6,6 +6,8 @@ import { button, act, toast, problem, confirmDialog } from '../lib/ui.js';
 import { solo } from '../lib/player.js';
 import { pitchLine, onPitch } from '../lib/pitch.js';
 import { songMedia } from '../lib/outputs.js';
+import { onClick } from '../lib/onclick.js';
+import { jobWidget } from '../lib/jobs.js';
 import { clock, countInSeconds, rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
 import { Ear, openSound, soundAddress } from './arrangement-audio.js';
@@ -19,13 +21,17 @@ const TABS = [['tempo', 'Tempo'], ['bar1', 'Bar 1'], ['last', 'Last bar'], ['sec
 const measured = (facts) => Number(facts.bpm) > 0 && Number(facts.bpm) !== 120;   // 120 is what a new song starts with
 const lines = (list) => list.map((s) => h('span', { class: 'line' }, s));
 
-/** What the tools play: the original recording. A song without one is worked out on its backing
- *  track, or on whatever there is. Not a choice: tempo, bar 1 and the sections are heard best where
- *  the whole band plays. */
-export function theSound(song, first = 'source') {
-  const rank = (o) => (o.path.startsWith(`${first}/`) ? 0 : /^(render|source)\//.test(o.path) ? 1 : 2);
-  return songMedia(song).filter((o) => o.kind === 'audio' && !/^render\/(sticks|click)\b/.test(o.path)).sort((a, b) => rank(a) - rank(b))[0] || null;
+/** The tabs that are judged against the grid. */
+const ON_GRID = ['last', 'sections'];
+/** What tempo and bar 1 are measured on: the original recording, or the finished base where the
+ *  base is the song. Nothing else stands in. */
+export function theSound(song) {
+  const rec = songMedia(song).find((o) => o.kind === 'audio' && o.path.startsWith('source/'));
+  if (rec) return rec;
+  const base = onClick(song);
+  return base?.path.startsWith('render/') ? base : null;
 }
+export const soundFor = (song, tab) => (ON_GRID.includes(tab) ? onClick(song) : theSound(song));
 
 export function byEar(first, firstCtx) {
   let song = first; let ctx = firstCtx;
@@ -48,7 +54,10 @@ export function byEar(first, firstCtx) {
   const facts = () => song.facts;
   const sig = () => R.signature(facts());
   const saved = () => Number(facts().bpm) || 120;
-  const bpm = () => st.trial || saved();
+  const onGrid = () => Boolean(st.output && st.output.path === song.on_click?.path);
+  const bpm = () => (!onGrid() && st.trial) || saved();
+  /** This tab is judged against the grid and the recording is not on it: nothing plays. */
+  const blocked = () => ON_GRID.includes(st.tab) && !onClick(song) && Boolean(theSound(song));
   const clockName = () => st.output && st.output.clock;
   /** What was measured in this very recording, or null. The stems are the recording, taken apart. */
   function known() {
@@ -67,12 +76,11 @@ export function byEar(first, firstCtx) {
     return clockName() === 'show' ? countInSeconds(facts()) : 0;
   }
   const placed = () => !st.output || mine() !== undefined || Boolean(known()) || suggested() || clockName() !== 'recording';
-  /** Tempo and bar 1 are judged against a steady click. The rest follows the band where the
-   *  recording was measured, since a flag has to sit where the band plays it. */
+  /** A steady click: on the original it is what tempo and bar 1 are judged against, and on the
+   *  stretched recording it is where the beats are. */
   function grid() {
     if (st.info.tempo_changes.length) return null;
-    const follows = known() && mine() === undefined && !st.trial && ['last', 'sections'].includes(st.tab);
-    return R.makeGrid({ bpm: bpm(), ...sig(), barOne: barOne(), anchors: follows ? known() : [] });
+    return R.makeGrid({ bpm: bpm(), ...sig(), barOne: barOne() });
   }
   let g = grid();
   const beatNow = () => Math.max(0, Math.round(g.beatAt(ear.now)));
@@ -117,6 +125,7 @@ export function byEar(first, firstCtx) {
   }
   async function toggle() {
     if (ear.playing) { ear.pause(); return; }
+    if (blocked()) return;
     ear.loop = loopHere();
     try { await ear.play(); } catch (err) { status.textContent = 'The sound would not start. Press Play again.'; console.error(err); }
   }
@@ -195,12 +204,14 @@ export function byEar(first, firstCtx) {
   function drawTop() {
     const step = (label, say, by) => button(label, { class: 'small', 'aria-label': say, 'data-focus': `ear-${say}`, onclick: () => ear.seek(Math.max(0, g.timeAt(Math.round(g.beatAt(ear.now)) + by()))) });
     keepFocus(top, () => fill(top,
-      !st.output && h('p', { class: 'quiet' }, 'There is no recording of this song here yet: one can be uploaded above. Without it you still have the click, and you can tap along to the song playing somewhere else.'),
+      !st.output && !blocked() && h('p', { class: 'quiet' }, 'There is no recording of this song here yet: one can be uploaded above. Without it you still have the click, and you can tap along to the song playing somewhere else.'),
+      blocked() && h('div', { class: 'notice' }, h('p', {}, `Nothing plays here: ${song.on_click?.why || 'the recording is not on the click.'}`), lineUp()),
+      st.output && h('p', { class: 'quiet' }, onGrid() ? (st.output.path.startsWith('render/') ? 'Playing: the backing track.' : 'Playing: the recording stretched onto the click.') : 'Playing: the original recording, as it was. The click is steady, for judging tempo and bar 1.'),
       st.output && pitchLine(ref, st.output) && h('p', { class: 'quiet' }, pitchLine(ref, st.output)),
       suggested() && h('p', { class: 'notice' }, 'Bar 1 here was found by the site and nobody has checked it. Listen, then save it in the Bar 1 tab.'),
       st.info.tempo_changes.length > 0 && h('p', { class: 'notice' }, 'The tempo changes inside this song. The click and the bars here only work with one tempo, so they are off.'),
       status));
-    keepFocus(transport, () => fill(transport, g && [button(playWord, { class: 'primary ear-play', 'data-focus': 'ear-play', onclick: toggle }), where]));
+    keepFocus(transport, () => fill(transport, g && [button(playWord, { class: 'primary ear-play', 'data-focus': 'ear-play', disabled: blocked(), onclick: toggle }), where]));
     keepFocus(steps, () => fill(steps, g && [
           // To the bar line: that is where most parts begin. The beats are for the rest.
           step('−1 bar', 'Back one bar', () => -(beatNow() % g.num || g.num)), step('−1 beat', 'Back one beat', () => -1), step('+1 beat', 'Forward one beat', () => 1), step('+1 bar', 'Forward one bar', () => g.num - (beatNow() % g.num)),
@@ -208,12 +219,28 @@ export function byEar(first, firstCtx) {
           press('Repeat', st.repeat, (e) => { st.repeat = !st.repeat; e.currentTarget.setAttribute('aria-pressed', String(st.repeat)); ear.loop = loopHere(); ear.again(); }, 'ear-repeat'),
           button('Zoom out', { class: 'small', 'data-focus': 'ear-out', onclick: () => picture.zoom(0.4) }), button('Zoom in', { class: 'small', 'data-focus': 'ear-in', onclick: () => picture.zoom(2.5) })]));
   }
+  /** The button that gets the recording onto the click, where a job can. */
+  let job = null;
+  function lineUp() {
+    const kind = song.on_click?.kind;
+    if (!kind) return null;
+    if (job?.kind !== kind) { job?.destroy(); job = { kind, ...jobWidget({ ref, kind, ctx, params: song.on_click.params, label: 'Line the recording up', again: 'Line the recording up', primary: false, onDone: () => ctx.refresh() }) }; }
+    return job.el;
+  }
+  /** The sound of this tab is another file, on another clock: stay in the same bar. */
+  async function hear(tab) {
+    const next = soundFor(song, tab);
+    if (next?.path === st.output?.path && next?.sha256 === st.output?.sha256) { regrid(); drawTop(); redraw(); ear.again(); return; }
+    const beat = g ? g.beatAt(ear.now) : 0;
+    await open(next);
+    if (g) await ear.seek(Math.max(0, g.timeAt(beat)));
+  }
   function setTab(name) {
     if (st.tab === name || !st.shown.includes(name)) return;
     st.tab = name; st.notice = st.notice && name === 'sections' ? st.notice : '';
     slot.replaceChildren();
-    regrid(); if (st.repeat) ear.loop = loopHere();
-    ear.again(); redraw();
+    if (st.repeat) ear.loop = loopHere();
+    hear(name);
   }
   function drawPanel() {
     paints = [];
@@ -485,11 +512,13 @@ export function byEar(first, firstCtx) {
     /** The card was drawn again: the newest song, and the page that shows it. */
     update(next, nextCtx) {
       ctx = nextCtx;
-      if (next.version !== song.version || JSON.stringify(theSound(next)) !== JSON.stringify(theSound(song))) {
+      const before = JSON.stringify([soundFor(song, st.tab), song.on_click]);
+      if (next.version !== song.version || JSON.stringify([soundFor(next, st.tab), next.on_click]) !== before) {
         slot.replaceChildren(); take(next);
-        // The same file at another pitch is another copy: fetch it.
-        const now = theSound(next);
-        if (now && st.output && now.path === st.output.path) { if (now.shift !== st.output.shift) again(now); } else if (now) open(now);
+        // The same file at another pitch is another copy: fetch it. A sound that went away (a
+        // warp that fell behind) is put down: it is not replaced by another.
+        const now = soundFor(next, st.tab);
+        if (now && st.output && now.path === st.output.path && now.sha256 === st.output.sha256) { if (now.shift !== st.output.shift) again(now); } else if (now || st.output) open(now);
       } else song = next;
     },
     attach() {
@@ -508,12 +537,12 @@ export function byEar(first, firstCtx) {
       try { st.info = await ctx.api(`${songPath(ref)}/arrangement`); } catch (err) { fill(slot, problem(err)); }
       st.output = theSound(song);
       st.tab = firstTab();
-      await open(st.output);
+      await open(soundFor(song, st.tab));
       if (st.info.recording || !ofTheRecording()) return;
       // It takes some seconds to hear, so the tools are already open.
       try { st.guess = (await ctx.api(`${songPath(ref)}/bar-one`)).guess ?? null; } catch { return; }
       if (st.guess !== null && !stopped) { retune(); drawTop(); }
     },
-    stop() { loading += 1; ear.pause(); stopped = true; },
+    stop() { loading += 1; ear.pause(); stopped = true; job?.destroy(); job = null; },
   };
 }

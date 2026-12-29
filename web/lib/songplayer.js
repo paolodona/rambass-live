@@ -3,9 +3,9 @@ import { h, fill } from './dom.js';
 import { audioPlayer } from './player.js';
 import { waveform } from './waveform.js';
 import { songMedia } from './outputs.js';
+import { onClick } from './onclick.js';
 import { countInSeconds, rulerBar, markedBar1 } from './clock.js';
 import { songPath } from '../api.js';
-import { theSound } from '../editors/arrangement.js';
 import { makeGrid, signature, toBar, toBeats } from '../editors/arrangement-rules.js';
 
 /** Beats <-> seconds in this file, or null where one steady tempo does not hold. `known` is what
@@ -63,8 +63,11 @@ export function songPlayer(first, ctx) {
 
   function update(next) {
     song = next;
-    const found = theSound(song, 'render');
-    el.hidden = !found;
+    const found = onClick(song);
+    // Nothing on the click: say why rather than play something that is not.
+    const why = !found && songMedia(song).length ? song.on_click?.why || '' : '';
+    el.hidden = !found && !why;
+    if (!found) { player?.media.pause(); picture?.destroy(); picture = null; player = null; output = null; grid = null; fill(stage, why && h('p', { class: 'quiet' }, why)); where.textContent = ''; }
     if (found && (found.path !== output?.path || found.sha256 !== output?.sha256 || found.shift !== output?.shift)) {
       player?.media.pause(); picture?.destroy();
       output = found;
