@@ -222,6 +222,10 @@ the grid at the song's tempo and the first beat at which anything sounds (`ramba
 only a suggestion, drawn and said to be unchecked; `PUT /bar-one` saves what a person settled on as a
 one-anchor `practice/align.yaml`. A map with measured beats is never changed this way.
 
+**A bar 1 marked by ear can always be saved** on a song's recording (2026-12-29). Where the beats were
+measured, `PUT /bar-one` moves bar 1, keeps the other beats for now and queues `align_fit` with
+`{"replace": true}`, which measures them again from it; the warps and the placed drums follow the map.
+
 ## Google Drive
 
 `Rambass Live/` is made by the app and moved by hand into the band's shared folder; the app finds it by

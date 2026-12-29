@@ -205,15 +205,24 @@ def test_bar_one_marked_by_ear_is_saved_with_the_song(client, data_dir, songs):
     assert client.get(f"{BASE}/arrangement").json()["recording"]["anchors"][0]["at"] == 2.5
 
 
-def test_bar_one_never_overwrites_the_beats_that_were_measured(client, folder):
+def test_bar_one_marked_by_ear_overrules_the_measured_one(client, folder, monkeypatch):
+    """Paolo, 2026-12-29: "I fucking marked it, how am I supposed to save it then??" The page hid
+    Save as soon as beats were measured. The ear wins: bar 1 moves, the other beats stay until
+    they are measured again from it, which is asked for over the changed map."""
     target = folder / "practice" / "align.yaml"
     target.parent.mkdir(exist_ok=True)
     target.write_text("source: x.wav\nanchors:\n  - {bar: 1, at: 1.0}\n  - {bar: 2, at: 5.0}\n",
                       encoding="utf-8")
-    refused = client.put(f"{SONG}/bar-one", json={"at": 3})
-    assert refused.status_code == 409
-    assert "beats" in refused.json()["message"]
-    assert "at: 5.0" in target.read_text(encoding="utf-8")
+    drums = folder / "stems" / "drums.wav"
+    drums.parent.mkdir(exist_ok=True)
+    drums.write_bytes(b"RIFF")
+    asked = []
+    monkeypatch.setattr(client.app.state.jobs, "enqueue",
+                        lambda ref, kind, params, author: asked.append((kind, params)))
+    saved = client.put(f"{SONG}/bar-one", json={"at": 0.34})
+    assert saved.status_code == 200, saved.text
+    assert [a["at"] for a in saved.json()["recording"]["anchors"]] == [0.34, 5.0]
+    assert ("align_fit", {"replace": True}) in asked
 
 
 def test_bar_one_is_guessed_only_for_a_finished_base_nobody_has_marked(client, songs, monkeypatch):

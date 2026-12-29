@@ -330,8 +330,8 @@ export function byEar(first, firstCtx) {
     const putOne = (t) => { st.barOne[st.output.path] = Math.max(0, Number(t.toFixed(4))); retune(); };
     const beats = (n) => putOne(barOne() + n * g.step);
     const move = (n, label) => button(label, { class: 'small', 'data-focus': `one-beat${n}`, onclick: () => beats(n) });
-    // Measured beats, more than bar 1 alone, are the drum work's and are not changed from here.
-    const canSave = ofTheRecording() && (st.info.recording?.anchors.length || 0) <= 1 && (mine() !== undefined || suggested());
+    // The ear wins: a mark can always be saved, over measured beats too.
+    const canSave = ofTheRecording() && (mine() !== undefined || suggested());
     const from = mine() !== undefined ? 'You marked it.' : known() ? (known().length > 1 ? 'It was measured before, for the drum work.' : 'It is saved with the song.')
       : suggested() ? 'The site found it by itself. Listen: does the click start on the first beat?'
       : clockName() === 'recording' ? 'Nobody has marked it in this recording yet.' : clockName() === 'show' ? 'It comes after the count-in.' : 'A backing track starts on bar 1.';
@@ -347,17 +347,20 @@ export function byEar(first, firstCtx) {
       canSave && h('div', { class: 'buttons' }, button('Save bar 1 with the song', { class: 'primary', 'data-focus': 'one-save', onclick: saveBarOne })),
       mine() !== undefined && h('div', { class: 'buttons' }, button('Forget my bar 1', { class: 'small', 'data-focus': 'one-forget', onclick: () => { delete st.barOne[st.output.path]; retune(); } })),
       h('p', { class: 'quiet' }, 'Click and first hit should sound like one.'),
-      mine() !== undefined && h('p', { class: 'quiet' }, canSave ? 'Kept in this browser only until you save it.' : `Kept in this browser only, not saved with the song.${known() ? ' The drum work goes on using the measured one. If that one is wrong, write it in a comment.' : ''}`),
+      mine() !== undefined && h('p', { class: 'quiet' }, canSave ? 'Kept in this browser only until you save it.' : 'Kept in this browser only: this is not the recording of the song.'),
     ];
   }
 
   async function saveBarOne() {
+    const measuredBeats = (st.info.recording?.anchors.length || 0) > 1;
+    if (measuredBeats && !await confirmDialog({ title: `Put bar 1 at ${barOne().toFixed(2)} seconds?`, text: 'The beats are measured again from your bar 1, and the recording and the drums are lined up again. That takes a few minutes, and Sections plays nothing until it is done.', yes: 'Save bar 1', no: 'Not yet' })) return;
     try {
       st.info = await ctx.api(`${songPath(ref)}/bar-one`, { method: 'PUT', json: { at: Number(barOne().toFixed(3)) } });
     } catch (err) { fill(status, problem(err)); return; }
     delete st.barOne[st.output.path]; st.guess = null;
-    toast('Bar 1 saved with the song');
+    toast(measuredBeats ? 'Bar 1 saved. The beats are being measured again.' : 'Bar 1 saved with the song');
     retune(); drawTop();
+    ctx.refresh();
   }
 
   // the last bar ---------------------------------------------------------------------------------

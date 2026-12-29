@@ -49,3 +49,17 @@ test('A bar 1 the site found is used, and can be saved with the song', async () 
   assert.deepEqual(asked.at(-1), ['PUT', 'bar-one', { at: 1.947 }]);
   assert.equal(press('one-save'), undefined);
 });
+
+test('A bar 1 marked by ear can be saved over measured beats', async () => {
+  installDom();
+  const song = createState().page('tutti-in-fila/09-manlio');
+  const path = 'source/song.wav';
+  drafts.set(`${song.ref}.byear`, { barOne: { [path]: 0.34 } });
+  const measured = { source: 'song.wav', anchors: [{ bar: 1, beat: 1, at: 0.352 }, { bar: 2, beat: 1, at: 2.4 }] };
+  const view = byEar(song, { drafts, refresh() {}, api: async () => ({ recording: measured, tempo_changes: [] }) });
+  view.mode(['bar1']);
+  await view.start();
+  assert.ok(view.el.querySelectorAll('button').find((b) => b.attrs['data-focus'] === 'one-save'));
+  drafts.clear(`${song.ref}.byear`);
+});
+

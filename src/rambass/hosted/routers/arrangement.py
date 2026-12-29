@@ -10,6 +10,7 @@ import logging
 import math
 import tempfile
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import yaml
@@ -30,6 +31,7 @@ from ...gx100 import (
 from ...manifest import MANIFEST_NAME, PatchChange, Section, Song
 from ...pieces import applicable
 from ...project import ProjectError
+from ..align_jobs import FIT, fit_needs
 from ..deps import CurrentUser, Db, StoreDep, require_same_origin
 from ..errors import ApiError
 from ..page import ref_of, song_page
@@ -195,19 +197,32 @@ def get_bar_one(song: SongDep, _user: CurrentUser) -> dict:
 
 
 @router.put("/bar-one")
-def put_bar_one(body: BarOne, song: SongDep, store: StoreDep, user: CurrentUser) -> dict:
+def put_bar_one(request: Request, body: BarOne, song: SongDep, store: StoreDep,
+                user: CurrentUser) -> dict:
+    """Bar 1 as somebody heard it. **The ear wins over the measurement**: where the beats were
+    measured, bar 1 moves, and they are measured again from it (the fit keeps bar 1)."""
     ref = ref_of(song)
     version = store.version(ref, MAP)
-    if len(load_align(song.path("practice", "align.yaml")).anchors) > 1:
-        raise ApiError(409, "conflict", "The beats of this recording were measured, bar 1 with "
-                       "them, so it is not changed from here. If it is wrong, write a comment.")
+    found = load_align(song.path("practice", "align.yaml"))
+    measured = len(found.anchors) > 1
+    if measured and (why := fit_needs(song)):
+        raise ApiError(409, "conflict", why)
+    one = Anchor(bar=1, at=body.at)
+    if measured:
+        # The other beats stay until the new measurement: the recording is still the same.
+        later = [a for a in found.anchors if a.position > one.position and a.at > body.at]
+        made_map = replace(found, anchors=[one, *later])
+    else:
+        made_map = AlignMap(anchors=[one], source=song.source_audio or "",
+                            detected_bpm=song.bpm, note="bar 1 set by ear on the site")
     with tempfile.TemporaryDirectory() as folder:
         made = Path(folder) / "align.yaml"
-        save_align(made, AlignMap(anchors=[Anchor(bar=1, at=body.at)],
-                                  source=song.source_audio or "", detected_bpm=song.bpm,
-                                  note="bar 1 set by ear on the site"))
+        save_align(made, made_map)
         data = made.read_bytes()
     store.write(ref, MAP, data, author=user.name, base_version=version)
+    if measured:
+        # Asked for in so many words: the site never measures over a changed map by itself.
+        request.app.state.jobs.enqueue(ref, FIT, {"replace": True}, user.name)
     return get_arrangement(store.song(*ref.split("/")), user)
 
 
