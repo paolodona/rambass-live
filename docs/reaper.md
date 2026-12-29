@@ -26,7 +26,11 @@ tracks, items and markers, and a trim or fade on one of the site's items while i
 * Put your own work on your own tracks. An item of the site that you delete or move off its track
   comes back at the next update; mute it instead.
 * Notes changed by hand on DRUMS MIDI last only until the drum part changes. Changes that must stay
-  go in the drum part.
+  go in the drum part. **To fine-tune in Reaper** (fills, feel), copy the DRUMS MIDI item to a track
+  of your own first, work on the copy and mute the site's: your tracks are never touched. Corrections
+  made on the site after that do not reach your copy.
+* A choked cymbal is the cymbal's note followed by aftertouch on it (let go straight after), which
+  is what an e-drum kit sends. Keep those two events if you move the hit.
 * A take recorded onto one of the site's items stays, and so does an item cropped to such a take.
   A trim or a move of a site item is reset when its file, name, place or pitch changes.
 * In a project with sends or folders no track changes place: new tracks of the site go at the end,

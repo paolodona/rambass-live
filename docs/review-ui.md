@@ -46,8 +46,12 @@ which is the album take breathing. That is the whole point of the A/B.
   docs/drums-rebuild.md wants for the gig, and written to `qa/` — never
   `render/`, which docs/practice-tracks.md reserves for the deliverable.
 * **Not the song's kit.** A fresh instance is on EZdrummer's default kit.
-  `--preset <file>.vstpreset` is how the chosen one gets in; choosing it is
-  still a human's job.
+  Choosing one is a human's job: `rambass review kit` opens the plug-in's
+  window, and what you load there before closing it is saved to
+  `config/review-kit.vststate` (this machine only, not committed). Every render
+  plays on it, the console's included, and says so. `--preset` (that kind of
+  file, or a `.vstpreset`) overrides it. EZdrummer's own preset files cannot be
+  loaded directly.
 
 `pedalboard` is a new optional extra (`vst`), imported only inside
 `ezrender.py` via `audio.require_module`, the same rule `analyze.py` /

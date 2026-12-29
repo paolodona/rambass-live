@@ -298,6 +298,11 @@ install hint rather than an ImportError traceback.
   what makes retargeting to a different kit free.
 * `quantize.py` functions are pure: performance in, performance out, plus a
   report dict. Do not make them touch disk.
+* **A choked cymbal is its note plus aftertouch** (`midiio.CHOKE_S`), because General MIDI has no
+  note for it and writing the ringing cymbal's alone lost the choke between the site's grid and
+  the plug-in (2026-12-29). `read_drum_midi` reads it back, and anything that filters MIDI events
+  has to keep `polytouch`. Measured on EZdrummer 3, EZX2_HardRock: 28 dB down by 0.5 s, and the
+  aftertouch must be released or the next hit is 11 dB quiet.
 * Anything random takes a **seed** (see `humanize`). Re-running the pipeline
   after changing one setting must not reshuffle the song.
 * CLI errors: raise `ProjectError` or `AudioError` with a message that says what
@@ -437,8 +442,11 @@ as good as the song's declared map, which makes a wrong map audible instead of
 silently corrected. **Not the base** — stereo off the plugin's master, written
 to `qa/` and never `render/`, because the gig base is still mixed by hand
 through the multi-out rig. **Not the song's kit** — a fresh instance is on
-EZdrummer's default; `--preset` is how the chosen one gets in, and choosing it
-stays a human's job.
+EZdrummer's default until a human chooses: `rambass review kit` opens the
+plug-in's window and saves what was loaded there
+(`config/review-kit.vststate`, per machine), which every render then plays on
+and names. EZdrummer's own preset files are not `.vstpreset` and are not
+spliced into the state by hand.
 
 And the clock: the render puts **musical bar 1 beat 1 at sample 0, with no
 count-in**, because `review.clip_spans` cuts candidate clips with

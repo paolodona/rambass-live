@@ -236,3 +236,131 @@ def test_doctor_reports_the_vst_extra(monkeypatch):
         names = {check.name: check for check in doctor.run_checks()}
         assert "pedalboard" in names
         assert ("VST3 instrument" in names) is installed
+
+
+# -- the saved kit: what a person loaded in the plugin's own window -----------
+
+
+class _Plugin:
+    """EZdrummer as far as a kit is concerned: a state, and a window in which a
+    person changes it."""
+
+    is_instrument = True
+
+    def __init__(self, chosen=b"the hard rock kit"):
+        self.raw_state = b"the default kit"
+        self.chosen = chosen
+
+    def show_editor(self):
+        self.raw_state = self.chosen
+
+
+def _fake_pedalboard(monkeypatch, plugin):
+    from types import SimpleNamespace
+
+    from rambass import ezrender
+
+    monkeypatch.setattr(ezrender, "require_module",
+                        lambda *a, **k: SimpleNamespace(load_plugin=lambda path: plugin))
+
+
+def test_a_saved_kit_is_loaded_as_the_plugins_own_state(monkeypatch, tmp_path):
+    """EZdrummer's own preset files are not .vstpreset, so what is saved is the
+    plug-in's state, and it goes back the way it came out."""
+    from rambass.ezrender import load_instrument
+
+    plugin = _Plugin()
+    _fake_pedalboard(monkeypatch, plugin)
+    kit = tmp_path / "review-kit.vststate"
+    kit.write_bytes(b"the hard rock kit")
+
+    load_instrument(tmp_path, preset=kit)
+
+    assert plugin.raw_state == b"the hard rock kit"
+
+
+def test_saving_the_kit_keeps_what_was_loaded_in_the_window(monkeypatch, tmp_path):
+    from rambass.ezrender import save_kit
+
+    _fake_pedalboard(monkeypatch, _Plugin())
+    target = tmp_path / "config" / "review-kit.vststate"
+
+    save_kit(tmp_path, target)
+
+    assert target.read_bytes() == b"the hard rock kit"
+
+
+def test_a_window_closed_with_nothing_loaded_saves_nothing(monkeypatch, tmp_path):
+    """Or the default kit is saved under the name of a chosen one."""
+    from rambass.audio import AudioError
+    from rambass.ezrender import save_kit
+
+    _fake_pedalboard(monkeypatch, _Plugin(chosen=b"the default kit"))
+    target = tmp_path / "review-kit.vststate"
+
+    with pytest.raises(AudioError, match="nothing was loaded"):
+        save_kit(tmp_path, target)
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("asked", [None, "other.vstpreset"])
+def test_render_uses_the_saved_kit_unless_told_otherwise(cwd_song, monkeypatch,
+                                                         tmp_path, capsys, asked):
+    """The console's shift+R runs `review render` with no flags, so a kit that
+    needed one would never be heard there. And it says which kit it played."""
+    import numpy as np
+
+    from rambass import ezrender
+    from rambass.cli import main
+
+    _midi(cwd_song, cwd_song.directory / "midi", [("kick", 1, 1.0, 100)])
+    (cwd_song.directory / "midi" / "drums.mid").rename(
+        cwd_song.drum_midi_path("quantized"))
+    kit = ezrender.kit_path(cwd_song)
+    kit.write_bytes(b"state")
+    loaded = []
+    monkeypatch.setattr(ezrender, "locate_plugin", lambda *a, **k: tmp_path)
+    monkeypatch.setattr(ezrender, "load_instrument",
+                        lambda path, *, preset=None: loaded.append(preset))
+    monkeypatch.setattr(ezrender, "render_midi",
+                        lambda *a, **k: np.zeros((2, 4410), dtype=np.float32))
+
+    flags = ["--preset", asked] if asked else []
+    assert main(["review", "render", cwd_song.slug, *flags]) == 0
+
+    assert loaded == [asked or kit]
+    assert Path(asked or kit).name in capsys.readouterr().out
+
+
+def test_a_candidate_older_than_the_saved_kit_is_not_current(cwd_song):
+    """It is the old kit playing, and Rebuild would otherwise skip the render."""
+    import os
+
+    from rambass.ezrender import kit_path
+    from rambass.review import candidate_state
+
+    _midi(cwd_song, cwd_song.directory / "midi", [("kick", 1, 1.0, 100)])
+    midi = cwd_song.drum_midi_path("quantized")
+    (cwd_song.directory / "midi" / "drums.mid").rename(midi)
+    candidate = cwd_song.path("qa", "candidate.wav")
+    candidate.parent.mkdir(parents=True, exist_ok=True)
+    candidate.write_bytes(b"RIFF")
+    kit = kit_path(cwd_song)
+    kit.write_bytes(b"state")
+    for path, when in ((midi, 1000), (candidate, 2000), (kit, 3000)):
+        os.utime(path, (when, when))
+
+    state = candidate_state(cwd_song)
+
+    assert not state["fresh"] and state["action"] == "render"
+    assert "kit" in state["why"]
+
+
+def test_a_choke_is_played_to_the_plugin_too(song, tmp_path):
+    """The studio kit recording is made from these messages: notes alone left every
+    choked crash ringing."""
+    from rambass.ezrender import midi_messages
+
+    messages = midi_messages(_midi(song, tmp_path, [("crash_choke", 1, 1.0, 100)]))
+
+    assert [m.value for m in messages if m.type == "polytouch"] == [127, 0]

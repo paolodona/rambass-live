@@ -820,3 +820,19 @@ def test_a_shifted_cut_starts_where_the_plain_one_does(tmp_path):
     plain, moved = onsets(0), onsets(-1)
     assert len(plain) == len(moved) == 8
     assert np.max(np.abs(plain - moved)) < 0.006
+
+
+def test_a_choked_crash_saved_on_the_grid_is_choked_in_the_file_reaper_gets(client, song):
+    """The grid said "Crash, choked" and the studio kit played a ringing crash."""
+    save(client, {"kind": "missing-hit", "bar": 3, "beat": 1, "instrument": "crash_choke"})
+    jobs = client.app.state.jobs
+    jobs.enqueue(MANLIO, "drums_rebuild", {}, "Ada")
+    assert jobs.wait_idle(30)
+
+    path = song.path("midi", "drums-restored.mid")
+    assert [h.instrument for h in read_drum_midi(path).hits
+            if h.instrument.startswith("crash")].count("crash_choke") == 1
+    project = song.path("reaper", "manlio.RPP").read_text(encoding="utf-8")
+    assert "a9 31 7f" in project and "a9 31 00" in project
+    page = show(client)
+    assert page["rebuild"] is False and (3, 1.0, "crash_choke") in hits(page)

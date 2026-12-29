@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import mido
 import pytest
 
-from rambass.drummap import GENERAL_MIDI, load_drum_map
+from rambass.drummap import (
+    CANONICAL,
+    GENERAL_MIDI,
+    DrumMap,
+    load_drum_map,
+)
 from rambass.midiio import DrumPerformance, Hit, read_drum_midi, write_drum_midi
 from rambass.quantize import (
     QuantizeSettings,
@@ -255,3 +261,95 @@ def test_trim_to_bars():
     )
     assert len(trim_to_bars(performance, 1, 2).hits) == 2
     assert len(trim_to_bars(performance, 1).hits) == 3
+
+
+# -- a choked cymbal has to reach Reaper -------------------------------------
+#
+# General MIDI has no note for it, so it was written as a ringing crash: the site
+# showed "Crash, choked" and EZdrummer played a crash. It is the cymbal's note
+# and then aftertouch on that note, which is what an e-drum kit sends when the
+# cymbal is grabbed. Measured on EZdrummer 3, EZX2_HardRock: 28 dB down by
+# 0.5 s, and the next hit is 11 dB quiet unless the aftertouch is let go.
+
+
+def _part(*hits):
+    from rambass.timeline import Timeline
+
+    timeline = Timeline(120.0)
+    return DrumPerformance(
+        [Hit(name, timeline.bar_beat_to_seconds(1, beat), 100) for name, beat in hits],
+        timeline)
+
+
+def _events(path):
+    out, clock = [], 0.0
+    for message in mido.MidiFile(str(path)):
+        clock += message.time
+        if message.type in ("note_on", "polytouch"):
+            value = message.velocity if message.type == "note_on" else message.value
+            out.append((round(clock, 3), message.type, message.note, value))
+    return out
+
+
+@pytest.mark.parametrize("name", CANONICAL)
+def test_every_drum_the_editor_offers_survives_the_midi_file(tmp_path, name):
+    path = write_drum_midi(tmp_path / "part.mid", _part((name, 2.0)))
+
+    (hit,) = read_drum_midi(path).hits
+
+    assert (hit.instrument, hit.velocity) == (name, 100)
+    assert hit.time == pytest.approx(0.5, abs=1e-3)
+
+
+@pytest.mark.parametrize("name, note", [("crash_choke", 49), ("china_choke", 52)])
+def test_a_choked_cymbal_is_grabbed_and_then_let_go(tmp_path, name, note):
+    path = write_drum_midi(tmp_path / "part.mid", _part((name, 1.0)))
+
+    assert _events(path) == [(0.0, "note_on", note, 100),
+                             (0.1, "polytouch", note, 127),
+                             (0.15, "polytouch", note, 0)]
+
+
+def test_a_choke_is_let_go_before_the_next_hit_on_that_cymbal(tmp_path):
+    path = write_drum_midi(tmp_path / "part.mid",
+                           _part(("crash_choke", 1.0), ("crash", 1.25)))
+
+    events = _events(path)
+
+    assert [e[1] for e in events] == ["note_on", "polytouch", "polytouch", "note_on"]
+    assert events[2][3] == 0 and events[2][0] < events[3][0] == 0.125
+    assert [h.instrument for h in read_drum_midi(path).hits] == ["crash_choke", "crash"]
+
+
+def test_a_cymbal_hit_ringing_at_the_same_moment_is_not_choked(tmp_path):
+    """One note cannot be both: the ringing one wins."""
+    path = write_drum_midi(tmp_path / "part.mid",
+                           _part(("crash", 1.0), ("crash_choke", 1.0)))
+
+    assert [e[1] for e in _events(path)] == ["note_on", "note_on"]
+
+
+def test_a_kit_with_its_own_choke_note_needs_no_aftertouch(tmp_path):
+    kit = DrumMap(name="kit", notes={"crash": 49, "crash_choke": 92})
+
+    path = write_drum_midi(tmp_path / "part.mid", _part(("crash_choke", 1.0)), kit)
+
+    assert _events(path) == [(0.0, "note_on", 92, 100)]
+
+
+def test_the_choke_reaches_the_reaper_item_and_stays_with_its_drum(tmp_path):
+    from rambass.midiio import split_by_drum
+    from rambass.rpp import midi_source
+
+    path = write_drum_midi(tmp_path / "part.mid",
+                           _part(("kick", 1.0), ("crash_choke", 1.0)))
+
+    lines, _seconds = midi_source(path)
+    assert any(line.endswith("a9 31 7f") for line in lines)
+    assert any(line.endswith("a9 31 00") for line in lines)
+
+    out = tmp_path / "by-drum.mid"
+    out.write_bytes(split_by_drum(path))
+    tracks = {t.name: [m.type for m in t] for t in mido.MidiFile(str(out)).tracks}
+    assert tracks["Crash"].count("polytouch") == 2
+    assert "polytouch" not in tracks["Tempo"] and "polytouch" not in tracks["Kick"]

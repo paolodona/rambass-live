@@ -97,3 +97,6 @@ web/kit/
 # Ramba Player
 player/node_modules/
 player/dist/
+
+# The kit `rambass review kit` saved: this machine's plug-in and libraries.
+config/review-kit.vststate

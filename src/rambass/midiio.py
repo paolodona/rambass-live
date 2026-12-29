@@ -13,12 +13,23 @@ from pathlib import Path
 
 import mido
 
-from .drummap import GENERAL_MIDI, DrumMap
+from .drummap import GENERAL_MIDI, GM_DEGRADES_TO, DrumMap
 from .timeline import TempoChange, Timeline
 
 TICKS_PER_BEAT = 960
 #: Drum notes have no meaningful length; a 32nd is long enough for every VST.
 HIT_TICKS = TICKS_PER_BEAT // 8
+
+#: A choked cymbal on a kit with no note of its own for it (General MIDI has
+#: none) is the cymbal's note, then aftertouch on that note, as an e-drum kit
+#: sends when the cymbal is grabbed. Seconds after the hit. Measured on
+#: EZdrummer 3, EZX2_HardRock: 28 dB down by 0.5 s, and **the aftertouch has to
+#: be let go**, or the next hit on that cymbal comes out 11 dB quiet.
+CHOKE_S = 0.10
+CHOKE_RELEASE_S = 0.15
+#: Reading a file, aftertouch this long after a hit still chokes that hit.
+CHOKE_READ_S = 1.0
+_CHOKED = {ringing: choked for choked, ringing in GM_DEGRADES_TO.items()}
 
 
 @dataclass(frozen=True)
@@ -99,27 +110,47 @@ def write_drum_midi(
     midi.tracks.append(drum_track)
 
     channel = drum_map.midi_channel_index
-    events: list[tuple[int, int, str, int]] = []  # (tick, note, kind, velocity)
+    def tick_at(seconds: float) -> int:
+        return max(0, int(round(timeline.seconds_to_quarters(seconds) * ticks_per_beat)))
+
+    events: list[tuple[int, int, str, int]] = []  # (tick, note, kind, velocity or pressure)
+    ons: dict[int, list[int]] = {}
+    chokes: list[tuple[float, int, int]] = []  # (seconds, tick, note)
+    ringing: set[tuple[int, int]] = set()
     for hit in performance.sorted_hits():
-        quarters = timeline.seconds_to_quarters(hit.time)
-        tick = max(0, int(round(quarters * ticks_per_beat)))
+        tick = tick_at(hit.time)
         note = drum_map.note_for(hit.instrument)
         events.append((tick, note, "on", hit.velocity))
         events.append((tick + HIT_TICKS, note, "off", 0))
+        ons.setdefault(note, []).append(tick)
+        if hit.instrument in GM_DEGRADES_TO and hit.instrument not in drum_map.notes:
+            chokes.append((hit.time, tick, note))
+        else:
+            ringing.add((tick, note))
+
+    for seconds, tick, note in chokes:
+        if (tick, note) in ringing:
+            continue  # one note cannot be both, and the ringing one wins
+        later = [on for on in ons[note] if on > tick]
+        release = tick_at(seconds + CHOKE_RELEASE_S)
+        if later:
+            release = min(release, min(later) - 1)
+        grab = min(tick_at(seconds + CHOKE_S), release - 1)
+        if grab > tick:
+            events.append((grab, note, "touch", 127))
+            events.append((release, note, "touch", 0))
 
     events.sort(key=lambda e: (e[0], e[2] == "on"))  # note-offs first at a tie
     cursor = 0
     for tick, note, kind, velocity in events:
         delta = tick - cursor
-        drum_track.append(
-            mido.Message(
-                "note_on" if kind == "on" else "note_off",
-                note=note,
-                velocity=velocity,
-                channel=channel,
-                time=delta,
-            )
-        )
+        if kind == "touch":
+            message = mido.Message("polytouch", note=note, value=velocity,
+                                   channel=channel, time=delta)
+        else:
+            message = mido.Message("note_on" if kind == "on" else "note_off", note=note,
+                                   velocity=velocity, channel=channel, time=delta)
+        drum_track.append(message)
         cursor = tick
 
     path = Path(path)
@@ -141,7 +172,7 @@ def split_by_drum(path: str | Path, drum_map: DrumMap = GENERAL_MIDI) -> bytes:
         tick = 0
         for message in track:
             tick += message.time
-            if message.type in ("note_on", "note_off"):
+            if message.type in ("note_on", "note_off", "polytouch"):
                 drums.setdefault(message.note, []).append((tick, message))
             elif message.type not in ("track_name", "end_of_track"):
                 meta.append((tick, message))
@@ -206,15 +237,23 @@ def read_drum_midi(
     name = Path(path).stem
     for track in midi.tracks:
         tick = 0
+        last: dict[tuple[int, int], int] = {}  # (channel, note) -> its latest hit
         for message in track:
             tick += message.time
             if message.type == "track_name" and not message.name.lower().startswith("tempo"):
                 name = message.name or name
+            if message.type == "polytouch" and message.value:
+                at = last.get((message.channel, message.note))
+                seconds = timeline.quarters_to_seconds(tick / tpb)
+                if at is not None and hits[at].instrument in _CHOKED \
+                        and seconds - hits[at].time <= CHOKE_READ_S:
+                    hits[at] = replace(hits[at], instrument=_CHOKED[hits[at].instrument])
             if message.type != "note_on" or message.velocity == 0:
                 continue
             if channel is not None and message.channel != channel - 1:
                 continue
             seconds = timeline.quarters_to_seconds(tick / tpb)
+            last[(message.channel, message.note)] = len(hits)
             hits.append(
                 Hit(
                     instrument=drum_map.instrument_for(message.note),

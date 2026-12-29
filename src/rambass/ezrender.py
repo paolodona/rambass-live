@@ -41,6 +41,7 @@ import os
 from pathlib import Path
 
 from .audio import AudioError, require_module
+from .project import Project
 
 #: Point this at the VST3 when it is somewhere non-standard -- either the
 #: bundle itself or a directory holding it. Same contract as
@@ -69,6 +70,17 @@ GATE_SECONDS = 0.05
 #: decays for seconds; stopping at the last note_on truncates it, and the final
 #: section's clip is exactly the one that then sounds wrong.
 TAIL_SECONDS = 4.0
+
+#: The kit a person loaded with `review kit`, as the plug-in's own state.
+#: EZdrummer's presets are its own files, not ``.vstpreset``, so this is how one
+#: gets into a headless render. It belongs to the machine with the plug-in and
+#: its libraries, so it is not committed.
+KIT_NAME = "review-kit.vststate"
+
+
+def kit_path(song) -> Path:
+    """Where this checkout keeps the saved review kit."""
+    return Project.discover(song.directory).config_dir / KIT_NAME
 
 
 def _matches(path: Path, hint: str) -> bool:
@@ -110,7 +122,7 @@ def locate_plugin(hint: str = "ezdrummer", override: str | None = None) -> Path:
 
 
 def midi_messages(path) -> list:
-    """The file's note events, as absolute seconds from **musical bar 1**.
+    """The file's note events and chokes, as absolute seconds from **musical bar 1**.
 
     Passed through unchanged -- no drum map, no transposition -- so a wrong
     map is audible here rather than quietly corrected. ``mido``'s own
@@ -125,6 +137,9 @@ def midi_messages(path) -> list:
     clock = 0.0
     for message in mido.MidiFile(str(path)):
         clock += message.time
+        if message.type == "polytouch":  # a cymbal grabbed (`midiio.CHOKE_S`)
+            out.append(message.copy(time=clock))
+            continue
         if message.type not in ("note_on", "note_off"):
             continue
         key = (getattr(message, "channel", 0), message.note)
@@ -155,9 +170,9 @@ def load_instrument(plugin_path, *, preset=None):
     """Instantiate the VST3 headlessly, optionally with a saved preset.
 
     A fresh EZdrummer 3 instance comes up with its default kit, which is
-    enough to hear whether a hit is there but is *not* the song's chosen kit --
-    that is a decision docs/drums-rebuild.md keeps for a human, and *preset*
-    is how it gets in.
+    enough to hear whether a hit is there but is *not* a chosen kit -- that is a
+    decision docs/drums-rebuild.md keeps for a human, and *preset* is how it gets
+    in: a ``.vstpreset``, or the state :func:`save_kit` wrote.
     """
     pedalboard = require_module("pedalboard", "vst")
     plugin_path = Path(plugin_path)
@@ -172,8 +187,31 @@ def load_instrument(plugin_path, *, preset=None):
         preset = Path(preset)
         if not preset.is_file():
             raise AudioError(f"--preset {preset}: no such file")
-        plugin.load_preset(str(preset))
+        if preset.suffix.lower() == Path(KIT_NAME).suffix:
+            plugin.raw_state = preset.read_bytes()
+        else:
+            plugin.load_preset(str(preset))
     return plugin
+
+
+def save_kit(plugin_path, target) -> Path:
+    """Open the plug-in's window and keep what was loaded in it.
+
+    Blocks until the window is closed. A window closed with nothing changed
+    writes nothing, or the default kit would be saved as somebody's choice.
+    """
+    plugin = load_instrument(plugin_path)
+    before = bytes(plugin.raw_state)
+    plugin.show_editor()
+    after = bytes(plugin.raw_state)
+    if after == before:
+        raise AudioError(
+            "nothing was loaded in the plug-in window, so no kit was saved.\n"
+            "  run it again, choose the preset, then close the window")
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(after)
+    return target
 
 
 def render_midi(messages, plugin, *, sample_rate: float = 44100.0,

@@ -1164,14 +1164,30 @@ def cmd_review_render(args: argparse.Namespace) -> int:
     qa/candidate.wav — a QA render off a stereo master, never the Stage 9
     base, which is still mixed by hand through the multi-out rig.
     """
-    from .ezrender import render_candidate
+    from .ezrender import kit_path, render_candidate
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
+        kit = kit_path(song)
+        preset = args.preset or (kit if kit.is_file() else None)
         target, seconds = render_candidate(
-            song, plugin_path=args.plugin, preset=args.preset, out=args.out,
+            song, plugin_path=args.plugin, preset=preset, out=args.out,
             sample_rate=args.sample_rate, tail=args.tail)
-        _say(f"{song.title}: {seconds:.1f}s -> {target}")
+        played = Path(preset).name if preset else "the plug-in's default kit"
+        _say(f"{song.title}: {seconds:.1f}s on {played} -> {target}")
+    return 0
+
+
+def cmd_review_kit(args: argparse.Namespace) -> int:
+    """Choose the kit review renders play on, in the plug-in's own window."""
+    from .ezrender import KIT_NAME, locate_plugin, save_kit
+
+    project = _project()
+    _say("Load your preset in the EZdrummer window, then close the window.")
+    target = save_kit(args.plugin or locate_plugin(),
+                      project.config_dir / KIT_NAME)
+    _say(f"saved -> {target}")
+    _say("`review render` plays on it from now on.")
     return 0
 
 
@@ -2859,14 +2875,22 @@ def build_parser() -> argparse.ArgumentParser:
                    help="the .vst3 bundle, or the folder holding it "
                         "(default: the usual plug-in folders, or RAMBASS_VST3)")
     p.add_argument("--preset",
-                   help="a .vstpreset to load — a fresh instance comes up on "
-                        "the plugin's default kit, not the song's")
+                   help="a .vstpreset or saved kit state to load instead of the "
+                        "one `review kit` saved")
     p.add_argument("--out", help="explicit output path (default qa/candidate.wav)")
     p.add_argument("--sample-rate", type=float, default=44100.0)
     p.add_argument("--tail", type=float, default=4.0,
                    help="seconds to keep rendering after the last hit, so a "
                         "closing crash can ring")
     p.set_defaults(func=cmd_review_render)
+
+    p = review_sub.add_parser(
+        "kit",
+        help="choose the kit review renders play on, in the plug-in's window")
+    p.add_argument("--plugin",
+                   help="the .vst3 bundle, or the folder holding it "
+                        "(default: the usual plug-in folders, or RAMBASS_VST3)")
+    p.set_defaults(func=cmd_review_kit)
 
     p = review_sub.add_parser(
         "note", help="log one review note against a bar (qa/review.yaml)")

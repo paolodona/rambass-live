@@ -1194,6 +1194,8 @@ def candidate_state(song) -> dict:
     Rebuild button would fail on a step that is not part of the show -- the same
     argument that keeps the practice pair out of it.
     """
+    from .ezrender import kit_path
+
     candidate = song.path("qa", "candidate.wav")
     midi = song.best_drum_midi()
     state = {"exists": candidate.is_file(), "fresh": False, "why": "",
@@ -1213,6 +1215,11 @@ def candidate_state(song) -> dict:
         state["why"] = behind.why
         state["action"] = "rebuild"
         state["command"] = behind.command
+        return state
+    kit = kit_path(song)
+    if kit.is_file() and candidate.stat().st_mtime < kit.stat().st_mtime:
+        state["why"] = ("the saved kit is newer than the rendered candidate, so "
+                        "the A/B is playing another kit")
         return state
     state["fresh"] = True
     return state

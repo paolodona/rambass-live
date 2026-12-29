@@ -45,7 +45,8 @@ GM_NOTES: dict[str, int] = {
 #: map to point at (docs/drums-rebuild.md) — but GM has no choke articulation at
 #: all. Rather than duplicate a GM note (which would break the reverse lookup) or
 #: invent one (which the repo does not do), a choke played through a GM kit
-#: degrades to its ringing sibling, and says so here rather than silently.
+#: is its ringing sibling's note followed by aftertouch on that note
+#: (`midiio.CHOKE_S`), which is how the choke reaches the plug-in and Reaper.
 GM_DEGRADES_TO: dict[str, str] = {
     "crash_choke": "crash",
     "china_choke": "china",
