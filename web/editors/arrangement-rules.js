@@ -231,6 +231,20 @@ export function nameNote(row, rows) {
   return near ? `Written differently from "${near.name.trim()}", so it counts as another part.` : '';
 }
 
+/** How long each section is, {row id: "8 bars 2 beats"}: to where the next one starts, and for
+ *  the last to the end of the last bar, when somebody has said which that is. */
+export function sectionLengths(rows, facts) {
+  const { num } = signature(facts); const all = live(rows); const out = {};
+  all.forEach((row, i) => {
+    const end = all[i + 1] ? toBeats(all[i + 1], num) : Number(facts.bars) * num;
+    const long = tidy(end - toBeats(row, num));
+    if (!(long > 0)) return;
+    const bars = Math.floor(long / num); const beats = tidy(long - bars * num);
+    out[row.id] = [bars && plural(bars, 'bar'), beats && plural(beats, 'beat')].filter(Boolean).join(' ');
+  });
+  return out;
+}
+
 /** What goes away with a section, beyond its name. */
 export function drumSettings(section) {
   const said = [section.backbeat && 'how the backbeat is played', section.hats && 'the hi-hat pattern',

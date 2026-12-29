@@ -484,6 +484,13 @@ has `~grid` in its name (`review.GRID_MARK`), so a cached cut from one clock is
 never served as the other. The stretched drums are drums: the pitch switch never
 moves them (`hosted/pitch.recorded`).
 
+**A third warp is the whole recording**, `practice/original-aligned.wav` (`align.warp_original`, from
+the source file, not the two halves): what the lyrics editor plays and times against, so it is in step
+with the new drums (Paolo, 2026-12-29: the band without drums and the drums alone "neither make sense"
+to read along to). Made with the other two; nothing on the drums page rests on it, and a song whose
+warps are older gets only this one. The song page's Lyrics card is the words as text and one button
+into the editor; keep players and tools in the editor.
+
 **On the band site the warp keeps itself current, and a stale one is not played.** Paolo: *"How would
 my bandmates that don't run it locally do this if a song is out of sync and the warp file is
 stale?"* `align_warp` is a server job (numpy and ffmpeg) that makes both warps one after the other

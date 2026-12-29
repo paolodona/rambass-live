@@ -1,7 +1,8 @@
 // Watch: the screen behind the band, with the song.
-import { h } from '../lib/dom.js';
+import { h, fill } from '../lib/dom.js';
 import { button } from '../lib/ui.js';
 import { lyricStage } from './lyrics-stage.js';
+import { prompterPanel } from './lyrics-prompter.js';
 
 /** A button that fills the screen with `el`. An iPhone cannot, so there the page itself does it. */
 export function fullScreen(el) {
@@ -25,5 +26,11 @@ export function watchPane(app) {
   const el = h('div', { class: 'ly-watch' }, stage.el,
     h('div', { class: 'buttons' }, button('Play from the top', { onclick: () => snd.play(0, { whole: true }) }), fullScreen(stage.el)),
     h('p', { class: 'quiet' }, 'This is how the video will look. During the count-in the title is up. Press a line to hear it.'));
+  // The singer's lines, made from what is saved.
+  if (app.data.version) {
+    const box = h('div', {});
+    el.append(h('details', { ontoggle: (event) => { if (event.target.open && !box.childNodes.length) fill(box, prompterPanel(app.song, app.ctx)); } },
+      h('summary', {}, 'Teleprompter'), box));
+  }
   return { el, draw: show, moved: show, tick: show };
 }

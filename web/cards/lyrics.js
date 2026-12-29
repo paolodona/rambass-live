@@ -1,21 +1,20 @@
-// The words: written from the recording by the computer, corrected in the editor, and read by the
-// singer from the teleprompter. The lines themselves can be read right here.
+// The words, to read. Everything that changes or plays them is in the editor, one button away.
 import { h, fill } from '../lib/dom.js';
-import { act, button, toast } from '../lib/ui.js';
+import { act, button, problem, toast } from '../lib/ui.js';
 import { api, songPath } from '../api.js';
-import { songMedia, showOutputs } from '../lib/outputs.js';
+import { songMedia } from '../lib/outputs.js';
 import { jobWidget } from '../lib/jobs.js';
 import { draftKey, openLyrics } from '../editors/lyrics-editor.js';
-import { prompterPanel } from '../editors/lyrics-prompter.js';
+import * as m from '../editors/lyrics-model.js';
 
 const VERB = { missing: 'Type or paste the words', in_progress: 'Go on with the lyrics' };
-const timed = (piece) => (piece.outputs || []).some((o) => o.label === 'Lyrics');
+const written = (piece) => (piece.outputs || []).some((o) => o.kind === 'text');
 
 function edit(el, piece, song, ctx) {
   return openLyrics(song, ctx, { onClose: () => {
     if (!el.isConnected) return;
     ctx.redraw('lyrics');      // not `piece`: what was saved in there is newer
-    (el.querySelector('[data-focus=lyrics-open]') || document.querySelector('[data-focus=lyrics-main]'))?.focus();
+    document.querySelector('[data-focus=lyrics-main]')?.focus();
   } });
 }
 
@@ -46,35 +45,32 @@ export function listenJob(song, ctx, more = {}) {
     onDone: async () => { await ctx.refresh(); setTimeout(() => ctx.refresh().catch(() => {}), 3000); }, ...more });
 }
 
-export function render(el, piece, song, ctx) {
-  // Only the words lead: the viewer brings its own player, with the vocals among the choices.
-  const outputs = piece.outputs || [];
-  const words = outputs.find((o) => o.kind === 'text');
-  const lead = words ? [words] : outputs.slice(0, 1);
-  showOutputs(el, piece, song, { lead, rest: outputs.filter((o) => !lead.includes(o)) });
-  if (song.no_words && song.title_only) { el.append(noWords(song, ctx, false)); return; }
-  if (timed(piece)) {
-    const box = h('div', {});
-    const fold = h('details', { class: 'tp-fold', ontoggle: () => { if (fold.open && !box.childNodes.length) fill(box, prompterPanel(song, ctx)); } },
-      h('summary', {}, 'Teleprompter'), box);
-    el.append(fold);
-  } else {
-    if (canListen(song)) {
-      el.prepend(h('div', { class: 'ly-listen' }, listenJob(song, ctx).el,
-        h('p', { class: 'quiet' }, 'Makes the subtitles for the video and the lines for the teleprompter. Some words will be wrong: correct them once, and both follow.')));
-    }
-    if (VERB[piece.state]) el.append(noWords(song, ctx, true));
-  }
-  const kept = ctx?.drafts?.get(draftKey(song.ref));
-  // While there is work to do, the card's own first button leads here.
-  if (!kept && VERB[piece.state]) return;
-  el.prepend(h('div', { class: 'ly-way-in' },
-    kept && h('p', { class: 'notice' }, 'You have lyrics here that are not saved for the band yet.'),
-    button(kept ? 'Go on where you were' : 'Change the words or the times',
-      { 'data-focus': 'lyrics-open', onclick: () => edit(el, piece, song, ctx) })));
+/** The whole song as a text: a blank line between verses, and no times. */
+function words(song, ctx) {
+  const el = h('div', {}, h('p', { class: 'loading' }, 'Opening the words'));
+  const open = async () => {
+    try {
+      const data = await ctx.api(`${songPath(song.ref)}/lyrics`);
+      const text = m.toWords([...m.fromServer(data.cues), ...data.waiting.map((line) => m.line(line))]);
+      fill(el, text ? h('pre', { class: 'ly-text', lang: 'it' }, text) : h('p', { class: 'quiet' }, data.broken || 'No lines yet.'));
+    } catch (err) { fill(el, problem(err), button('Try again', { onclick: open })); }
+  };
+  open();
+  return el;
 }
 
-export function action(piece, song, ctx) {
-  const label = VERB[piece.state];
-  return label ? { label, quiet: piece.state === 'missing' && canListen(song), run: (el) => edit(el, piece, song, ctx) } : null;
+export function render(el, piece, song, ctx) {
+  if (song.no_words && song.title_only) { fill(el, noWords(song, ctx, false)); return; }
+  const kept = ctx?.drafts?.get(draftKey(song.ref));
+  fill(el, kept && h('p', { class: 'notice' }, 'You have changes that are not saved for the band yet.'),
+    written(piece) ? words(song, ctx)
+      : [canListen(song) && h('div', { class: 'ly-listen' }, listenJob(song, ctx).el), VERB[piece.state] && noWords(song, ctx, true)]);
+}
+
+/** The card's first button, also once the piece is done. `el` is the card's inside. */
+export function editor(piece, song, ctx) {
+  const kept = ctx?.drafts?.get(draftKey(song.ref));
+  if (song.no_words && song.title_only) return null;
+  return { label: kept ? 'Go on editing' : VERB[piece.state] || 'Edit lyrics',
+    quiet: !kept && piece.state === 'missing' && canListen(song), run: (el) => edit(el, piece, song, ctx) };
 }

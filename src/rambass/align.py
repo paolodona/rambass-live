@@ -717,7 +717,7 @@ def warp_bed(song, amap: AlignMap | None = None, *, stem: str = "no_drums",
         raise ProjectError(
             "Nobody has found the beats of the recording yet, so the band cannot be "
             "lined up with the click.")
-    source = song.stem_path(stem)
+    source = song.source_path() if stem == ORIGINAL else song.stem_path(stem)
     if not source:
         raise ProjectError(
             "The band without its drums is not here. Split off the drums first.")
@@ -745,6 +745,14 @@ def warp_bed(song, amap: AlignMap | None = None, *, stem: str = "no_drums",
 #: The stems stretched onto the grid, in the order they are made: the band first, because the
 #: band under the new part is what the drums page has always had, then the original drums.
 WARPED_STEMS = ("no_drums", "drums")
+#: The whole recording on the grid: what the words are read and timed against on the site, so
+#: that it is in step with the new drums. Not a stem, and nothing on the drums page rests on it.
+ORIGINAL = "original"
+
+
+def warp_original(song, amap: AlignMap | None = None, **more) -> WarpResult:
+    """``practice/original-aligned.wav``, from the recording itself rather than its two halves."""
+    return warp_bed(song, amap, stem=ORIGINAL, **more)
 
 
 @dataclass
@@ -786,6 +794,9 @@ def warp_song(song, amap: AlignMap | None = None, *, lam: float = DEFAULT_LAM, l
             provenance.stamp(song, made.path, step=known.name if known else "align warp",
                              inputs=[song.path("practice", "align.yaml"), song.stem_path(stem)])
         results.append(made)
+    # No stamp of its own: it is made whenever the two above are, from the same map.
+    if song.source_path():
+        results.append(warp_original(song, amap, lam=lam, load=load, write=write))
     out = WarpSet(results=results)
     drums = song.path("practice", "drums-aligned.wav")
     if write and "drums" in stems:

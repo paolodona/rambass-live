@@ -7,8 +7,10 @@ import * as m from '../editors/lyrics-model.js';
 import { firstMode, savePlan, timingOf } from '../editors/lyrics-editor.js';
 import { soundLine } from '../editors/lyrics-soundpanel.js';
 import { decode } from '../editors/lyrics-words.js';
-import { sound } from '../editors/lyrics-sound.js';
-import { action, render } from '../cards/lyrics.js';
+import { sound, choices } from '../editors/lyrics-sound.js';
+import { lyricList } from '../editors/lyrics-list.js';
+import * as card from '../cards/lyrics.js';
+import { editor, render } from '../cards/lyrics.js';
 import { render as video } from '../cards/video.js';
 import { h } from '../lib/dom.js';
 
@@ -81,11 +83,36 @@ test('a sound that starts after the count-in waits at the top, and is not mistak
   assert.equal(snd.now(), 9.5); assert.equal(snd.start(), 1);
 });
 
-test('the card leads into the editor while there is work, and not once it is done', () => {
+test('the card always leads into the editor', () => {
   const song = createState().page('tutti-in-fila/09-manlio');
-  assert.equal(action({ key: 'lyrics', state: 'missing' }, song, {}).label, 'Type or paste the words');
-  assert.equal(action({ key: 'lyrics', state: 'in_progress' }, song, {}).label, 'Go on with the lyrics');
-  assert.equal(action({ key: 'lyrics', state: 'needs_listen' }, song, {}), null);
+  const label = (state) => editor({ key: 'lyrics', state }, song, {}).label;
+  assert.equal(label('missing'), 'Type or paste the words');
+  assert.equal(label('in_progress'), 'Go on with the lyrics');
+  assert.equal(label('needs_listen'), 'Edit lyrics');
+  assert.equal(label('approved'), 'Edit lyrics');
+  assert.equal(editor({ key: 'lyrics', state: 'approved' }, song, { drafts: { get: () => ({}) } }).label, 'Go on editing');
+  assert.equal(card.action, undefined);
+});
+
+test('the card is the words to read, and nothing to play', async () => {
+  installDom();
+  const song = createState().page('tutti-in-fila/09-manlio');
+  const ctx = { drafts: { get() {} }, api: async () => ({ cues: [{ start: 1, end: 2, text: 'uno' }, { start: 2.1, end: 3, text: 'due' }], waiting: ['tre'] }) };
+  const el = h('div');
+  render(el, { key: 'lyrics', state: 'needs_listen', outputs: [{ label: 'Lyrics', path: 'lyrics.srt', kind: 'text' }] }, song, ctx);
+  await new Promise((done) => setTimeout(done));
+  assert.equal(el.querySelector('pre').textContent, 'uno\ndue\ntre');
+  for (const tag of ['audio', 'video', 'select', 'details', 'button']) assert.equal(el.querySelectorAll(tag).length, 0, tag);
+});
+
+test('the editor listens to the whole recording on the click before anything else', () => {
+  const out = (path, label) => ({ path, label, kind: 'audio' });
+  const song = { pieces: [
+    { key: 'lyrics', outputs: [out('practice/original-aligned.wav', 'Original'), out('stems/vocals.wav', 'Vocals')] },
+    { key: 'backing', outputs: [out('render/base.wav', 'Backing track'), out('source/a.wav', 'Recording'), out('practice/drums-aligned.wav', 'Drums')] },
+  ] };
+  assert.deepEqual(choices(song).map((c) => [c.path, c.clock]), [['practice/original-aligned.wav', 'base'],
+    ['render/base.wav', 'base'], ['stems/vocals.wav', 'recording']]);
 });
 
 test('the editor never writes markup or inline styles, and fetches nothing from outside', async () => {
@@ -96,4 +123,54 @@ test('the editor never writes markup or inline styles, and fetches nothing from 
     assert.doesNotMatch(text, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|https?:\/\//, f);
     assert.doesNotMatch(text, /[{,]\s*style:/, f);
   }
+});
+
+const listOf = (...cues) => {
+  installDom();
+  const did = [];
+  const app = {
+    cues, mode: 'words', chosen: null, cursor: 0, problems: new Map(),
+    index: (id) => app.cues.findIndex((c) => c.id === id),
+    change(next) { app.cues = next; list.paint(); },
+    choose: (id) => did.push(['choose', id]), hear: (ms) => did.push(['hear', ms]), say() {}, settle() {},
+  };
+  const list = lyricList(app);
+  list.paint();
+  return { app, list, did };
+};
+const byClass = (el, name) => el.all().find((n) => n.attrs?.class?.split(' ').includes(name) || n.className?.split(' ').includes(name));
+const names = (el) => el.querySelectorAll('button').map((b) => b.attrs['aria-label']);
+
+test('every line has play before the words and earlier and later at the end, without being pressed', () => {
+  const { list } = listOf(line('uno', 1000, 2000), line('due', 3000, 4000));
+  const row = list.el.children[1];
+  const [time, play, area] = byClass(row, 'ly-line').childNodes;
+  assert.equal(time.attrs.class, 'cue-at');
+  assert.deepEqual(names(play), ['Play line 2']);
+  assert.equal(area.tag, 'textarea');
+  assert.deepEqual(names(byClass(row, 'ly-nudge')), ['Start line 2 a little earlier', 'Start line 2 a little later']);
+  assert.deepEqual(names(byClass(row, 'ly-more')), ['Split line 2', 'Add a line below line 2', 'Remove line 2'], 'the last line has nothing to join');
+  assert.deepEqual(names(byClass(list.el.children[0], 'ly-more')), ['Split line 1', 'Join line 1 to the next one', 'Add a line below line 1', 'Remove line 1']);
+});
+
+test('a line with no time keeps the places empty, so the words stay in one column', () => {
+  const { list } = listOf(line('uno'));
+  const row = list.el.children[0];
+  assert.equal(byClass(row, 'ly-line').childNodes.length, 5);
+  assert.deepEqual(names(byClass(row, 'ly-play-at')), []);
+  assert.deepEqual(names(byClass(row, 'ly-nudge')), []);
+});
+
+test('moving a line that was not chosen moves it and plays it', () => {
+  const { app, list, did } = listOf(line('uno', 1000, 2000), line('due', 3000, 4000));
+  const later = byClass(list.el.children[1], 'ly-nudge').querySelectorAll('button')[1];
+  later.listeners.click[0]();
+  later.listeners.click[0]();
+  assert.equal(app.cues[1].start, 3200);
+  assert.deepEqual(did, [['hear', 3100], ['hear', 3200]]);
+});
+
+test('lines and preview share a wide screen half and half', async () => {
+  const css = await readFile(new URL('../editors/lyrics.css', import.meta.url), 'utf8');
+  assert.match(css, /\.ly-body \{ display: grid; grid-template-columns: minmax\(22rem, 1fr\) 1fr;/);
 });

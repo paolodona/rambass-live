@@ -27,7 +27,14 @@ import logging
 from typing import TYPE_CHECKING
 
 from .. import provenance
-from ..align import edited_by_hand, load_align, plan_problem, save_align, warp_song
+from ..align import (
+    edited_by_hand,
+    load_align,
+    plan_problem,
+    save_align,
+    warp_original,
+    warp_song,
+)
 from ..beats import NO_BAR_ONE, check_due, fit_song, load_check, measure_line_up, save_check
 from ..manifest import DRUM_VARIANT_ORDER, MANIFEST_NAME, Song
 from ..project import ProjectError
@@ -44,6 +51,7 @@ log = logging.getLogger("live.align")
 KIND, FIT = "align_warp", "align_fit"
 MAP, BED, DRUMS = "practice/align.yaml", "stems/no_drums.wav", "stems/drums.wav"
 WARPED_DRUMS, CHECK = "practice/drums-aligned.wav", "practice/align-check.yaml"
+WHOLE = "practice/original-aligned.wav"
 #: The drum parts `beats.part_hits` picks the most finished of, for the gauge.
 PARTS = tuple(f"midi/drums-{variant}.mid" for variant in DRUM_VARIANT_ORDER)
 #: What the warps rest on: a change to one of these is when they may have fallen behind.
@@ -169,16 +177,37 @@ def keep_fit_current(jobs: Jobs, ref: str, author: str) -> bool:
 
 
 # ── lining up ────────────────────────────────────────────────────────────
+def whole_due(song: Song) -> bool:
+    """Is the whole recording on the click still to be made? Only asked of current warps."""
+    return bool(song.source_path()) and not song.path(*WHOLE.split("/")).is_file()
+
+
+def _source(song: Song) -> tuple[str, ...]:
+    there = song.source_path()
+    return (there.relative_to(song.directory).as_posix(),) if there else ()
+
+
+def make_whole(run: JobRun) -> None:
+    """Warps made before the site made this one: add it, and leave them as they are."""
+    song = run.work(MAP, *_source(run.song))
+    run.progress(0.2, "Lining up the recording.")
+    warp_original(song)
+    run.save(song, WHOLE)
+
+
 def make(run: JobRun) -> str:
     """Both warps and the check, exactly as `rambass align <song> --warp` makes them."""
     from .jobs import JobFailed
 
     if warp_state(run.song).state == "current":
+        if whole_due(run.song):
+            make_whole(run)
         return measure(run)
     # The part the gauge measures against comes too: `work` copies only what it is told, and
     # without it the check is quietly skipped (deployed 2026-12-24 with no gauge on either song).
-    song = run.work(MAP, BED, DRUMS, *PARTS)
+    song = run.work(MAP, BED, DRUMS, *PARTS, *_source(run.song))
     said = {"no_drums": "Lining up the band.", "drums": "Lining up the original drums.",
+            "original": "Lining up the recording.",
             "check": "Checking the original drums against the new part."}
 
     def progress(fraction: float, what: str) -> None:
@@ -291,7 +320,7 @@ def keep_current(jobs: Jobs, ref: str, author: str) -> bool:
         song = jobs.store.song(*ref.split("/"))
         state = warp_state(song).state
         if state == "current":
-            if not check_due(song):
+            if not (check_due(song) or whole_due(song)):
                 return False
         elif state not in ("behind", "missing") or needs(song):
             return False

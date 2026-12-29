@@ -465,6 +465,7 @@ def _lyrics(song: Song) -> _Found:
             *((p, f"Other lyrics file {p.name}") for p in alternatives),
             (words if waiting else None, "The words, not timed yet"),
             (song.stem_path("vocals"), "Vocals from the recording"),
+            (song.path("practice", "original-aligned.wav"), "Original recording, on the click"),
         ]),
     )
     if path is not None and (cues or broken):

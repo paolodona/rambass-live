@@ -375,6 +375,8 @@ export function byEar(first, firstCtx) {
         return h('label', { class: 'ear-num' }, label, input);
       };
       const note = h('p', { class: 'quiet', id: `note-${row.id}` });
+      const long = h('span', { class: 'ear-long', title: 'How long this section is' });
+      notes.push(() => { long.textContent = R.sectionLengths(rows, facts())[row.id] || ''; });
       notes.push(() => {
         const wrong = R.sectionProblems(rows, facts())[row.id];
         note.className = wrong ? 'field-bad' : 'quiet'; note.textContent = wrong || R.nameNote(row, rows);
@@ -397,7 +399,7 @@ export function byEar(first, firstCtx) {
       paints.push(paintHear); paintHear();
       return h('li', { class: `ear-row${st.picked === row.id ? ' on' : ''}`, 'data-id': row.id },
         name, part('Bar', row.bar + count, (n) => { row.bar = n - count; }), part('Beat', Number(row.beat.toFixed(3)), (n) => { row.beat = n; }),
-        hear,
+        hear, long,
         h('div', { class: 'buttons ear-more' },
           live(() => `Move to ${R.sayPosition(posNow(), facts())}`, { class: 'small', 'data-focus': `move-${row.id}`, onclick: () => { Object.assign(row, posNow()); st.picked = row.id; touched(); } }),
           button('Delete', { class: 'small', 'aria-label': `Delete ${who()}`, 'data-focus': `del-${row.id}`, onclick: () => {

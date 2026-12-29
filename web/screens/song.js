@@ -21,6 +21,9 @@ export function cardSignature(piece, song) {
 
 /** The one button a card leads with. */
 export function primaryAction(piece, song, ctx, card) {
+  // A card with an editor leads with it, done or not.
+  const editor = card.editor?.(piece, song, ctx);
+  if (editor) return editor;
   if (piece.state === 'approved') return null;
   const own = card.action && card.action(piece, song, ctx);
   if (own) return own;
@@ -168,15 +171,16 @@ export async function songScreen(root, route, app) {
     c.up.draw(piece, song, ctx, { lead });
     keepFocus(c.side, () => fill(c.side,
       h('div', { class: 'card-top' }, h('h2', { id: `title-${piece.key}`, tabindex: -1 }, piece.title), stateTag(state)),
-      piece.next_action && !undo && h('p', { class: 'next' }, piece.next_action),
+      piece.next_action && !undo && !card.editor && h('p', { class: 'next' }, piece.next_action),
       list(piece.blocked_by).map((why) => h('p', { class: 'notice bad' }, why)),
       list(piece.warnings).map((w) => h('p', { class: 'notice' }, w)),
-      piece.summary && piece.key !== 'facts' && h('p', { class: 'quiet' }, piece.summary),
+      piece.summary && piece.key !== 'facts' && !card.editor && h('p', { class: 'quiet' }, piece.summary),
       undo && h('p', { class: 'quiet' }, piece.approved_by ? `Marked as done by ${person(piece.approved_by)}, ${when(piece.approved_at)}.` : 'Done.'),
       piece.claimed_by && !undo && h('p', { class: 'claim' }, mine ? "You're on it." : `${person(piece.claimed_by)} is on it. You can still help.`),
       h('div', { class: 'buttons' }, lead && c.up.el,
         main && button(main.label, { class: quiet ? '' : 'primary', 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => main.run(c.body)) }),
-        undo && button('Not done after all', { 'data-focus': `${piece.key}-main`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => ctx.approve(piece, false)) }),
+        card.editor && piece.state === 'needs_listen' && button('Mark as done', { 'data-focus': `${piece.key}-done`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => ctx.approve(piece)) }),
+        undo && button('Not done after all', { 'data-focus': `${piece.key}-${card.editor ? 'undo' : 'main'}`, 'aria-describedby': `title-${piece.key}`, onclick: run(() => ctx.approve(piece, false)) }),
         mine && !undo && button("I'm off it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, false)) }),
         !undo && !piece.claimed_by && main && main.label !== "I'm on it"
           && button("I'm on it", { 'data-focus': `${piece.key}-claim`, onclick: run(() => ctx.claim(piece, true)) }), !lead && c.up.el),

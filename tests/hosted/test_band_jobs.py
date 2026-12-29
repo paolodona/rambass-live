@@ -111,6 +111,33 @@ def map_bytes(at=0.4, drift=0.0, bpm=117.0) -> bytes:
     return text.encode()
 
 
+ORIGINAL = "practice/original-aligned.wav"
+
+
+def test_the_whole_recording_is_put_on_the_click_too(client, song, store, jobs):
+    """Paolo: the words are read against the original, warped so it is in step with the drums --
+    not against the band without drums, nor the drums alone."""
+    put(store, "source/take.wav", bed_bytes(value=0.4))
+    put(store, BED, bed_bytes())
+    put(store, MAP, map_bytes())
+    assert jobs.wait_idle(30)
+    with wave.open(str(store.path(MANLIO, ORIGINAL))) as made:
+        assert made.getnframes() / made.getframerate() == pytest.approx(16 * 4 * 60 / 117, abs=0.01)
+
+
+def test_warps_made_before_the_whole_recording_get_only_that_at_start(client, song, store, jobs):
+    put(store, BED, bed_bytes())
+    put(store, MAP, map_bytes())
+    assert jobs.wait_idle(30)
+    warped = store.version(MANLIO, ALIGNED_BED)
+    store.path(MANLIO, "source/take.wav").parent.mkdir(parents=True, exist_ok=True)
+    store.path(MANLIO, "source/take.wav").write_bytes(bed_bytes(value=0.4))  # listener not told
+    align_jobs.at_start(jobs)
+    assert jobs.wait_idle(30)
+    assert store.path(MANLIO, ORIGINAL).is_file()
+    assert store.version(MANLIO, ALIGNED_BED) == warped
+
+
 BAR_ONE = b"anchors:\n  - {bar: 1, at: 0.4}\n"  # what `drums transcribe` writes
 
 

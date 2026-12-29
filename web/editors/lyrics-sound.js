@@ -8,11 +8,18 @@ import { songMedia } from '../lib/outputs.js';
 import { problem } from '../lib/ui.js';
 import { clockMap } from './lyrics-model.js';
 
-/** The sounds that help: the backing track, the singing, the whole recording, other mixes. */
+/** The whole recording, stretched onto the click: in step with the new drums. */
+const ON_CLICK = 'practice/original-aligned.wav';
+
+/** The sounds that help: the recording on the click, the backing track, the singing, other mixes.
+ *  The recording as it was is only there until the one on the click has been made. */
 export function choices(song) {
   const base = (song.pieces.find((p) => p.key === 'backing')?.outputs || []).find((o) => o.label === 'Backing track')?.path;
-  const rank = (m) => (m.path === base ? 0 : /^stems\/vocals\./.test(m.path) ? 1 : m.path.startsWith('source/') ? 2 : m.path.startsWith('render/') ? 3 : 9);
-  return songMedia(song)
+  const media = songMedia(song);
+  const onClick = media.some((m) => m.path === ON_CLICK);
+  const rank = (m) => (m.path === ON_CLICK ? 0 : m.path === base ? 1 : /^stems\/vocals\./.test(m.path) ? 2
+    : m.path.startsWith('source/') && !onClick ? 3 : m.path.startsWith('render/') ? 4 : 9);
+  return media
     .filter((m) => m.kind === 'audio' && rank(m) < 9 && !/^render\/(sticks|click)\b/.test(m.path))
     .map((m) => ({ ...m, isBase: m.path === base, clock: m.path.startsWith('render/') ? 'base' : m.clock }))
     .sort((a, b) => rank(a) - rank(b));
