@@ -731,9 +731,10 @@ def enqueue(app: FastAPI, ref: str, kind: str, params: dict | None, author: str)
 
 
 # ── the light kinds ──────────────────────────────────────────────────────
-#: No song of the band lasts this long; ten minutes of click take 230 MB while they are made, and
-#: a typing mistake in the bars must not take all there is.
-MAX_SECONDS = 10 * 60
+#: No song of the band lasts this long (the longest recording is just over ten minutes); twelve
+#: minutes of click take 280 MB while they are made, and a typing mistake in the bars must not
+#: take all there is.
+MAX_SECONDS = 12 * 60
 RATE = 48_000
 
 
@@ -746,23 +747,25 @@ def _length_needs(song: Song) -> str:
 
 
 def make_count_in(run: JobRun) -> str:
-    """`render/sticks.wav`, and `render/click.wav` when the length of the song is known: a click
-    of a guessed length would stop in the middle of the song."""
-    song = run.work()
+    """`render/sticks.wav`, and `render/click.wav` when the length of the song is known or its
+    beat map says how far the recording goes: a click of a guessed length would stop in the
+    middle of the song."""
+    song = run.work("practice/align.yaml")
     timeline = song.timeline()
     made = []
     if run.params.get("only") != "click":
         made.append("render/sticks.wav")
         _write_wav(song.path(made[0]), render_sticks(timeline, sample_rate=RATE))
         run.progress(0.3, "The sticks are ready. Making the click for the rehearsal.")
-    if song.length_known:
+    bars = song.bars or song.mapped_bars()
+    if bars:
         click = song.path("render/click.wav")
-        _write_wav(click, render_click(timeline, song.bars, sample_rate=RATE, accent_downbeat=bool(
+        _write_wav(click, render_click(timeline, bars, sample_rate=RATE, accent_downbeat=bool(
             song.click.get("accent_downbeat", True))))
         provenance.stamp(song, click, step="click")
         made.append("render/click.wav")
     run.save(song, *made)
-    return ("The count-in and the rehearsal click are ready." if song.length_known else
+    return ("The count-in and the rehearsal click are ready." if bars else
             "The count-in is ready. For a rehearsal click, fill in how many bars the song has.")
 
 

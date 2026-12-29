@@ -368,6 +368,16 @@ def fit_map(drums: Envelope, timeline: Timeline, *, bars: int, start_at: float |
                rejected=rejected, bar_one_guessed=guessed)
 
 
+def recording_bars(timeline: Timeline, anchors: list[Anchor], seconds: float) -> int:
+    """The bar a recording *seconds* long ends in, counted on from the last beat found in it.
+
+    From that beat and not from bar 1: a take slower than its tempo has fewer bars than the
+    clock alone would make of it."""
+    last = max(anchors, key=lambda a: a.position)
+    end = last.grid_seconds(timeline) + max(seconds - last.at, 0.0)
+    return max(timeline.bars_for_duration(end - 1e-3), last.bar)
+
+
 # ── lined up? ─────────────────────────────────────────────────────────────
 def every_nth_beat(anchors: list[Anchor], timeline: Timeline, every: int) -> list[Anchor]:
     """Keep bar 1 and every *every*-th beat after it (``rambass align --fit --every-beats``).
@@ -503,9 +513,17 @@ def fit_song(song, *, keep_bar_one: bool = True, lam: float = DEFAULT_LAM, load=
         raise ProjectError(NO_BAR_ONE)
     drums = stem_envelope(reference, load=load)
     band = stem_envelope(band_path, load=load) if band_path else None
-    return fit_map(drums, song.timeline(), bars=song.bars or song.total_bars(),
-                   start_at=start, band=band, lam=lam,
-                   source=song.source_audio or reference.name)
+    timeline, bars = song.timeline(), song.bars
+    if not bars:
+        # No length: look to the end of the recording, with room for a band that played faster
+        # than its tempo. Beats past the last sample are not found, so the room costs nothing.
+        rough = timeline.bars_for_duration(max(drums.duration - (start or 0.0), 0.0))
+        bars = int(rough * 1.05) + 2
+    found = fit_map(drums, timeline, bars=bars, start_at=start, band=band, lam=lam,
+                    source=song.source_audio or reference.name)
+    if not song.bars:
+        found.amap.bars = recording_bars(timeline, found.amap.anchors, drums.duration)
+    return found
 
 
 #: Where the gauge is kept: with the warp it measured, and only valid for that warp.

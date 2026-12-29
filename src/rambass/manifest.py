@@ -880,16 +880,7 @@ class Song:
         Stored so it is measured once, inspectable, correctable by ear, and used
         by everything after — rather than re-derived differently by each caller.
         """
-        path = self.path("practice", "align.yaml")
-        if not path.exists():
-            return None
-        # Defensively: this file is documented as hand-correctable, so a
-        # half-finished edit is an ordinary state for it to be in, and a
-        # traceback out of an unrelated command is a poor way to find out.
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if not isinstance(data, dict):
-            return None
-        for entry in data.get("anchors") or []:
+        for entry in self._align_data().get("anchors") or []:
             if not isinstance(entry, dict):
                 continue
             try:
@@ -898,6 +889,17 @@ class Song:
             except (TypeError, ValueError, KeyError):
                 continue
         return None
+
+    def _align_data(self) -> dict:
+        """practice/align.yaml as it is, or nothing."""
+        path = self.path("practice", "align.yaml")
+        if not path.exists():
+            return {}
+        # Defensively: this file is documented as hand-correctable, so a
+        # half-finished edit is an ordinary state for it to be in, and a
+        # traceback out of an unrelated command is a poor way to find out.
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        return data if isinstance(data, dict) else {}
 
     def stem_path(self, stem: str) -> Path | None:
         for ext in (".wav", ".flac", ".mp3"):
@@ -1017,6 +1019,19 @@ class Song:
         """
         return bool(self.bars)
 
+    def mapped_bars(self) -> int:
+        """How far the recording goes, in bars, as the beat map counted it; 0 without one.
+
+        Only written for a song with no `bars`. It is where the recording ends, not where the
+        band stops, so it covers the song but is never its length (`length_known`)."""
+        if self.directory is None:  # not loaded from disk, so there is no map to ask
+            return 0
+        data = self._align_data()
+        try:
+            return max(int(data.get("bars") or 0), 0)
+        except (TypeError, ValueError):
+            return 0
+
     def total_bars(self) -> int:
         """Best guess at song length in bars.
 
@@ -1025,6 +1040,8 @@ class Song:
         """
         if self.bars:
             return self.bars
+        if mapped := self.mapped_bars():
+            return max([mapped, *(s.bar for s in self.sections)])
         if self.sections:
             return max(s.bar for s in self.sections) + 8
         return 64

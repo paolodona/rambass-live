@@ -89,6 +89,9 @@ class AlignMap:
     anchors: list = field(default_factory=list)
     source: str = ""
     detected_bpm: float = 0.0
+    #: The bar the recording ends in, written by the fit only while song.yaml has no `bars`:
+    #: how far the song is covered until somebody measures where the band stops.
+    bars: int = 0
     residual_max_ms: float | None = None
     residual_mean_ms: float | None = None
     note: str = ""
@@ -848,6 +851,7 @@ def load_align(path) -> AlignMap:
         anchors=anchors,
         source=str(data.get("source", "")),
         detected_bpm=float(data.get("detected_bpm", 0.0) or 0.0),
+        bars=int(data.get("bars", 0) or 0),
         residual_max_ms=(None if residual.get("max") is None
                          else float(residual["max"])),
         residual_mean_ms=(None if residual.get("mean") is None
@@ -873,6 +877,10 @@ def save_align(path, amap: AlignMap) -> None:
         f"mode: {amap.mode}             # none | offset | piecewise",
         "anchors:                 # bar -> seconds into the ORIGINAL file",
     ]
+    if amap.bars:
+        lines.insert(-1, f"bars: {amap.bars}"
+                         "                  # the recording ends in this bar; "
+                         "song.yaml has no length yet")
     for anchor in sorted(amap.anchors, key=lambda a: a.position):
         beat = "" if anchor.beat == 1.0 else f", beat: {anchor.beat:g}"
         lines.append(f"  - {{bar: {anchor.bar}{beat}, at: {anchor.at:.3f}}}")

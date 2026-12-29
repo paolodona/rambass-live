@@ -412,6 +412,14 @@ fixing the manifest rather than by hand-editing MIDI that the next
 re-transcription would regenerate. `bars: 0` means unmeasured, which is not the
 same as zero, and trims nothing.
 
+**Unmeasured is still covered to the end** (Paolo, 2026-12-29). Ten songs with `bars: 0` were
+stretched for eight bars only, the old guess being the last section plus eight. For such a song the
+beat fit looks to the end of the recording and writes `bars:` in `practice/align.yaml`, the bar the
+recording ends in, and `Song.total_bars()` follows it: the warps, the placed drums, the click and
+the Reaper project cover the whole take. It is **not** the song's length: nothing writes it into
+song.yaml, `length_known` stays false, nothing is trimmed by it, and a `bars` measured by ear
+takes over.
+
 **EZdrummer 3's VST3 hosts headlessly, and the review candidate is rendered,
 not bounced.** Measured 2026-08-24: `pedalboard.load_plugin` instantiates
 `EZdrummer 3.vst3` in about 12 seconds with no window and no licence dialog,

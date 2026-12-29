@@ -383,3 +383,14 @@ def test_no_click_is_made_where_there_was_none(client, jobs, store):
     rename(store, bpm=120.0)
     assert jobs.wait_idle()
     assert store.version(MANLIO, "render/click.wav") is None
+
+
+def test_a_song_with_no_length_gets_a_click_as_far_as_its_beat_map_goes(client, jobs, store):
+    rename(store, bars=0)
+    store.write(MANLIO, "practice/align.yaml",
+                b"bars: 20\nanchors:\n  - {bar: 1, at: 0.4}\n  - {bar: 2, at: 4.4}\n",
+                author="B", base_version=store.version(MANLIO, "practice/align.yaml"))
+    done = finished(client, jobs, begin(client, "count_in").json()["id"])
+    assert done["message"] == "The count-in and the rehearsal click are ready."
+    # Twenty bars of four at 60 BPM.
+    assert seconds(store, "render/click.wav") == pytest.approx(81, abs=0.5)  # and the ring-out

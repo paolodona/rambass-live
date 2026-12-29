@@ -133,7 +133,8 @@ def fit(run: JobRun) -> str:
         found = fit_song(song)
     except ProjectError as exc:
         raise JobFailed(str(exc)) from exc
-    timeline, bars = song.timeline(), song.bars or song.total_bars()
+    timeline = song.timeline()
+    bars = song.bars or found.amap.bars or song.total_bars()
     if len(found.amap.anchors) < 2:
         raise JobFailed(NO_FIT)
     if problem := plan_problem(found.amap, timeline, bars=bars):

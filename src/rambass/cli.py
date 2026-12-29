@@ -856,6 +856,7 @@ def cmd_align(args: argparse.Namespace) -> int:
                 continue
             found = fit_song(song, keep_bar_one=args.keep_bar_one, lam=args.lam)
             fitted = found.amap
+            bars = song.bars or fitted.bars or bars
             if args.every_beats > 1:
                 fitted.anchors = every_nth_beat(fitted.anchors, timeline, args.every_beats)
                 # The residual saved with the map describes the map that is saved.
