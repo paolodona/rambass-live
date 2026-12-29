@@ -56,7 +56,7 @@ function showPage(list) {
       h('p', { class: s.update?.state === 'waiting' || s.update?.state === 'nodrive' ? 'bad quiet' : 'quiet' }, kept(s)),
       h('label', { class: 'tick' }, h('input', { type: 'checkbox', checked: settings.freeze, onchange: (e) => set({ freeze: e.target.checked }) }), 'Keep the show as it is (after the last rehearsal)'),
       s.update?.state === 'nodrive' ? h('div', { class: 'row' }, button('Choose the Google Drive folder', async () => { const got = await ask('driveFolder'); if (got) { s = { ...s, ...got }; draw(); } })) : null,
-      h('div', { class: 'row' }, button('Open a show', open), s.shows.length > 1 ? pick('Shows on this computer', show?.id, s.shows.map((x) => [x.id, `${x.name}, ${new Date(x.made).toLocaleString()}`]), async (id) => { const next = id && await ask('choose', id); if (next) { s = next; draw(); } }, 'An earlier show') : null));
+      h('div', { class: 'fields' }, button('Open a show', open), s.shows.length > 1 ? pick('Shows on this computer', show?.id, s.shows.map((x) => [x.id, `${x.name}, ${new Date(x.made).toLocaleString()}`]), async (id) => { const next = id && await ask('choose', id); if (next) { s = next; draw(); } }, 'An earlier show') : null));
 }
 function songsPage(list) {
   const { show, settings } = s;

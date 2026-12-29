@@ -1,7 +1,7 @@
 // The real program with a real show, and somebody kicking it. On Linux: xvfb-run -a npm run e2e.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { _electron } from 'playwright-core';
@@ -10,6 +10,8 @@ const here = path.resolve(import.meta.dirname, '..'); const data = mkdtempSync(p
 const python = process.platform === 'win32' ? 'python' : 'python3'; const pictures = process.env.RAMBA_PICTURES;
 const made = spawnSync(python, [path.join(here, 'test', 'make_show.py'), file, path.join(here, '..', 'src')], { encoding: 'utf8' }); assert.equal(made.status, 0, made.stderr);
 writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ driveFolder: path.join(data, 'Rambass Live') }));
+// An earlier show as well: the list of shows is only there when there are two.
+const earlier = path.join(data, 'shows', 'fedcba9876543210'); mkdirSync(earlier, { recursive: true }); writeFileSync(path.join(earlier, 'show.json'), JSON.stringify({ format: 1, id: 'fedcba9876543210', name: 'An earlier set', made: '2020-01-01T00:00:00Z', songs: [{ title: 'Old' }] }));
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const until = async (what, fn, ms = 15000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (err) { last = err; } await wait(50); } throw new Error(`${what} (${last?.stack || JSON.stringify(last)})\n${log()}`); };
 const log = () => (existsSync(path.join(data, 'log.txt')) ? readFileSync(path.join(data, 'log.txt'), 'utf8') : '');
@@ -35,6 +37,10 @@ try {
     if (pictures) await page('control').screenshot({ path: path.join(pictures, `player-control-${id}.png`) });
   }
   step('the show is open and measured, and every screen of the menu opens');
+
+  await menu('Shows');
+  const bottom = async (what) => { const b = await page('control').locator(what).boundingBox(); return b.y + b.height; };
+  assert.equal(await bottom('#show button:text("Open a show")'), await bottom('#show select'), 'the button lines up with the list of shows beside it');
 
   await menu('Gig check'); await page('control').click('text=Run the prerequisites check');
   await until('the prerequisites check', async () => /to put right|to look at|Ready for the gig/.test(await page('control').textContent('#check')), 90_000);
