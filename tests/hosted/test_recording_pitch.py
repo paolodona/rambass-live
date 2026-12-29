@@ -17,13 +17,20 @@ from rambass.manifest import Song
 SONG = f"/api/v1/songs/{MANLIO}"
 
 
+def by_the_site(src: Path) -> bool:
+    """The stick clicks, which the site writes in the background after a change of facts. Their
+    player copy lands whenever that job ends, so counting it made these tests fail at random."""
+    return src.name in ("sticks.wav", "click.wav")
+
+
 @pytest.fixture
 def made(make_client, data_dir):
     """The site, and what each preview was asked to be shifted by."""
     shifts: list[int] = []
 
-    def encode(_src, dst, shift=0):
-        shifts.append(shift)
+    def encode(src, dst, shift=0):
+        if not by_the_site(src):
+            shifts.append(shift)
         dst.write_bytes(f"copy {shift}".encode())
 
     folder = data_dir / "project" / "songs" / MANLIO
@@ -185,7 +192,8 @@ def warmed(make_client, data_dir):
     made: list[tuple[str, int]] = []
 
     def encode(src, dst, shift=0):
-        made.append((src.name, shift))
+        if not by_the_site(src):
+            made.append((src.name, shift))
         dst.write_bytes(b"x")
 
     folder = data_dir / "project" / "songs" / MANLIO
