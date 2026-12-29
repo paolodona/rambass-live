@@ -111,10 +111,10 @@ never seconds.
   anyone to install it — point it at `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg_*\bin`.
 - **Quality gate (Stop hook), disabled 2026-09-06** — it had no way to acknowledge a known,
   externally-caused failure: `tests/test_ezrender.py::test_the_plugin_renders_audible_drums_headlessly`
-  fails because the EZdrummer 3 trial expired on this machine (not a code regression — see CLAUDE.md),
-  Paolo explicitly decided to leave that test red rather than weaken it, and the hook re-blocked every
-  Stop anyway, dozens of turns running. Re-enable once the trial is renewed (or the hook gains a way to
-  allow a specific named failure) by giving the bullet above the exact shape the hook's regex looks
+  failed once the EZdrummer 3 trial expired on this machine (not a code regression), Paolo chose to
+  leave it red rather than weaken it, and the hook re-blocked every Stop anyway, dozens of turns
+  running. EZdrummer 3 is licensed now and that test passes (2026-12-29), so the reason is gone.
+  Re-enable by giving the bullet above the exact shape the hook's regex looks
   for — the words "quality gate" (any case), then a colon, then optional whitespace, then a
   backtick-quoted command, all before the next backtick anywhere in this file. The command it ran:
 

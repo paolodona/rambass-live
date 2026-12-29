@@ -882,7 +882,7 @@ So, in order:
    Superior Drummer 3, so it is the one purchase here that cannot be stranded,
    and it is the single biggest jump in how professional the result sounds. On
    this album, a metal EZX on EZdrummer 2 beats EZdrummer 3's core kit.
-2. **Then the EZdrummer 3 upgrade**, USD 99 — **on trial now**, see below.
+2. **Then the EZdrummer 3 upgrade**, USD 99 — **bought**, see below.
    Bandmate and the Grid Editor fit this workflow, and across five backing tracks
    they should pay for themselves in hours. It will not change the sound — that
    is the EZX's job.
@@ -896,6 +896,9 @@ pages and support forum, checked August 2026. The drum map is a separate cost
 either way and does not transfer between them — see Stage 8.
 
 ### The 10-day trial, and what it has to answer
+
+**Settled by 29 December 2026:** EZdrummer 3 is licensed on the PC, with a hard
+rock kit. The rest of this section is the record of what the trial was for.
 
 **EZdrummer 3 is installed as Toontrack's free 10-day trial** (Product Manager,
 Free Trials category), started 23 August 2026 — so the buy-or-lapse date is

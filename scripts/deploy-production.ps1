@@ -14,10 +14,6 @@ $healthUrl = "https://live.rambass.com/api/v1/health"
 $verifyTimeoutSec = 240
 $shards = 4
 
-# The one test the gate leaves out, by name. Every other failure stops the deploy.
-$deselect = "tests/test_ezrender.py::test_the_plugin_renders_audible_drums_headlessly"
-$deselectWhy = "it needs a licensed EZdrummer on this PC (the trial has run out); the site never uses it"
-
 Set-Location (Join-Path $PSScriptRoot "..")
 
 function Stop-Deploy([string]$why) {
@@ -31,9 +27,6 @@ function Test-Gate {
     Write-Host "=== Gate ===" -ForegroundColor Cyan
     & $python -m ruff check .
     if ($LASTEXITCODE -ne 0) { Stop-Deploy "Lint failed: not deploying." }
-
-    Write-Host "Left out: $deselect" -ForegroundColor Yellow
-    Write-Host "  because $deselectWhy" -ForegroundColor Yellow
 
     # Biggest file first onto the lightest shard. A new test file is picked up by itself.
     $groups = @(1..$shards | ForEach-Object { [pscustomobject]@{ Size = 0; Files = @() } })
@@ -49,7 +42,7 @@ function Test-Gate {
     for ($i = 0; $i -lt $shards; $i++) {
         # Sorted, so the files of one folder stay together: pytest 9 loses a folder's conftest
         # fixtures when its files are given in between another folder's.
-        $arguments = @("-m", "pytest", "-q", "-p", "no:cacheprovider", "--deselect", $deselect) +
+        $arguments = @("-m", "pytest", "-q", "-p", "no:cacheprovider") +
             @($groups[$i].Files | Sort-Object)
         $process = Start-Process $python -ArgumentList $arguments -NoNewWindow -PassThru `
             -RedirectStandardOutput "$logs/$i.log" -RedirectStandardError "$logs/$i.err"

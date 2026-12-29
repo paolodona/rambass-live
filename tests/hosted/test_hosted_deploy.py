@@ -43,11 +43,9 @@ def test_no_script_can_delete_the_songs(path):
     assert not re.search(r"down\s+(-v|--volumes)|volume\s+(rm|prune)|system\s+prune", code(path))
 
 
-def test_the_gate_leaves_out_one_test_and_says_why():
+def test_the_gate_leaves_no_test_out():
     script = code(ROOT / "scripts" / "deploy-production.ps1")
-    assert re.findall(r"tests/\S+::\w+", script) == [
-        "tests/test_ezrender.py::test_the_plugin_renders_audible_drums_headlessly"]
-    assert "because $deselectWhy" in script and " -k " not in script and "--ignore" not in script
+    assert not re.search(r"--deselect|--ignore| -k |tests/\S+::", script)
 
 
 def test_the_example_settings_are_settings_and_hold_no_secret():
