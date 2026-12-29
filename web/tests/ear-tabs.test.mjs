@@ -14,7 +14,7 @@ async function tabsFor(names) {
   view.mode(names);
   await view.start();
   const tabs = () => view.el.querySelectorAll('button').filter((b) => String(b.attrs['data-focus']).startsWith('tab-'));
-  return { view, labels: () => tabs().map((b) => b.textContent), on: () => tabs().find((b) => b.attrs['aria-pressed'] === 'true')?.textContent };
+  return { view, labels: () => tabs().map((b) => b.textContent), on: () => tabs().find((b) => b.attrs['aria-selected'] === 'true')?.textContent };
 }
 
 test('Sections opens on the sections, with Bar 1 at hand', async () => {

@@ -1,5 +1,5 @@
 // Small shared pieces of screen: marks, notices, toast, confirm.
-import { h } from './dom.js';
+import { h, fill, keepFocus } from './dom.js';
 import { STATES, person } from './state.js';
 
 const MARKS = {
@@ -27,6 +27,23 @@ export function stateTag(state) {
 
 export function button(label, props = {}) {
   return h('button', { type: 'button', ...props, class: `btn ${props.class || ''}`.trim() }, label);
+}
+
+/** Places within one screen, one showing at a time. Deliberately not `.btn`: a tab goes somewhere
+ *  and does nothing to the song. `list` is the element with role="tablist"; one tab is reached
+ *  with Tab, and the arrows, Home and End move along the others. */
+export function tabStrip(list, items, current, pick, prefix) {
+  const move = (event, from) => {
+    const n = items.length;
+    const to = { ArrowLeft: (from + n - 1) % n, ArrowRight: (from + 1) % n, Home: 0, End: n - 1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault(); event.stopPropagation();
+    const key = items[to][0];
+    pick(key);
+    [...list.querySelectorAll('button')].find((b) => b.getAttribute('data-focus') === `${prefix}-${key}`)?.focus();
+  };
+  keepFocus(list, () => fill(list, items.map(([key, label], i) => h('button', { type: 'button', class: 'tab', role: 'tab', id: `${prefix}-${key}`, 'data-focus': `${prefix}-${key}`,
+    'aria-selected': String(key === current), tabindex: key === current ? '0' : '-1', onclick: () => pick(key), onkeydown: (event) => move(event, i) }, label))));
 }
 
 let timer;

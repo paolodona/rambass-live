@@ -2,7 +2,7 @@
 // song (editors/ear-room.js) while the cards around it are drawn again, so the sound and the place
 // in it are kept. Song facts and Sections share it, each showing its own tabs.
 import { h, fill, keepFocus } from '../lib/dom.js';
-import { button, act, toast, problem, confirmDialog } from '../lib/ui.js';
+import { button, act, toast, problem, confirmDialog, tabStrip } from '../lib/ui.js';
 import { solo } from '../lib/player.js';
 import { pitchLine, onPitch } from '../lib/pitch.js';
 import { songMedia } from '../lib/outputs.js';
@@ -42,8 +42,8 @@ export function byEar(first, firstCtx) {
   const ear = new Ear();
   const status = h('p', { class: 'player-note', role: 'status' });
   const slot = h('div', { class: 'slot' });
-  const panel = h('div', { class: 'ear-panel' });
-  const tabs = h('div', { class: 'ear-tabs', role: 'group', 'aria-label': 'What to work out' });
+  const panel = h('div', { class: 'ear-panel', role: 'tabpanel' });
+  const tabs = h('div', { class: 'tabs ear-tabs', role: 'tablist', 'aria-label': 'What to work out' });
   const top = h('div', { class: 'ear-top' }, h('p', { class: 'loading' }, 'Opening the tools'));
   const where = h('p', { class: 'ear-where' });
   const transport = h('div', { class: 'ear-transport' });
@@ -199,7 +199,7 @@ export function byEar(first, firstCtx) {
   ear.addEventListener('pause', () => { playWord.textContent = 'Play'; picture.moved(); paint(true); });
   ear.addEventListener('seeked', () => { st.taps = []; if (st.repeat) { ear.loop = loopHere(); } picture.moved(); paint(true); });
 
-  const press = (label, on, run_, key) => button(label, { class: 'small', 'aria-pressed': String(on), 'data-focus': key, onclick: run_ });
+  const press = (label, on, run_, key) => button(label, { class: 'small toggle', 'aria-pressed': String(on), 'data-focus': key, onclick: run_ });
   fill(where, h('strong', {}, ''), h('span', {}, ''));
   function drawTop() {
     const step = (label, say, by) => button(label, { class: 'small', 'aria-label': say, 'data-focus': `ear-${say}`, onclick: () => ear.seek(Math.max(0, g.timeAt(Math.round(g.beatAt(ear.now)) + by()))) });
@@ -239,12 +239,17 @@ export function byEar(first, firstCtx) {
     if (st.tab === name || !st.shown.includes(name)) return;
     st.tab = name; st.notice = st.notice && name === 'sections' ? st.notice : '';
     slot.replaceChildren();
+    drawTabs();   // at once: the panel follows when its sound has loaded
     if (st.repeat) ear.loop = loopHere();
     hear(name);
   }
+  function drawTabs() {
+    tabStrip(tabs, TABS.filter(([key]) => st.shown.includes(key)), st.tab, setTab, 'tab');
+    panel.setAttribute('aria-labelledby', `tab-${st.tab}`);
+  }
   function drawPanel() {
     paints = [];
-    keepFocus(tabs, () => fill(tabs, TABS.filter(([key]) => st.shown.includes(key)).map(([key, label]) => button(label, { class: 'small', 'aria-pressed': String(st.tab === key), 'data-focus': `tab-${key}`, onclick: () => setTab(key) }))));
+    drawTabs();
     if (g) keepFocus(panel, () => fill(panel, { tempo: tempoPanel, bar1: barOnePanel, last: lastPanel, sections: sectionsPanel }[st.tab]()));
     else keepFocus(panel, () => fill(panel));
   }

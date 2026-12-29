@@ -69,7 +69,7 @@ export function pitchSwitch(song) {
   const pick = (value, label) => h('button', { type: 'button', class: 'btn small', 'data-focus': `pitch-${value}`,
     'aria-pressed': String(pitchOf(song.ref) === value), onclick: () => setPitch(song.ref, value) }, label, h('span', { class: 'pitch-word' }, ' pitch'));
   const buttons = [pick(GIG, 'Gig'), pick(ORIGINAL, 'Original')];
-  const el = h('div', { class: 'pitch', role: 'group', 'aria-label': 'Pitch of the recording' }, buttons,
+  const el = h('div', { class: 'pitch', role: 'group', 'aria-label': 'Pitch of the recording' }, h('div', { class: 'seg' }, buttons),
     // Read out, not shown: the line under the player already says what was moved.
     h('span', { class: 'sr' }, ` ${say}`), problem);
   const paint = () => { buttons[0].setAttribute('aria-pressed', String(pitchOf(song.ref) === GIG)); buttons[1].setAttribute('aria-pressed', String(pitchOf(song.ref) === ORIGINAL)); };

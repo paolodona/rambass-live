@@ -4,7 +4,7 @@
 // this device all the time (ctx.drafts) and reaches the band only with Save.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { pitchSwitch } from '../lib/pitch.js';
-import { act, button, confirmDialog, problem, toast } from '../lib/ui.js';
+import { act, button, confirmDialog, problem, toast, tabStrip } from '../lib/ui.js';
 import { plural } from '../lib/state.js';
 import { songPath } from '../api.js';
 import { markedBar1 } from '../lib/clock.js';
@@ -54,8 +54,10 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
   const save = button('Save', { class: 'primary', 'data-focus': 'ly-save', onclick: () => act(save, saveSlot, store) });
   const close = button('Close', { 'data-focus': 'ly-close', onclick: leave });
   const notes = h('div', { class: 'ly-notes' });
-  const tabs = h('div', { class: 'ly-tabs', role: 'group', 'aria-label': 'What to do' });
-  const pane = h('section', { class: 'ly-pane' });
+  const strip = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'What to do' });
+  const moreTabs = button('More', { class: 'tab-more', 'data-focus': 'ly-more', 'aria-expanded': 'false', onclick: () => { more = !more; drawTabs(); } });
+  const tabs = h('div', { class: 'ly-tabs' }, strip, moreTabs);
+  const pane = h('section', { class: 'ly-pane', role: 'tabpanel' });
   const body = h('div', { class: 'ly-body' }, h('p', { class: 'loading' }, 'Opening the lyrics'));
   const el = h('dialog', { class: 'ly', 'aria-labelledby': 'ly-title' },
     h('header', { class: 'ly-top' }, h('h2', { id: 'ly-title', tabindex: -1 }, song.title), said, pitchSwitch(song), close, save), saveSlot, notes, tabs, body);
@@ -169,15 +171,14 @@ export async function openLyrics(song, ctx, { mode: asked, onClose } = {}) {
     drawTabs();
     view = MODES.find(([key]) => key === mode)[2](app);
     fill(pane, view.el);
-    pane.setAttribute('aria-label', MODES.find(([key]) => key === mode)[1]);
+    pane.setAttribute('aria-labelledby', `ly-${mode}`);
     list.paint(); view.draw?.(); view.moved?.();
     list.show(mode === 'tap' ? app.cursor : app.index(chosen));
   }
   function drawTabs() {
-    keepFocus(tabs, () => fill(tabs,
-      MODES.filter(([key]) => MAIN.includes(key) || more || key === mode).map(([key, label]) => button(label, { class: 'ly-tab', 'aria-pressed': key === mode ? 'true' : 'false',
-        'data-focus': `ly-${key}`, onclick: () => setMode(key) })),
-      button(more ? 'Less' : 'More', { class: 'ly-tab ly-more', 'data-focus': 'ly-more', 'aria-expanded': String(more), onclick: () => { more = !more; drawTabs(); } })));
+    tabStrip(strip, MODES.filter(([key]) => MAIN.includes(key) || more || key === mode), mode, setMode, 'ly');
+    moreTabs.textContent = more ? 'Less' : 'More';
+    moreTabs.setAttribute('aria-expanded', String(more));
   }
   function draw() { list.paint(); view?.draw?.(); paintSaved(); }
   function changed(mine = true) {

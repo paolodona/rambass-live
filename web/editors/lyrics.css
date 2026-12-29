@@ -20,8 +20,10 @@
 .ly-top h2 { font-size: 1.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; } .ly-top h2:focus { outline: none; }
 .ly-said { flex: 1 1 0; min-width: 0; color: var(--soft); font-size: .875rem; line-height: 1.25; max-height: 2.5em; overflow: hidden; } .ly.unsaved .ly-said { color: var(--amber); }
 .ly > .slot { padding: .5rem .75rem; } .ly-notes { display: grid; gap: 2px; max-height: 40dvh; overflow: auto; }
-.ly-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: 2px; padding: 2px 0; }
-.ly-tab { border: 0; border-radius: 0; background: var(--flat); padding-inline: .25rem; } .ly-tab[aria-pressed='true'] { background: var(--tape); color: var(--marker); }
+.ly-tabs { display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
+.ly-tabs .tabs { border: 0; flex: 0 1 auto; min-width: 0; } .ly-tabs .tab { padding-inline: .625rem; }
+/* Not a tab: it shows the rest of them. It reads as the site's links do. */
+.tab-more.btn { border: 0; background: none; color: var(--amber); text-decoration: underline; text-underline-offset: .2em; margin-left: auto; flex: none; }
 .ly-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .ly-body > .loading, .ly-body > .notice { margin: 1rem; }
 .ly-list { list-style: none; margin: 0; padding: 0; position: relative; flex: 1 1 0; min-height: 6.5rem; overflow-y: auto; overscroll-behavior: contain; container-type: inline-size; }
@@ -84,7 +86,7 @@
 .tp-part { font: inherit; text-align: left; min-height: 44px; padding: .25rem .625rem; border: 1px solid var(--line); border-radius: 4px; background: var(--flat); color: var(--ink); cursor: pointer; } .tp-part[aria-pressed=true] { border-left: 4px solid var(--amber); }
 @media (max-width: 63.99rem) { .ly-block > .ly-screen { max-width: 15rem; } .ly-wide { display: none; } .ly[data-mode=words] .ly-pane { max-height: 45%; } .ly[data-mode=words] .ly-list:empty + .ly-pane { max-height: none; } }
 @media (min-width: 64rem) {
-  .ly-top { padding: .5rem 1.25rem; } .ly-tabs { grid-template-columns: repeat(5, minmax(0, 11rem)); padding: .5rem 1.25rem; }
+  .ly-top { padding: .5rem 1.25rem; } .ly-tabs { padding-inline: 1.25rem; } .ly-tabs .tab { padding-inline: 1.25rem; } .tab-more.btn { margin-left: .5rem; }
   .ly-body { display: grid; grid-template-columns: minmax(22rem, 1fr) 1fr; grid-template-rows: minmax(0, 1fr) auto; }
   .ly-list { border-right: 1px solid var(--line); } .ly-pane { padding: 1.5rem; border-top: 0; } .ly-list:empty + .ly-pane { grid-column: 1 / -1; } .ly-list:empty + .ly-pane > * { max-width: 46rem; }
   .ly-foot { grid-column: 1 / -1; padding: .625rem 1.25rem; } .ly-transport { grid-template-columns: auto auto 1fr auto auto auto; } .ly-foot .ly-transport input[type=range], .ly-foot .ly-transport select { grid-column: auto; grid-row: auto; } .ly-foot .ly-clock { grid-column: auto; grid-row: auto; min-width: 4rem; }

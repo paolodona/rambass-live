@@ -263,13 +263,13 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const was = st.shownLoop; st.shownLoop = player.loop;
     redraw(box.play,
       button(player.playing ? 'Stop' : 'Play', { class: 'primary dr-go', 'data-focus': 'play', onclick: () => play() }),
-      h('div', { class: 'dr-seg', role: 'group', 'aria-label': 'What to listen to' },
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'What to listen to' },
         button('Original', { ...pressed(st.side === 'original'), disabled: !can('ref'), 'data-focus': 'side-o', onclick: () => side('original') }),
         button('New part', { ...pressed(st.side === 'new'), 'data-focus': 'side-n', onclick: () => side('new') })),
-      button('Band', { ...pressed(st.band && can(bandSide)), disabled: !can(bandSide), 'data-focus': 'band', onclick: () => toggle('band') }),
-      button('Click', { ...pressed(st.click && st.side === 'new'), disabled: st.side !== 'new', 'data-focus': 'click', onclick: () => toggle('click') }),
-      studioReady() && button('Studio kit', { ...pressed(st.studio), 'data-focus': 'studio', onclick: async () => { st.studio = !st.studio; tune(); if (st.studio && player.playing) player.play(s()); else prepare(); } }),
-      h('div', { class: 'dr-seg', role: 'group', 'aria-label': 'Speed' }, SPEEDS.map((v) => button(`${v}%`, { ...pressed(player.speed === v), 'data-focus': `speed-${v}`, onclick: () => speed(v) }))),
+      button('Band', { class: 'toggle', ...pressed(st.band && can(bandSide)), disabled: !can(bandSide), 'data-focus': 'band', onclick: () => toggle('band') }),
+      button('Click', { class: 'toggle', ...pressed(st.click && st.side === 'new'), disabled: st.side !== 'new', 'data-focus': 'click', onclick: () => toggle('click') }),
+      studioReady() && button('Studio kit', { class: 'toggle', ...pressed(st.studio), 'data-focus': 'studio', onclick: async () => { st.studio = !st.studio; tune(); if (st.studio && player.playing) player.play(s()); else prepare(); } }),
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Speed' }, SPEEDS.map((v) => button(`${v}%`, { ...pressed(player.speed === v), 'data-focus': `speed-${v}`, onclick: () => speed(v) }))),
       h('label', { class: 'dr-grid' }, 'Grid', gridPick()),
       h('div', { class: 'dr-zoom' }, button('−', { 'aria-label': 'Show more bars', 'data-focus': 'out', onclick: () => grid.zoom(-1) }), button('+', { 'aria-label': 'Bigger steps', 'data-focus': 'in', onclick: () => grid.zoom(1) })),
       player.loop && h('div', { class: 'dr-looping' }, h('span', { role: 'status' }, looping()), button('Play the whole section', { class: 'small', 'data-focus': 'unloop', onclick: () => loopOn(null) })));
@@ -316,7 +316,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
         : gone ? h('div', { class: 'buttons' }, button('Put it back', { 'data-focus': 'hit-main', onclick: () => { player.tap(x.drum, x.was); change(() => st.model.set(s(), x, x.was, others())); } }))
           : h('div', { class: 'dr-hit-tools' }, button('Take it out', { 'data-focus': 'hit-main', onclick: () => remove(x) }),
             select('Change to', DRUMS.filter(([d]) => st.page.instruments.includes(d)), x.drum, (to) => { player.tap(to, st.model.usual(to)); change(() => { st.model.swap(s(), x, to, others()); st.picked = st.model.hits(s()).find((y) => y.bar === x.bar && y.beat === x.beat && y.drum === to) || null; }); }, { 'data-focus': 'hit-to' }),
-            h('div', { class: 'dr-seg', role: 'group', 'aria-label': 'How loud' }, LEVELS.map(([word, loud], i) => button(word, { 'data-focus': `loud-${i}`, 'aria-pressed': LEVELS.reduce((a, b) => (Math.abs(b[1] - x.loud) < Math.abs(a[1] - x.loud) ? b : a))[1] === loud ? 'true' : 'false', onclick: () => louder(x, loud) })))));
+            h('div', { class: 'seg', role: 'group', 'aria-label': 'How loud' }, LEVELS.map(([word, loud], i) => button(word, { 'data-focus': `loud-${i}`, 'aria-pressed': LEVELS.reduce((a, b) => (Math.abs(b[1] - x.loud) < Math.abs(a[1] - x.loud) ? b : a))[1] === loud ? 'true' : 'false', onclick: () => louder(x, loud) })))));
   }
 
   function tools() {
@@ -372,8 +372,8 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     if (st.page.start !== 'recording') { fill(box.keep); return; }
     redraw(box.keep, h('div', { class: 'dr-keepbars', role: 'group', 'aria-label': 'Bars kept as played' },
       h('span', {}, 'Keep as played'),
-      s().bars.map((b) => h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(Boolean(b.keep)), 'data-focus': `keep-${b.bar}`, title: b.keep ? `Bar ${ruler(b.bar)} is left as it is` : `Leave bar ${ruler(b.bar)} as it is when evening out`, onclick: (e) => act(e.currentTarget, slot, () => keepBar(b.bar, !b.keep), { onReload: () => load() }) }, b.keep ? `✓ ${ruler(b.bar)}` : String(ruler(b.bar))))),
-    h('p', { class: 'quiet' }, 'Tick fills and bars that are right. Evening out the sections does not change them.'));
+      s().bars.map((b) => h('button', { type: 'button', class: 'btn small toggle', 'aria-pressed': String(Boolean(b.keep)), 'data-focus': `keep-${b.bar}`, title: b.keep ? `Bar ${ruler(b.bar)} is left as it is` : `Leave bar ${ruler(b.bar)} as it is when evening out`, onclick: (e) => act(e.currentTarget, slot, () => keepBar(b.bar, !b.keep), { onReload: () => load() }) }, String(ruler(b.bar))))),
+    h('p', { class: 'quiet' }, 'Switch on fills and bars that are right. Evening out the sections does not change them.'));
   }
   async function keepBar(bar, keep) {
     const page = await ctx.api(at('/keep'), { method: 'PUT', json: { base_version: st.page.version, bar, keep } });
@@ -478,7 +478,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     };
     st.make = jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Make the MIDI file', again: 'Make the MIDI file', params, primary: false, onDone: () => load({ fresh: true }) });
     const even = st.page.can_even_out && jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Even out the sections', again: 'Even out the sections', primary: false, onDone: () => load({ fresh: true }),
-      params: async () => (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too: tick “Keep as played” on those first. Your saved changes stay. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
+      params: async () => (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too: switch on “Keep as played” for those first. Your saved changes stay. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
     const kit = jobWidget({ ref, kind: 'drums_render', ctx, label: 'Play it on the studio kit', again: 'Play it on the studio kit again', primary: false, onDone: () => load({ fresh: true }) });
     st.jobs.push(st.make, kit); if (even) st.jobs.push(even);
     fill(box.whole, h('details', { class: 'dr-more', open: st.page.rebuild || undefined }, h('summary', {}, 'The whole part'), h('div', { class: 'dr-inside' },

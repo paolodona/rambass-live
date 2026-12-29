@@ -65,6 +65,21 @@ main { max-width: 90rem; margin: 0 auto; padding: 1.5rem 1rem 6rem; }
 .btn[aria-disabled='true'] { opacity: .6; cursor: progress; }
 .buttons { display: flex; flex-wrap: wrap; gap: .625rem; }
 .slot:empty { display: none; }
+/* A control looks like what it does. A button with a border does something once. The other three
+   do not look like it: tabs go somewhere, a switch stays on or off, a joined group is one choice. */
+/* Tabs: words on a line, the one you are on underlined, as in the bar at the top of the site. */
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.tab { font: inherit; font-weight: 600; min-height: 44px; padding: .5rem 1rem; white-space: nowrap; background: none; border: 0; border-bottom: 3px solid transparent; color: var(--soft); cursor: pointer; }
+.tab:hover { color: var(--ink); border-bottom-color: var(--edge); }
+.tab[aria-selected='true'] { color: var(--ink); font-weight: 800; border-bottom-color: var(--amber); }
+.tab:focus-visible { outline-offset: -3px; }
+/* A switch: the lamp says whether it is on. */
+.toggle::before { content: ''; flex: none; width: .625rem; height: .625rem; margin-right: .5rem; border-radius: 50%; border: 1.5px solid var(--edge); }
+.toggle[aria-pressed='true'] { border-color: var(--amber); }
+.toggle[aria-pressed='true']::before { background: var(--amber); border-color: var(--amber); }
+/* One of several. */
+.seg { display: flex; } .seg .btn { border-radius: 0; margin-left: -1.5px; padding-inline: .75rem; } .seg .btn:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .seg .btn:last-child { border-radius: 0 4px 4px 0; }
+.seg .btn[aria-pressed='true'] { position: relative; background: var(--tape); border-color: var(--tape); color: var(--marker); }
 .upload { display: contents; } .upload > p, .upload > .slot { flex: 1 1 100%; order: 1; } .upload > p:empty { display: none; }
 input:not([type=range], [type=file]), textarea, select { font: inherit; color: var(--ink); background: var(--congo); border: 1.5px solid var(--edge); border-radius: 4px; padding: .5rem .75rem; min-height: 44px; width: 100%; min-width: 0; }
 textarea { resize: vertical; } [aria-invalid] { border-color: var(--again) !important; }
@@ -260,22 +275,22 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
 .ear-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; } .ear-head h3 { margin: 0; }
 .ear-stage { display: grid; gap: .625rem; min-width: 0; background: #18133a; }
 .ear-transport { display: grid; grid-template-columns: auto 1fr; gap: .5rem .875rem; align-items: center; }
-.ear-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; } .ear-steps .btn { padding-inline: .25rem; }
+.ear-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .375rem; } .ear-steps .btn { padding-inline: .25rem; white-space: normal; line-height: 1.2; }
 .ear-play { min-width: 6.25rem; } .ear-where { display: grid; line-height: 1.2; font-variant-numeric: tabular-nums; } .ear-where strong { font-size: 1.375rem; font-weight: 800; } .ear-where span { color: var(--soft); font-size: .875rem; }
-.ear .btn[aria-pressed='true'] { background: var(--tape); border-color: var(--tape); color: var(--marker); }
+.ear-row .btn[aria-pressed='true'] { border-color: var(--amber); color: var(--amber); }
 .ear-wave { overflow-x: auto; overflow-y: hidden; background: var(--congo); min-width: 0; overscroll-behavior-x: contain; } .ear-inner { position: relative; }
 .ear-canvas { display: block; position: sticky; left: 0; cursor: crosshair; } .ear-canvas:focus-visible { outline-offset: -3px; }
 .ear-now { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--amber); pointer-events: none; }
 .ear-flag { position: absolute; height: 28px; padding: 0 .375rem; font: 700 .75rem/1 Archivo, system-ui, sans-serif; text-align: left; white-space: nowrap; overflow: hidden; background: var(--tape); color: var(--marker); border: 0; border-left: 3px solid var(--amber); border-radius: 0 3px 3px 0; cursor: grab; touch-action: none; }
 .ear-flag.on { background: var(--amber); } .ear-flag.moving { z-index: 2; max-width: none !important; cursor: grabbing; } .ear-flag:focus-visible { outline-offset: -2px; outline-color: var(--marker); }
-.ear-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; } .ear-tabs .btn { padding-inline: .25rem; }
+.ear-tabs { margin-top: .5rem; } .ear-tabs .tab { flex: 1 1 auto; padding-inline: .5rem; }
 .ear-tap { min-height: 6.5rem; width: 100%; font-size: 1.75rem; font-weight: 800; background: var(--raised); touch-action: manipulation; user-select: none; -webkit-user-select: none; } .ear-tap.hit { background: var(--amber); color: var(--marker); }
 .ear-says { min-height: 3em; } .ear-nudge { display: flex; gap: .375rem; } .ear-nudge .btn { flex: 1 1 0; min-width: 0; padding-inline: 0; } .ear .ear-nudge input { flex: 1.5 1 4rem; width: 4rem; text-align: center; font-weight: 700; }
 .ear-rows { display: grid; } .ear-row { display: grid; grid-template-columns: minmax(0, 1fr) 3.5rem 3.5rem 44px; gap: .375rem; align-items: end; padding: .5rem .25rem; border-top: 1px solid var(--line); border-left: 4px solid transparent; }
 .ear-row.on { border-left-color: var(--amber); background: var(--flat); } .ear-row > .buttons, .ear-row > p { grid-column: 1 / -1; } .ear-row > .buttons { gap: .375rem; } .ear-row:not(.on) > .ear-more { display: none; } .ear-row .btn { padding-inline: .625rem; } .ear-row input { padding-inline: .5rem !important; } .ear-long { grid-column: 1 / -1; color: var(--soft); font-size: .9375rem; font-variant-numeric: tabular-nums; } .ear-row > p:empty { display: none; } .ear-row.gone { grid-template-columns: 1fr auto; align-items: center; color: var(--soft); }
 .ear-num { display: grid; font-size: .8125rem; color: var(--soft); } .ear-foot { display: grid; gap: .625rem; border-left: 5px solid var(--amber); background: var(--raised); padding: .75rem .875rem; } .ear-foot .line + .line { margin-top: 0; }
 @media (min-height: 40rem) { .ear-stage { position: sticky; top: 0; z-index: 3; padding-block: .5rem; } }
-@media (min-width: 48rem) { .ear-row { grid-template-columns: minmax(9rem, 20rem) 4.25rem 4.25rem 44px 8.5rem auto; justify-content: start; } .ear-long { grid-column: auto; align-self: center; } .ear-row > .buttons { grid-column: auto; } .ear-steps { display: flex; flex-wrap: wrap; } .ear-steps .btn { padding-inline: .75rem; } .ear-tap { width: 20rem; } .ear-nudge { max-width: 26rem; } }
+@media (min-width: 48rem) { .ear-tabs .tab { flex: 0 0 auto; padding-inline: 1.25rem; } .ear-row { grid-template-columns: minmax(9rem, 20rem) 4.25rem 4.25rem 44px 8.5rem auto; justify-content: start; } .ear-long { grid-column: auto; align-self: center; } .ear-row > .buttons { grid-column: auto; } .ear-steps { display: flex; flex-wrap: wrap; } .ear-steps .btn { padding-inline: .75rem; } .ear-tap { width: 20rem; } .ear-nudge { max-width: 26rem; } }
 
 /* The pedal (web/editors/pedal.js) */
 .pedal { display: grid; gap: .75rem; justify-items: start; } .pedal > * { width: 100%; } .pedal > .btn { width: auto; }
@@ -297,15 +312,13 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
 .dr-body { max-width: 100rem; margin: 0 auto; padding: .75rem 1rem 0; display: grid; gap: .75rem; } .dr-body > *, .dr-inside > * { min-width: 0; }
 .dr-said:empty, .dr-notes > div:empty { display: none; } .dr-said p { font-weight: 600; }
 .drums .btn:disabled { opacity: .45; cursor: default; border-style: dashed; }
-.drums .btn[aria-pressed='true'] { background: var(--tape); border-color: var(--tape); color: var(--marker); }
 .dr-where { display: grid; grid-template-columns: auto 1fr auto; gap: .75rem; align-items: center; } .dr-where > div { text-align: center; min-width: 0; } .dr-where h2 { overflow-wrap: anywhere; }
 .dr-list { list-style: none; padding: .25rem 0; margin: .5rem 0 0; display: flex; gap: .375rem; overflow-x: auto; scrollbar-width: thin; position: relative; }
 .dr-list button { font: inherit; font-size: .875rem; min-height: 36px; padding: 0 .75rem; white-space: nowrap; color: var(--soft); background: var(--flat); border: 1px solid var(--line); border-radius: 3px; cursor: pointer; }
 .dr-list .done { color: var(--approved); border-color: var(--approved); } .dr-list [aria-current] { background: var(--tape); border-color: var(--tape); color: var(--marker); font-weight: 700; }
 .dr-list button:focus-visible { outline-offset: -3px; } .dr-dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--amber); margin-left: .375rem; } .dr-list [aria-current] .dr-dot { background: var(--marker); }
 .dr-play { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; } .dr-go { min-width: 5.5rem; }
-.dr-seg, .dr-zoom { display: flex; } .dr-seg .btn { border-radius: 0; margin-left: -1.5px; padding-inline: .75rem; } .dr-seg .btn:first-child { border-radius: 4px 0 0 4px; margin-left: 0; } .dr-seg .btn:last-child { border-radius: 0 4px 4px 0; }
-.dr-zoom { gap: .25rem; margin-left: auto; } .dr-zoom .btn { width: 44px; padding: 0; font-size: 1.25rem; }
+.dr-zoom { display: flex; gap: .25rem; margin-left: auto; } .dr-zoom .btn { width: 44px; padding: 0; font-size: 1.25rem; }
 .dr-help { display: grid; gap: .5rem; max-width: 80ch; }
 .dg-box { min-width: 0; margin-inline: -1rem; } .dg { --row: 38px; --name: 6.5rem; overflow-x: auto; overscroll-behavior-x: contain; background: #18133a; border-block: 1.5px solid var(--line); }
 .dg-inner { position: relative; width: calc(var(--name) + var(--w) + var(--cell)); min-width: 100%; }
@@ -361,6 +374,7 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 .needs a { padding: .5rem 0; }
 /* The pitch switch at the top of a song: obeyed by every player of it. */
 .pitch { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .4rem 0; }
-.pitch .btn[aria-pressed='true'] { background: var(--tape); border-color: var(--tape); color: var(--marker); }
 .pitch-problem { color: var(--again); }
+/* A button lays its words out as boxes, which drops the space before this one. */
+.pitch-word { white-space: pre; }
 .dr-keepbars { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; } .dr-keepbars > span { margin-right: .25rem; font-size: .875rem; color: var(--soft); }
