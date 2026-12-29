@@ -119,7 +119,7 @@ def test_build_script_can_leave_out_the_reference_tracks(song):
     lean = build_song_script(song, include_reference=False)
     names = [r[1] for r in _records(lean, "TRACK")]
     assert "CLICK" in names and "DRUMS MIDI" in names
-    assert not any(n.startswith("REF") for n in names)
+    assert not any(n.startswith("ALBUM") for n in names)
 
 
 def test_build_script_rejects_tabs_in_a_field(song):

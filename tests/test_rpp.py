@@ -13,7 +13,7 @@ from rambass.manifest import Section, load_song, save_song
 from rambass.midiio import DrumPerformance, Hit, write_drum_midi
 from rambass.project import ProjectError
 from rambass.reaper import parse_rpp
-from rambass.rpp import OURS, merge, parse, render, wanted
+from rambass.rpp import OURS, _add, merge, parse, render, wanted
 
 
 def sound(path, seconds):
@@ -77,7 +77,7 @@ def test_a_new_project_has_the_tracks_the_tempo_and_the_media(full):
     assert (found.bpm, found.time_signature) == (120, (4, 4))
     names = [t.name for t in found.tracks]
     assert names[:4] == ["COUNT-IN", "CLICK", "BOUNCE (finished mix)", "DRUMS MIDI"]
-    assert {"GX-100 MIDI", "VIDEO", "REF mix"} <= set(names)
+    assert {"GX-100 MIDI", "VIDEO", "ALBUM full mix"} <= set(names)
     [sticks], [click], [part] = (track(text, n).items for n in ("COUNT-IN", "CLICK", "DRUMS MIDI"))
     assert (sticks.position, sticks.length, sticks.source_file) == (0, 4, "../render/sticks.wav")
     assert (click.position, click.length) == (4, 64)
@@ -187,32 +187,70 @@ def test_tempo_and_sections_follow_the_song(full):
     assert len(ends) == 1  # no end of a region that is gone
 
 
-def test_the_original_is_on_the_grid_at_the_pitch_of_the_gig_and_muted(full):
+ALBUM = ["ALBUM band (no drums)", "ALBUM drums", "ALBUM full mix"]
+ALIGNED = ("no_drums", "drums", "original")
+
+
+def albums(text):
+    found = [t for t in parse(text).blocks("TRACK") if "ALBUM" in t.get("NAME")]
+    assert [t.get("NAME") for t in found] == [f'"{name}"' for name in ALBUM]
+    assert all(t.get("MUTESOLO")[0] == "1" for t in found)
+    return [[(i.get("NAME"), i.get("POSITION"), i.get("PLAYRATE").split()[1:3])
+             for i in t.blocks("ITEM")] for t in found]
+
+
+def test_the_album_is_on_the_grid_at_the_pitch_of_the_gig_and_muted(full):
     """Band and drums on a track each: one over the other on one track, Reaper shows one item
-    and there is nothing to mute (Paolo, 2026-12-29)."""
+    and there is nothing to mute. The whole recording has one too, to hear it unsplit."""
     song = load_song(full.dir)
     song.key, song.recording_key = "Dm", "Ebm"
     save_song(song, song.dir)
     text = merge(None, want(full))
-    for name in ("no_drums", "drums"):
+    for name in ALIGNED:
         sound(full.path("practice", f"{name}-aligned.wav"), 60)
 
-    def originals(text):
-        found = [t for t in parse(text).blocks("TRACK") if "ORIGINAL" in t.get("NAME")]
-        assert [t.get("NAME") for t in found] == ['"ORIGINAL band (on the grid)"',
-                                                  '"ORIGINAL drums (on the grid)"']
-        assert all(t.get("MUTESOLO")[0] == "1" for t in found)
-        return [[(i.get("NAME"), i.get("POSITION"), i.get("PLAYRATE").split()[1:3])
-                 for i in t.blocks("ITEM")] for t in found]
-
-    assert originals(text) == [[], []]
+    assert albums(text) == [[], [], []]
     text = merge(text, want(full))
-    assert originals(text) == [[('"Original band (-1 semitone)"', "4", ["1", "-1"])],
-                               [('"Original drums"', "4", ["1", "0"])]]  # never shifted
+    assert albums(text) == [[('"Album band (-1 semitone)"', "4", ["1", "-1"])],
+                            [('"Album drums"', "4", ["1", "0"])],  # never shifted
+                            [('"Album full mix (-1 semitone)"', "4", ["1", "-1"])]]
     assert merge(text, want(full)) == text
     song.recording_key = "Dm"
     save_song(song, song.dir)
-    assert originals(merge(text, want(full)))[0] == [('"Original band"', "4", ["1", "0"])]
+    assert albums(merge(text, want(full)))[0] == [('"Album band"', "4", ["1", "0"])]
+
+
+def test_nothing_off_the_grid_is_in_the_project(full):
+    """Paolo, 2026-12-29: the recording and its stems on their own clock drift from the click,
+    so somebody who unmutes one hears a fault that is not there."""
+    sound(full.path("source", "album.wav"), 30)
+    for stem in ("drums", "bass", "other", "vocals"):
+        sound(full.path("stems", f"{stem}.wav"), 30)
+    text = merge(None, want(full))
+    assert not [t.name for t in parse_rpp(text).tracks if t.name.startswith("REF")]
+    assert "album.wav" not in text and "stems/" not in text
+
+
+def test_a_project_with_the_old_tracks_gets_the_new_ones(full):
+    """The track keeps its id, so a plugin or a level on it stays; the off-grid ones go,
+    unless somebody put a plugin on one."""
+    for name in ALIGNED:
+        sound(full.path("practice", f"{name}-aligned.wav"), 60)
+    new = want(full)
+    then = {"ALBUM band (no drums)": "ORIGINAL band (on the grid)",
+            "ALBUM drums": "ORIGINAL drums (on the grid)", "ALBUM full mix": "REF mix"}
+    old = replace(new, tracks=[replace(t, name=then.get(t.name, t.name)) for t in new.tracks])
+    old.tracks += [replace(new.tracks[0], key=k, name=k) for k in ("REF bass", "REF other")]
+    old.items += [replace(new.items[-1], track=k) for k in ("REF bass", "REF other")]
+    root = parse(merge(None, old))
+    kept = next(t for t in root.blocks("TRACK") if t.get("NAME") == '"REF other"')
+    kept.body.insert(-1, parse("<REAPER_PROJECT\n<FXCHAIN\n>\n>").body[0])
+    after = merge(render(root), new)
+    names = [t.name for t in parse_rpp(after).tracks]
+    assert [n for n in names if "ALBUM" in n] == ALBUM
+    assert "REF bass" not in names and not [n for n in names if "ORIGINAL" in n or n == "REF mix"]
+    assert track(after, "REF other").items == []
+    assert after == merge(after, new)
 
 
 def test_a_project_with_both_on_one_track_is_split(full):
@@ -227,22 +265,20 @@ def test_a_project_with_both_on_one_track_is_split(full):
     old = merge(None, one)
     assert len(track(old, "ORIGINAL (on the grid)").items) == 2
     after = merge(old, new)
-    assert len(track(after, "ORIGINAL band (on the grid)").items) == 1
-    assert len(track(after, "ORIGINAL drums (on the grid)").items) == 1
+    assert len(track(after, "ALBUM band (no drums)").items) == 1
+    assert len(track(after, "ALBUM drums").items) == 1
     assert after == merge(after, new)
 
 
 def test_a_recording_that_starts_before_the_project_is_cut_not_moved(full):
-    song = load_song(full.dir)
-    song.count_in_bars = 0
-    save_song(song, song.dir)
-    sound(full.path("source", "album.wav"), 30)
-    full.path("practice").mkdir(exist_ok=True)
-    full.path("practice", "align.yaml").write_text(
-        "source: album.wav\nanchors:\n  - {bar: 1, at: 1.5}\n", encoding="utf-8")
-    item = parse(merge(None, want(full)))
-    mix = next(t for t in item.blocks("TRACK") if t.get("NAME") == '"REF mix"').blocks("ITEM")[0]
-    assert [mix.get(w) for w in ("POSITION", "SOFFS", "LENGTH")] == ["0", "1.5", "28.5"]
+    sound(full.path("render", "guitars.wav"), 30)
+    early = replace(want(full), items=[])
+    _add(early, "render/guitars.wav", full.path("render", "guitars.wav"), -1.5,
+         lambda _path: "../g.wav", seconds_of)
+    guitars = next(t for t in parse(merge(None, early)).blocks("TRACK")
+                   if t.get("NAME") == '"guitars"')
+    [item] = guitars.blocks("ITEM")
+    assert [item.get(w) for w in ("POSITION", "SOFFS", "LENGTH")] == ["0", "1.5", "28.5"]
 
 
 def test_a_persons_own_project_and_a_broken_one_are_left_alone(full):
@@ -256,3 +292,72 @@ def test_ids_are_the_apps_and_all_different(full):
     ids = [w for w in merge(None, want(full)).split() if w.startswith(OURS)]
     tracks = len(parse(merge(None, want(full))).blocks("TRACK"))
     assert len(ids) == len(set(ids)) + tracks  # a track says its id twice
+
+
+def on(root, name):
+    return next(t for t in root.blocks("TRACK") if t.get("NAME") == f'"{name}"')
+
+
+@pytest.mark.parametrize("routing", ["send", "folder"])
+def test_no_track_changes_place_in_a_project_with_sends_or_folders(full, routing):
+    """Reaper names the source of a send by its place among the tracks, and a folder is a run of
+    them: a track added or taken away above would feed a bus from the wrong one."""
+    new = want(full)
+    extra = replace(new.tracks[0], key="REF bass", name="REF bass")
+    old = replace(new, tracks=[extra, *[t for t in new.tracks if t.name != "DRUMS MIDI"]],
+                  items=[i for i in new.items if i.track != "DRUMS MIDI"])
+    root = parse(merge(None, old))
+    if routing == "send":
+        on(root, "VIDEO").body.insert(1, "AUXRECV 1 0 1 0 0 0 0 0 0 -1:U 0 -1 ''")
+    else:
+        on(root, "CLICK").put("ISBUS", "1 1")
+    before = [t.head for t in root.blocks("TRACK")]
+    after = parse(merge(render(root), new))
+    assert [t.head for t in after.blocks("TRACK")][:len(before)] == before
+    assert on(after, "REF bass").blocks("ITEM") == []
+    assert len(on(after, "DRUMS MIDI").blocks("ITEM")) == 1
+    assert merge(render(after), new) == render(after)
+
+
+def take_on(item, name="mine.wav"):
+    """A take recorded onto one of the app's items, as Reaper writes it."""
+    item.body += ["TAKE SEL", f"NAME {name}", "SOFFS 0", "PLAYRATE 1 1 0 -1 0 0.0025",
+                  "GUID {CCCC}", parse(f'<REAPER_PROJECT\n<SOURCE WAVE\nFILE "{name}"\n>\n>')
+                  .body[0]]
+
+
+def files(item):
+    return [b.get("FILE") for b in item.blocks("SOURCE")]
+
+
+def test_a_take_recorded_on_the_apps_item_survives_an_update(full):
+    root = parse(merge(None, want(full)))
+    take_on(on(root, "CLICK").blocks("ITEM")[0])
+    sound(full.path("render", "click.wav"), 40)
+    after = merge(render(root), want(full))
+    [item] = on(parse(after), "CLICK").blocks("ITEM")
+    assert files(item) == ['"../render/click.wav"', '"mine.wav"']
+    assert item.get("LENGTH") == "40" and "TAKE SEL\r\n" in after and "NAME mine.wav" in after
+    assert merge(after, want(full)) == after
+
+
+def test_an_item_with_a_take_of_somebodys_is_not_taken_away(full):
+    guitar = full.path("render", "guitars.wav")
+    sound(guitar, 20)
+    root = parse(merge(None, want(full)))
+    take_on(on(root, "guitars").blocks("ITEM")[0])
+    guitar.unlink()
+    after = merge(render(root), want(full))
+    [item] = on(parse(after), "guitars").blocks("ITEM")
+    assert '"mine.wav"' in files(item)
+
+
+def test_an_item_cropped_to_somebodys_own_take_is_theirs(full):
+    root = parse(merge(None, want(full)))
+    item = on(root, "CLICK").blocks("ITEM")[0]
+    item.put("GUID", "{CCCC}")
+    item.blocks("SOURCE")[0].put("FILE", '"mine.wav"')
+    sound(full.path("render", "click.wav"), 40)
+    after = merge(render(root), want(full))
+    [item] = on(parse(after), "CLICK").blocks("ITEM")
+    assert files(item) == ['"mine.wav"'] and item.get("GUID") == "{CCCC}"

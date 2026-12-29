@@ -16,7 +16,7 @@ date by itself:
 | an audio file added to `render/` | a track of its own, from bar 1. Taken away, the track goes, unless it has plugins or items of yours |
 | an audio file dropped in Drive's `Audio` folder | the same, but muted (unless its name has the word "base") |
 | the finished stereo mix | BOUNCE (finished mix), muted when the song has its own drums, or you would hear them twice |
-| the record stretched onto the grid, or its key | two muted tracks: ORIGINAL band (on the grid), moved to the gig's pitch by Reaper, and ORIGINAL drums (on the grid), never shifted. Unmute the band alone to hear the new drums with it |
+| the album stretched onto the grid, or its key | three muted tracks: ALBUM band (no drums), ALBUM drums and ALBUM full mix. The band and the full mix are moved to the gig's pitch by Reaper, the drums never. Unmute the band alone to hear the new drums with it. Nothing off the grid is in the project: the recording as released is the file in Drive's Audio folder |
 | sections | a marker and a region each, numbered like Reaper's ruler |
 | tempo, count-in, video, pedal changes | follow |
 
@@ -27,6 +27,11 @@ tracks, items and markers, and a trim or fade on one of the site's items while i
   comes back at the next update; mute it instead.
 * Notes changed by hand on DRUMS MIDI last only until the drum part changes. Changes that must stay
   go in the drum part.
+* A take recorded onto one of the site's items stays, and so does an item cropped to such a take.
+  A trim or a move of a site item is reset when its file, name, place or pitch changes.
+* In a project with sends or folders no track changes place: new tracks of the site go at the end,
+  and ones it no longer wants are emptied rather than removed.
+* The tempo is the song's: a tempo or tempo map changed in Reaper is written over.
 * If the project is open in Reaper while the site updates it, open it again to see what is new. If
   you save first nothing is lost: the site takes your version and puts its side in again.
 * A project of the same name that somebody made by hand is never changed.
@@ -83,8 +88,7 @@ You get:
 | BACKING | the finished base, starting after the count-in |
 | CLICK | `render/click.wav` — the song click. **Muted on build**; rehearsal and overdubs only |
 | DRUMS MIDI | the quantised drum MIDI — put your drum VST here |
-| REF drums / bass / other / vocals | the demucs stems, muted reference |
-| REF mix | the original mix, muted reference |
+| ALBUM band (no drums) / drums / full mix | the album stretched onto the grid (`rambass align --warp`), muted; empty until it is |
 | GX-100 MIDI | the patch-change MIDI — route its output to the pedalboard |
 
 plus the tempo map, a marker and a region per section, a `BAR 1` marker, and a
@@ -187,7 +191,7 @@ and mysterious patch changes mid-song.
 ## The final bounce for the gig
 
 There is no click in anybody's ears at the gig, so the count-in is part of the show. When a song is
-finished, render the whole project from 0 (count-in, drums and backing, without CLICK and ORIGINAL)
+finished, render the whole project from 0 (count-in, drums and backing, without CLICK and the ALBUM tracks)
 to one stereo file, and put it in the song's Audio folder in Google Drive as `final.wav`. The player
 on stage then plays that file alone. Until there is one, it plays the backing track with the count-in
 in front. After a change to the drums, the backing or the count-in, bounce it again: nothing can see

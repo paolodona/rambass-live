@@ -466,9 +466,9 @@ def test_no_warped_file_means_an_empty_track_not_a_missing_one(project, song):
     from rambass.reaper import build_song_script
 
     rows = build_song_script(song).render().splitlines()
-    assert any(row.startswith("TRACK\tREF aligned") for row in rows)
+    assert any(row.startswith("TRACK\tALBUM band (no drums)") for row in rows)
     assert not [row for row in rows
-                if row.startswith("ITEM\tREF aligned")]
+                if row.startswith("ITEM\tALBUM")]
 
 
 # ── a malformed align.yaml must not crash the CLI ────────────────────────────

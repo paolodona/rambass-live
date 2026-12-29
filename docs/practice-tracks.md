@@ -20,7 +20,7 @@ programmed part soloed against `stems/no_drums.wav` (drums-rebuild.md Stage 10).
 fixed grid at its own pitch so the new drums can be judged against it — and
 `practice/drums-aligned.wav`, the original drums stretched with the same map,
 so the original can be played on the grid's clock too. `reaper build` puts it on a muted
-**REF aligned** track at the count-in with no anchor shift, because the file is
+**ALBUM** track at the count-in with no anchor shift, because the file is
 already on the grid.
 
 It has a second consumer now: the console's review screen and the site's drums

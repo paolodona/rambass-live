@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from hosted_helpers import MANLIO, TONNO
-from test_drive_sync import AUDIO, SONG, Rig
+from test_drive_sync import SONG, Rig
 from test_drums_build import make as make_song
 from test_show import sound
 
@@ -62,13 +62,13 @@ def items(data, name):
 
 def test_it_goes_to_drive_and_finds_its_files_there(live):
     live.write("render/sticks.wav", live.wav(4))
-    live.write("stems/bass.wav", live.wav(30))
+    live.write("practice/drums-aligned.wav", live.wav(30))
     ask(live)
     settle(live)
     there = live.drive.find(*DRIVE).data
     assert there == live.read(PATH)
     assert items(there, "COUNT-IN")[0].source_file == "../Audio/sticks.wav"
-    assert items(there, "REF bass")[0].source_file == "../Audio/Stems/bass.wav"
+    assert items(there, "ALBUM drums")[0].source_file == "../Practice/drums-aligned.wav"
     assert live.drive.listing(live.drive.find(*SONG, "Reaper")) == ["manlio.RPP"]
 
 
@@ -181,20 +181,19 @@ def test_two_files_that_want_one_name_are_told_apart(live):
     ask(live)
     settle(live)
     data = live.drive.find(*DRIVE).data
-    assert items(data, "REF mix")[0].source_file == "../Audio/manlio.wav"
     assert items(data, "BOUNCE (finished mix)")[0].source_file == "../Audio/manlio (render).wav"
 
 
 def test_a_file_somebody_renames_in_drive_is_still_found(live):
-    live.write("stems/bass.wav", live.wav(30))
+    live.write("practice/drums-aligned.wav", live.wav(30))
     ask(live)
     settle(live)
-    item = live.drive.find(*AUDIO, "Stems", "bass.wav")
-    item.name = "the bass.wav"
+    item = live.drive.find(*SONG, "Practice", "drums-aligned.wav")
+    item.name = "the drums.wav"
     live.drive.person_edits(item, item.data)
     live.sync.check_now()
     settle(live)
-    assert items(live.read(PATH), "REF bass")[0].source_file == "../Audio/Stems/the bass.wav"
+    assert items(live.read(PATH), "ALBUM drums")[0].source_file == "../Practice/the drums.wav"
 
 
 def test_a_song_without_a_backing_track_needs_none(live):

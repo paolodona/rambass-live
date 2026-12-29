@@ -189,7 +189,7 @@ rambass align 04-titolo --fit --warp
 
 Fits `practice/align.yaml` from detected beats and writes
 `practice/no_drums-aligned.wav`: the band minus drums, time-warped onto the fixed
-grid. `reaper build` puts it on a muted **REF aligned** track. A single offset is
+grid. `reaper build` puts it on a muted **ALBUM** track. A single offset is
 not good enough for this — see docs/practice-tracks.md.
 
 ### 8. Click, pedalboard, project

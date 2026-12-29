@@ -59,21 +59,20 @@ class TrackSpec:
 #:   not reach the front of house.
 #:
 #: The two do not overlap, so either can be muted without leaving a gap.
+#: The album on the grid: each track and the warped file it holds, `practice/<stem>-aligned.wav`.
+ALBUM = (("ALBUM band (no drums)", "no_drums"), ("ALBUM drums", "drums"),
+         ("ALBUM full mix", "original"))
+
 DEFAULT_TRACKS: tuple[TrackSpec, ...] = (
     TrackSpec("STICKS", -3.0, 0.0, (250, 210, 120), role="sticks"),
     TrackSpec("CLICK", -6.0, 0.0, (250, 190, 60), role="click", muted=True),
     TrackSpec("BACKING", 0.0, 0.0, (120, 200, 160), role="backing"),
     TrackSpec("DRUMS MIDI", 0.0, 0.0, (120, 180, 255), role="drums"),
-    # The one reference that is already *on* the grid: practice/align.yaml warped
-    # it there, so it needs no anchor shift and does not drift away from the
-    # click. It is the track to un-mute when judging the new drums in context.
-    TrackSpec("REF aligned", -6.0, 0.0, (110, 140, 110), role="reference",
-              muted=True),
-    TrackSpec("REF drums", -6.0, 0.0, (110, 110, 110), role="reference", muted=True),
-    TrackSpec("REF bass", -6.0, 0.0, (110, 110, 110), role="reference", muted=True),
-    TrackSpec("REF other", -6.0, 0.0, (110, 110, 110), role="reference", muted=True),
-    TrackSpec("REF vocals", -6.0, 0.0, (110, 110, 110), role="reference", muted=True),
-    TrackSpec("REF mix", -6.0, 0.0, (150, 110, 110), role="reference", muted=True),
+    # The album, stretched onto the grid by `practice/align.yaml`, and nothing that is not:
+    # a track on the recording's own clock drifts from the click, and whoever unmutes it hears a
+    # fault that is not there (Paolo, 2026-12-29).
+    *(TrackSpec(name, -6.0, 0.0, (110, 140, 110), role="reference", muted=True)
+      for name, _stem in ALBUM),
     TrackSpec("GX-100 MIDI", 0.0, 0.0, (180, 250, 140), role="gx100"),
 )
 
@@ -182,33 +181,12 @@ def build_song_script(
         script.add("MIDI", "GX-100 MIDI", as_path(gx100_midi), timeline.count_in_seconds)
 
     if include_reference:
-        # The reference audio starts wherever the recording starts, which is not
-        # bar 1: the band counted themselves in, or the engineer left a moment of
-        # air. Placing these at count_in_seconds puts the *file's* start on bar 1
-        # and every reference plays late by the anchor — which reads as "the click
-        # does not line up with the mix" and makes the whole project untrustworthy
-        # exactly when you are trying to check timing. So shift by the measured
-        # anchor from practice/align.yaml when there is one.
-        anchor = song.align_anchor() or 0.0
-        # `rambass align --warp` already put this one on the grid, so it goes at
-        # the count-in with the drums and gets *no* anchor shift. Shifting it too
-        # would undo the warp, and the symptom — a double offset — reads as "the
-        # warp does not work" rather than as a placement bug.
-        for stem in ("no_drums", "drums", "bass", "other", "vocals"):
+        # Already on the grid, so at the count-in with the drums and with *no* anchor shift:
+        # shifting it would undo the warp.
+        for name, stem in ALBUM:
             aligned = song.path("practice", f"{stem}-aligned.wav")
             if aligned.exists():
-                script.add("ITEM", "REF aligned", as_path(aligned),
-                           timeline.count_in_seconds)
-                break
-        for stem in ("drums", "bass", "other", "vocals"):
-            path = song.stem_path(stem)
-            if path:
-                script.add("ITEM", f"REF {stem}", as_path(path),
-                           timeline.count_in_seconds - anchor)
-        source = song.source_path()
-        if source:
-            script.add("ITEM", "REF mix", as_path(source),
-                       timeline.count_in_seconds - anchor)
+                script.add("ITEM", name, as_path(aligned), timeline.count_in_seconds)
 
     # Section markers, and a region per section so the arrangement is navigable
     # with the region playlist during rehearsal.

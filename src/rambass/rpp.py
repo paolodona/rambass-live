@@ -25,7 +25,7 @@ from pathlib import Path
 
 from .manifest import Song
 from .project import ProjectError
-from .reaper import build_song_script, song_artifacts
+from .reaper import ALBUM, build_song_script, song_artifacts
 from .songfiles import AUDIO, IMAGES, VIDEO
 
 #: "RAMB", the first part of every id the app gives out.
@@ -58,7 +58,7 @@ class Item:
     offset: float = 0.0
     #: Semitones, done by Reaper: the file keeps the pitch of the record.
     pitch: int = 0
-    #: Which one it is, on a track that has more than one.
+    #: Part of the item's id; an item keeps the one it was first given.
     role: str = ""
 
 
@@ -83,13 +83,13 @@ class Wanted:
 
 SOURCES = {".wav": "WAVE", ".aif": "WAVE", ".aiff": "WAVE", ".mp3": "MP3", ".flac": "FLAC",
            ".ogg": "VORBIS", **dict.fromkeys(VIDEO | IMAGES | {".m4a"}, "VIDEO")}
-#: The track of the script route that the original recording goes on here.
-ORIGINAL = "REF aligned"
-#: Its drums, on a track of their own: two items one over the other look like one in Reaper,
-#: so the drums could not be muted to hear the new ones with the band.
-ORIGINAL_DRUMS = "REF aligned drums"
-#: A name the app used to give a track; a project that still has it gets the new one.
-OLD_NAMES = ("ORIGINAL (on the grid)",)
+#: What a track's id is made from, where that is not its name. These keep the ids the tracks had
+#: before they were renamed, so a plugin or a level on one stays.
+KEYS = {"ALBUM band (no drums)": "REF aligned", "ALBUM drums": "REF aligned drums",
+        "ALBUM full mix": "REF mix"}
+#: Names the app used to give; a project that still has one gets the new one.
+OLD_NAMES = ("ORIGINAL (on the grid)", "ORIGINAL band (on the grid)",
+             "ORIGINAL drums (on the grid)", "REF mix")
 PART_COLOR = (120, 200, 160)
 
 
@@ -115,10 +115,8 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
     for record in script.records:
         if record[0] == "TRACK":
             _kind, name, volume, _pan, color = record
-            track = Track(name, name, float(volume), tuple(map(int, color.split(","))),
-                          name in muted)
-            if name == ORIGINAL:
-                track = replace(track, name="ORIGINAL band (on the grid)")
+            track = Track(KEYS.get(name, name), name, float(volume),
+                          tuple(map(int, color.split(","))), name in muted)
             if name == "BACKING" and own_drums:
                 # The finished stereo file already has these drums and these parts in it.
                 track = replace(track, name="BOUNCE (finished mix)", muted=True)
@@ -126,14 +124,11 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
                 # Plain sticks until the band has made its own (`Song.own_count_in_path`).
                 track = replace(track, name="COUNT-IN")
             out.tracks.append(track)
-            if name == ORIGINAL:
-                out.tracks.append(replace(track, key=ORIGINAL_DRUMS,
-                                          name="ORIGINAL drums (on the grid)"))
             if name == "BACKING":
                 out.tracks += [Track(key, path.stem, color=PART_COLOR,
                                      muted=not (own_drums and key.startswith("render/")))
                                for key, path in parts]
-        elif record[0] in ("ITEM", "MIDI") and record[1] != ORIGINAL:
+        elif record[0] in ("ITEM", "MIDI") and record[1] not in KEYS:
             _add(out, record[1], Path(record[2]), float(record[3]), place, length)
         elif record[0] == "MARKER":
             out.markers.append(Marker(float(record[1]), record[2]))
@@ -141,7 +136,7 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
             out.markers.append(Marker(float(record[1]), record[3], float(record[2])))
     for key, path in parts:
         _add(out, key, path, start, place, length)
-    _original(out, song, start, place, length)
+    _album(out, song, start, place, length)
     out.tracks.append(Track("VIDEO", "VIDEO", color=(200, 160, 240)))
     if screen := found.get("screen"):
         whole = start + song.timeline().bar_beat_to_seconds(song.total_bars() + 1, 1.0)
@@ -150,23 +145,24 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
     return out
 
 
-def _original(out: Wanted, song: Song, start: float, place: Callable[[Path], str],
-              length: Callable[[Path], float | None]) -> None:
-    """The record, stretched onto the grid, at the pitch of the gig: its band and its drums, a
-    track each, so muting the drums leaves the band alone to hear the new drums with. Drums are
-    never shifted (`hosted/pitch.py`)."""
+def _album(out: Wanted, song: Song, start: float, place: Callable[[Path], str],
+           length: Callable[[Path], float | None]) -> None:
+    """The album, stretched onto the grid: its band, its drums and the whole of it, a track each,
+    so muting the drums leaves the band alone to hear the new drums with. What has guitars in it
+    is moved to the pitch of the gig; drums alone are never shifted (`hosted/pitch.py`)."""
     shift = song.pitch_shift() or 0
-    for track, role, what, pitch in ((ORIGINAL, "no_drums", "band", shift),
-                                     (ORIGINAL_DRUMS, "drums", "drums", 0)):
-        path = song.path("practice", f"{role}-aligned.wav")
+    for name, stem in ALBUM:
+        path = song.path("practice", f"{stem}-aligned.wav")
         if not path.is_file():
             continue
         before = len(out.items)
-        _add(out, track, path, start, place, length)
+        _add(out, KEYS[name], path, start, place, length)
         if len(out.items) > before:
+            pitch = 0 if stem == "drums" else shift
             moved = f" ({pitch:+d} semitone{'' if abs(pitch) == 1 else 's'})" if pitch else ""
-            out.items[-1] = replace(out.items[-1], name=f"Original {what}{moved}", pitch=pitch,
-                                    role=role)
+            what = {"no_drums": "band", "drums": "drums", "original": "full mix"}[stem]
+            out.items[-1] = replace(out.items[-1], name=f"Album {what}{moved}", pitch=pitch,
+                                    role="" if stem == "original" else stem)
 
 
 def _parts(song: Song, base: Path | None) -> list[tuple[str, Path]]:
@@ -366,7 +362,17 @@ def _markers(root: Block, want: Wanted) -> None:
     root.body = kept[:at] + new + kept[at:]
 
 
+def _fixed(root: Block) -> bool:
+    """Has somebody set up sends or folders? Reaper names a send's source by its place among the
+    tracks and a folder is a run of them, so then no track may move: new ones go at the end and
+    old ones are emptied, not removed."""
+    return any(isinstance(x, str) and (x.startswith("AUXRECV ") or
+                                       x.startswith("ISBUS ") and x != "ISBUS 0 0")
+               for t in root.blocks("TRACK") for x in t.body)
+
+
 def _tracks(root: Block, want: Wanted) -> None:
+    fixed = _fixed(root)
     by_id = {_guid(t): t for t in root.blocks("TRACK")}
     ids = {make_id(want.ref, "track", t.key): t for t in want.tracks}
     after: Block | None = None
@@ -375,7 +381,9 @@ def _tracks(root: Block, want: Wanted) -> None:
         if track is None:
             track = _new_track(guid, spec)
             tracks = root.blocks("TRACK")
-            if after is not None:
+            if fixed:
+                at = _where(root, tracks[-1]) + 1
+            elif after is not None:
                 at = _where(root, after) + 1
             else:
                 at = _where(root, tracks[0]) if tracks else len(root.body)
@@ -387,7 +395,7 @@ def _tracks(root: Block, want: Wanted) -> None:
     for guid, track in by_id.items():  # a part that was taken away
         if guid.startswith(OURS) and guid not in ids:
             _items(track, None, want)
-            if not track.blocks("ITEM") and not track.blocks("FXCHAIN"):
+            if not (fixed or track.blocks("ITEM") or track.blocks("FXCHAIN")):
                 del root.body[_where(root, track)]
 
 
@@ -418,8 +426,10 @@ def _items(track: Block, spec: Track | None, want: Wanted) -> None:
         if isinstance(x, Block) and x.tag == "ITEM" and x.get("IGUID").startswith(OURS):
             item = wanted_items.pop(x.get("IGUID"), None)
             if item is None:
-                continue
-            _refresh(x, item, want)
+                if all(map(_app_take, _takes(x))):
+                    continue
+            else:
+                _refresh(x, item, want)
         body.append(x)
     for guid, item in wanted_items.items():
         block = Block("<ITEM", [
@@ -432,23 +442,51 @@ def _items(track: Block, spec: Track | None, want: Wanted) -> None:
     track.body = body
 
 
+def _takes(item: Block) -> list[list[str | Block]]:
+    """The body of an item cut at every ``TAKE`` line: Reaper starts each further take with one.
+    The first piece also holds what belongs to the item."""
+    pieces: list[list[str | Block]] = [[]]
+    for x in item.body:
+        if isinstance(x, str) and (x == "TAKE" or x.startswith("TAKE ")):
+            pieces.append([])
+        pieces[-1].append(x)
+    return pieces
+
+
+def _app_take(piece: list[str | Block]) -> bool:
+    guid = Block("<TAKE", piece).get("GUID")
+    return guid == "{}" or guid.startswith(OURS)  # {} is one that is being made
+
+
 def _refresh(block: Block, item: Item, want: Wanted) -> None:
+    """Write the app's take of *block* again, if what the app wants has changed. Takes recorded
+    onto the item are a person's; an item cropped to one of those is left alone altogether."""
+    takes = _takes(block)
+    mine = next((i for i, piece in enumerate(takes) if _app_take(piece)), None)
+    if mine is None:
+        return
+    take = Block(block.head, takes[mine])
     # The digest leaves the drawing of the ids out and everything the app decides in.
     guid = make_id(want.ref, "take", item)
-    if block.get("GUID") == guid:
+    if take.get("GUID") == guid:
         return
-    block.put("POSITION", _num(item.position))
-    block.put("LENGTH", _num(item.length))
-    block.put("NAME", quote(item.name))
-    block.put("SOFFS", _num(item.offset))
-    rate = block.get("PLAYRATE").split()
+    whole = Block(block.head, takes[0])  # position and length are the item's, whichever take
+    whole.put("POSITION", _num(item.position))
+    whole.put("LENGTH", _num(item.length))
+    take.put("NAME", quote(item.name))
+    take.put("SOFFS", _num(item.offset))
+    rate = take.get("PLAYRATE").split()
     rate[2] = str(item.pitch)
-    block.put("PLAYRATE", " ".join(rate))
-    block.put("GUID", guid)
+    take.put("PLAYRATE", " ".join(rate))
+    take.put("GUID", guid)
     source = Block(f"<SOURCE {item.source}",
                    list(item.midi) if item.midi else [f"FILE {quote(item.file)}"])
-    block.body = [x for x in block.body if not (isinstance(x, Block) and x.tag == "SOURCE")]
-    block.body.append(source)
+    at = next((i for i, x in enumerate(take.body) if isinstance(x, Block) and x.tag == "SOURCE"),
+              len(take.body))
+    take.body = [x for x in take.body if not (isinstance(x, Block) and x.tag == "SOURCE")]
+    take.body.insert(at, source)
+    takes[mine] = take.body
+    block.body = [x for piece in takes for x in piece]
 
 
 def _num(value: float) -> str:
