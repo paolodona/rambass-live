@@ -85,6 +85,11 @@ SOURCES = {".wav": "WAVE", ".aif": "WAVE", ".aiff": "WAVE", ".mp3": "MP3", ".fla
            ".ogg": "VORBIS", **dict.fromkeys(VIDEO | IMAGES | {".m4a"}, "VIDEO")}
 #: The track of the script route that the original recording goes on here.
 ORIGINAL = "REF aligned"
+#: Its drums, on a track of their own: two items one over the other look like one in Reaper,
+#: so the drums could not be muted to hear the new ones with the band.
+ORIGINAL_DRUMS = "REF aligned drums"
+#: A name the app used to give a track; a project that still has it gets the new one.
+OLD_NAMES = ("ORIGINAL (on the grid)",)
 PART_COLOR = (120, 200, 160)
 
 
@@ -113,7 +118,7 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
             track = Track(name, name, float(volume), tuple(map(int, color.split(","))),
                           name in muted)
             if name == ORIGINAL:
-                track = replace(track, name="ORIGINAL (on the grid)")
+                track = replace(track, name="ORIGINAL band (on the grid)")
             if name == "BACKING" and own_drums:
                 # The finished stereo file already has these drums and these parts in it.
                 track = replace(track, name="BOUNCE (finished mix)", muted=True)
@@ -121,6 +126,9 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
                 # Plain sticks until the band has made its own (`Song.own_count_in_path`).
                 track = replace(track, name="COUNT-IN")
             out.tracks.append(track)
+            if name == ORIGINAL:
+                out.tracks.append(replace(track, key=ORIGINAL_DRUMS,
+                                          name="ORIGINAL drums (on the grid)"))
             if name == "BACKING":
                 out.tracks += [Track(key, path.stem, color=PART_COLOR,
                                      muted=not (own_drums and key.startswith("render/")))
@@ -144,16 +152,17 @@ def wanted(song: Song, *, ref: str, place: Callable[[Path], str],
 
 def _original(out: Wanted, song: Song, start: float, place: Callable[[Path], str],
               length: Callable[[Path], float | None]) -> None:
-    """The record, stretched onto the grid, at the pitch of the gig: its band and its drums, one
-    over the other on one track. Two items because drums are never shifted (`hosted/pitch.py`),
-    and so that muting one leaves the band alone to hear the new drums with."""
+    """The record, stretched onto the grid, at the pitch of the gig: its band and its drums, a
+    track each, so muting the drums leaves the band alone to hear the new drums with. Drums are
+    never shifted (`hosted/pitch.py`)."""
     shift = song.pitch_shift() or 0
-    for role, what, pitch in (("no_drums", "band", shift), ("drums", "drums", 0)):
+    for track, role, what, pitch in ((ORIGINAL, "no_drums", "band", shift),
+                                     (ORIGINAL_DRUMS, "drums", "drums", 0)):
         path = song.path("practice", f"{role}-aligned.wav")
         if not path.is_file():
             continue
         before = len(out.items)
-        _add(out, ORIGINAL, path, start, place, length)
+        _add(out, track, path, start, place, length)
         if len(out.items) > before:
             moved = f" ({pitch:+d} semitone{'' if abs(pitch) == 1 else 's'})" if pitch else ""
             out.items[-1] = replace(out.items[-1], name=f"Original {what}{moved}", pitch=pitch,
@@ -371,6 +380,8 @@ def _tracks(root: Block, want: Wanted) -> None:
             else:
                 at = _where(root, tracks[0]) if tracks else len(root.body)
             root.body.insert(at, track)
+        elif track.get("NAME") in map(quote, OLD_NAMES):
+            track.put("NAME", quote(spec.name))
         after = track
         _items(track, spec, want)
     for guid, track in by_id.items():  # a part that was taken away

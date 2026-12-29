@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import shutil
 import wave
+from dataclasses import replace
 
 import pytest
 
@@ -187,6 +188,8 @@ def test_tempo_and_sections_follow_the_song(full):
 
 
 def test_the_original_is_on_the_grid_at_the_pitch_of_the_gig_and_muted(full):
+    """Band and drums on a track each: one over the other on one track, Reaper shows one item
+    and there is nothing to mute (Paolo, 2026-12-29)."""
     song = load_song(full.dir)
     song.key, song.recording_key = "Dm", "Ebm"
     save_song(song, song.dir)
@@ -194,20 +197,39 @@ def test_the_original_is_on_the_grid_at_the_pitch_of_the_gig_and_muted(full):
     for name in ("no_drums", "drums"):
         sound(full.path("practice", f"{name}-aligned.wav"), 60)
 
-    def original(text):
-        found = next(t for t in parse(text).blocks("TRACK") if "ORIGINAL" in t.get("NAME"))
-        assert found.get("MUTESOLO")[0] == "1"
-        return [(i.get("NAME"), i.get("POSITION"), i.get("PLAYRATE").split()[1:3])
-                for i in found.blocks("ITEM")]
+    def originals(text):
+        found = [t for t in parse(text).blocks("TRACK") if "ORIGINAL" in t.get("NAME")]
+        assert [t.get("NAME") for t in found] == ['"ORIGINAL band (on the grid)"',
+                                                  '"ORIGINAL drums (on the grid)"']
+        assert all(t.get("MUTESOLO")[0] == "1" for t in found)
+        return [[(i.get("NAME"), i.get("POSITION"), i.get("PLAYRATE").split()[1:3])
+                 for i in t.blocks("ITEM")] for t in found]
 
-    assert original(text) == []
+    assert originals(text) == [[], []]
     text = merge(text, want(full))
-    assert original(text) == [('"Original band (-1 semitone)"', "4", ["1", "-1"]),
-                              ('"Original drums"', "4", ["1", "0"])]  # drums are never shifted
+    assert originals(text) == [[('"Original band (-1 semitone)"', "4", ["1", "-1"])],
+                               [('"Original drums"', "4", ["1", "0"])]]  # never shifted
     assert merge(text, want(full)) == text
     song.recording_key = "Dm"
     save_song(song, song.dir)
-    assert original(merge(text, want(full)))[0] == ('"Original band"', "4", ["1", "0"])
+    assert originals(merge(text, want(full)))[0] == [('"Original band"', "4", ["1", "0"])]
+
+
+def test_a_project_with_both_on_one_track_is_split(full):
+    for name in ("no_drums", "drums"):
+        sound(full.path("practice", f"{name}-aligned.wav"), 60)
+    new = want(full)
+    one = replace(
+        new, tracks=[replace(t, name="ORIGINAL (on the grid)") if t.key == "REF aligned" else t
+                     for t in new.tracks if t.key != "REF aligned drums"],
+        items=[replace(i, track="REF aligned") if i.track == "REF aligned drums" else i
+               for i in new.items])
+    old = merge(None, one)
+    assert len(track(old, "ORIGINAL (on the grid)").items) == 2
+    after = merge(old, new)
+    assert len(track(after, "ORIGINAL band (on the grid)").items) == 1
+    assert len(track(after, "ORIGINAL drums (on the grid)").items) == 1
+    assert after == merge(after, new)
 
 
 def test_a_recording_that_starts_before_the_project_is_cut_not_moved(full):
