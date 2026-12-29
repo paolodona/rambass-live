@@ -325,7 +325,7 @@ One light job at a time. A job reads files at known versions and writes its outp
 | kind | where | makes |
 |---|---|---|
 | `drums_rebuild` | server | `midi/drums-restored.mid` (and consolidated) from `song.yaml` |
-| `count_in` | server | `render/sticks.wav`, `render/click.wav` |
+| `count_in` | server | `render/sticks.wav`, `render/click.wav`. The click is also made again by itself, on a change to the tempo, bars or count-in and at start-up (`{"only": "click"}`), but never one somebody uploaded |
 | `title_card` | server | `video/<slug>-card.png` |
 | `pedal_midi` | server | `midi/gx100.mid` |
 | `align_fit` | server | `practice/align.yaml`: the beats of the recording, from the drum stem and, where the drums are silent, the band's (`beats.fit_song`, as `rambass align --fit`). `{"replace": true}` measures over a map changed by hand |

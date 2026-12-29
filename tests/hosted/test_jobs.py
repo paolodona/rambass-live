@@ -334,3 +334,52 @@ def test_a_damaged_recording(client, songs):
     client.app.state.peaks.measure = broken
     got = client.get(f"{API}/songs/{MANLIO}/peaks?path=render/manlio.wav")
     assert (got.status_code, got.json()["error"]) == (422, "peaks_failed")
+
+
+# ── the click keeps itself current ───────────────────────────────────────
+def with_a_click(client, jobs, store):
+    finished(client, jobs, begin(client, "count_in").json()["id"])
+    return store.version(MANLIO, "render/click.wav")
+
+
+def seconds(store, path):
+    with wave.open(str(store.path(MANLIO, path))) as made:
+        return made.getnframes() / made.getframerate()
+
+
+def test_a_new_tempo_remakes_the_click_by_itself(client, jobs, store):
+    """Paolo, 2026-12-29: the click stayed at 116.03 after the song went to 116, and drifts from
+    the first bar on. Only the click: the sticks are the Reaper project's to keep."""
+    old = with_a_click(client, jobs, store)
+    before = seconds(store, "render/click.wav")
+    rename(store, bpm=120.0)
+    assert jobs.wait_idle()
+    assert store.version(MANLIO, "render/click.wav") != old
+    assert seconds(store, "render/click.wav") < before
+
+
+def test_a_click_somebody_uploaded_is_never_replaced(client, jobs, store):
+    with_a_click(client, jobs, store)
+    mine = store.path(MANLIO, "render/click.wav").read_bytes()[:-4000]
+    store.write(MANLIO, "render/click.wav", mine, author="B",
+                base_version=store.version(MANLIO, "render/click.wav"))
+    rename(store, bpm=120.0)
+    assert jobs.wait_idle()
+    assert store.path(MANLIO, "render/click.wav").read_bytes() == mine
+
+
+def test_a_click_that_fell_behind_is_remade_when_the_site_starts(client, jobs, store,
+                                                                 monkeypatch):
+    old = with_a_click(client, jobs, store)
+    monkeypatch.setattr(jobs_module, "WATCHERS", [])
+    rename(store, bpm=120.0)
+    assert jobs.wait_idle() and store.version(MANLIO, "render/click.wav") == old
+    jobs.start()
+    assert jobs.wait_idle()
+    assert store.version(MANLIO, "render/click.wav") != old
+
+
+def test_no_click_is_made_where_there_was_none(client, jobs, store):
+    rename(store, bpm=120.0)
+    assert jobs.wait_idle()
+    assert store.version(MANLIO, "render/click.wav") is None

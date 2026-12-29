@@ -750,9 +750,11 @@ def make_count_in(run: JobRun) -> str:
     of a guessed length would stop in the middle of the song."""
     song = run.work()
     timeline = song.timeline()
-    made = ["render/sticks.wav"]
-    _write_wav(song.path(made[0]), render_sticks(timeline, sample_rate=RATE))
-    run.progress(0.3, "The sticks are ready. Making the click for the rehearsal.")
+    made = []
+    if run.params.get("only") != "click":
+        made.append("render/sticks.wav")
+        _write_wav(song.path(made[0]), render_sticks(timeline, sample_rate=RATE))
+        run.progress(0.3, "The sticks are ready. Making the click for the rehearsal.")
     if song.length_known:
         click = song.path("render/click.wav")
         _write_wav(click, render_click(timeline, song.bars, sample_rate=RATE, accent_downbeat=bool(
@@ -762,6 +764,37 @@ def make_count_in(run: JobRun) -> str:
     run.save(song, *made)
     return ("The count-in and the rehearsal click are ready." if song.length_known else
             "The count-in is ready. For a rehearsal click, fill in how many bars the song has.")
+
+
+def keep_click_current(jobs: Jobs, ref: str, author: str) -> None:
+    """Make the click again when the tempo, the bars or the count-in moved under it: an old one
+    starts right and drifts further off with every bar. Only one a command made and nobody has
+    replaced since (`provenance`), and only the click: sticks somebody uploaded must stay, and the
+    site's own are the Reaper project's to keep (`reaper_jobs._dummy`)."""
+    try:
+        entry = provenance.verdict(jobs.store.song(*ref.split("/")), "render/click.wav")
+        if entry is None or entry.state != "stale":
+            return
+        if any(r.kind == "count_in" and r.state in OPEN for r in jobs.of_song(ref)):
+            return  # it starts over by itself when the song changes under it
+        with contextlib.suppress(ApiError):
+            jobs.enqueue(ref, "count_in", {"only": "click"}, author or "The site")
+    except (ApiError, ProjectError, OSError, ValueError):
+        log.exception("%s: the click was not made again", ref)
+
+
+def _click_follows(jobs: Jobs, row: FileVersion) -> None:
+    if row.path == MANIFEST_NAME and row.ref in jobs.store.refs():
+        keep_click_current(jobs, row.ref, row.author)
+
+
+def _clicks_at_start(jobs: Jobs) -> None:
+    for ref in jobs.store.refs():
+        keep_click_current(jobs, ref, "The site")
+
+
+WATCHERS.append(_click_follows)
+AT_START.append(_clicks_at_start)
 
 
 def _write_wav(path: Path, samples: np.ndarray) -> None:
