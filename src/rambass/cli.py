@@ -1444,7 +1444,7 @@ def cmd_drums_consolidate(args: argparse.Namespace) -> int:
             unit_bars=args.unit_bars,
             stop_beats=args.stop_beats,
             phantom_snare_velocity=args.phantom_snare_velocity,
-        ))
+        ), keep=song.drum_keep)
 
         _say(f"   {'section':<16}{'spans':>6}{'reps':>6}{'unit':>6}"
              f"{'hits':>12}{'agree':>7}")

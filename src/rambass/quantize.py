@@ -12,7 +12,7 @@ after tweaking one setting does not reshuffle the whole song.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .midiio import DrumPerformance, Hit
 from .timeline import Timeline
@@ -524,6 +524,7 @@ def consolidate(
     sections,
     *,
     settings: ConsolidateSettings | None = None,
+    keep=(),
 ) -> tuple[DrumPerformance, dict]:
     """Replace each section with the pattern its repetitions agree on.
 
@@ -571,6 +572,12 @@ def consolidate(
     :data:`PHANTOM_FLOOR_INSTRUMENTS`, which is one instrument long for reasons
     that were measured.
 
+    **A bar number in *keep* is left as it was played**: it has no vote and nothing is stamped
+    into it. That is how a fill, or a bar somebody already has right, survives evening out. The
+    section still counts it towards :attr:`ConsolidateSettings.min_repeats`, so keeping a fill in
+    a four-bar section does not stop the other three being voted on -- but not below three, where
+    a vote can only be unanimity.
+
     **This deliberately removes the fills**, which is why Stage 7 says to put
     them back by hand rather than repair them: a fill is by definition the bar
     that does not repeat, so no threshold can keep it and be doing its job.
@@ -606,6 +613,12 @@ def consolidate(
         span = SectionSpan.of(item)
         grouped.setdefault(span.name, []).append(span)
 
+    held = [(timeline.bar_beat_to_seconds(bar, 1.0), timeline.bar_beat_to_seconds(bar + 1, 1.0))
+            for bar in sorted(set(keep))]
+
+    def is_kept(time: float) -> bool:
+        return any(lo - 1e-9 <= time < hi - 1e-9 for lo, hi in held)
+
     claimed: list[tuple[float, float]] = []
     produced: list[Hit] = []
 
@@ -614,7 +627,8 @@ def consolidate(
                     timeline.bar_beat_to_seconds(s.end_bar, s.end_beat))
                    for s in group]
         inside = [h for h in performance.hits
-                  if any(lo - 1e-9 <= h.time < hi - 1e-9 for lo, hi in extents)]
+                  if any(lo - 1e-9 <= h.time < hi - 1e-9 for lo, hi in extents)
+                  and not is_kept(h.time)]
         entry: dict = {"name": name, "spans": len(group),
                        "bars": (group[0].start_bar, group[0].end_bar),
                        "hits_before": len(inside)}
@@ -623,8 +637,14 @@ def consolidate(
         for unit in ((settings.unit_bars,) if settings.unit_bars else (1, 2)):
             reps = [rep for span in group
                     for rep in _repetitions(timeline, span, unit, settings.subdivision)]
-            if len(reps) < max(settings.min_repeats, 2):
+            voting = [replace(rep, eligible=tuple(e and not is_kept(g) for g, e in
+                                                  zip(rep.grid, rep.eligible, strict=True)))
+                      for rep in reps] if held else reps
+            voting = [rep for rep in voting if any(rep.eligible)]
+            if len(reps) < max(settings.min_repeats, 2) or (len(voting) < len(reps)
+                                                           and len(voting) < 3):
                 continue
+            reps = voting
             hits, coverage, demoted = _vote(reps, inside, settings)
             score = coverage - (settings.unit_margin if unit > 1 else 0.0)
             if best is None or score > best[0]:
@@ -694,7 +714,8 @@ def consolidate(
         report["sections"].append(entry)
 
     kept = [h for h in performance.hits
-            if not any(lo - 1e-9 <= h.time < hi - 1e-9 for lo, hi in claimed)]
+            if is_kept(h.time)
+            or not any(lo - 1e-9 <= h.time < hi - 1e-9 for lo, hi in claimed)]
     report["untouched"] += len(kept)
     hits = sorted(kept + produced, key=lambda h: (h.time, h.instrument))
     report["hits_after"] = len(hits)

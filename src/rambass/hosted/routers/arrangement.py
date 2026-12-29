@@ -34,7 +34,7 @@ from ..deps import CurrentUser, Db, StoreDep, require_same_origin
 from ..errors import ApiError
 from ..page import ref_of, song_page
 from ..store import Store, StoreError
-from .songs import SongDep
+from .songs import SongDep, drums_follow
 
 log = logging.getLogger("live.arrangement")
 router = APIRouter(prefix="/songs/{album}/{folder}", tags=["arrangement"],
@@ -124,7 +124,10 @@ def put_sections(request: Request, body: Sections, song: SongDep, store: StoreDe
     def edit(song: Song) -> None:
         song.sections = _placed(song, body.sections)
 
-    return _save(request, song, store, db, user, edit, body.base_version, "Sections")
+    page = _save(request, song, store, db, user, edit, body.base_version, "Sections")
+    # The drum part is built section by section, so it is made again without being asked.
+    remaking = drums_follow(request, store, ref_of(song), song, user.name)
+    return {**page, "remaking": ["drums"] if remaking else []}
 
 
 def _save(request: Request, song: Song, store: Store, db: Db, user: CurrentUser, edit,

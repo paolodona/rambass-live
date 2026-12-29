@@ -405,3 +405,31 @@ def test_a_dropped_floor_snare_is_not_counted_as_untouched():
     out, report = consolidate(DrumPerformance(hits, TIMELINE), [("break", 1, 3)])
     assert report["hits_after"] == 1 == len(out.hits)
     assert report["untouched"] == 1
+
+
+def test_a_kept_bar_is_left_as_it_was_played():
+    """Paolo: evening out must not lose the fills and the bars already right."""
+    hits = [h for h in backbeat(1, 8) if not bar(4) <= h.time < bar(5)]
+    fill = [Hit("tom_mid", bar(4) + i * 0.5, 90) for i in range(4)]
+    out, report = consolidate(DrumPerformance(hits + fill, Timeline(bpm=120)),
+                              [("verse", 1, 9)], keep=[4])
+    assert [h for h in out.hits if bar(4) <= h.time < bar(5)] == fill
+    assert not any(h.instrument == "tom_mid" for h in out.hits if h.time >= bar(5))
+    assert report["sections"][0]["hits_before"] == len(hits)
+
+
+def test_a_kept_bar_has_no_vote():
+    hits = backbeat(1, 4) + [Hit("crash", bar(n), 100) for n in (1, 2)]
+    out, _ = consolidate(DrumPerformance(hits, Timeline(bpm=120)), [("verse", 1, 5)], keep=[1])
+    # The crash is in one of the three voting bars: not the pattern. Bar 1 keeps its own.
+    assert [h.time for h in out.hits if h.instrument == "crash"] == [bar(1)]
+
+
+def test_keeping_a_fill_does_not_stop_a_four_bar_section_being_voted_on():
+    hits = [h for h in backbeat(1, 4) if h.time != bar(2)]
+    _, report = consolidate(DrumPerformance(hits, Timeline(bpm=120)), [("verse", 1, 5)],
+                            keep=[4])
+    assert "skipped" not in report["sections"][0]
+    _, report = consolidate(DrumPerformance(hits, Timeline(bpm=120)), [("verse", 1, 5)],
+                            keep=[3, 4])
+    assert report["sections"][0]["skipped"]  # two bars can only agree or not

@@ -211,7 +211,8 @@ def _clean(song: Song, performance: DrumPerformance) -> DrumPerformance:
 def _consolidate(song: Song, performance: DrumPerformance) -> DrumPerformance:
     settings = ConsolidateSettings(subdivision=song.drum_subdivision, threshold=0.55, unit_bars=0,
                                    stop_beats=1.25, phantom_snare_velocity=50)
-    return consolidate(performance, song.consolidation_spans(), settings=settings)[0]
+    return consolidate(performance, song.consolidation_spans(), settings=settings,
+                       keep=song.drum_keep)[0]
 
 
 def _restore(song: Song, performance: DrumPerformance) -> tuple[DrumPerformance, dict]:

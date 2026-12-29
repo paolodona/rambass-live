@@ -177,11 +177,11 @@ def restore(request: Request, album: str, folder: str, body: Restore, store: Sto
     made again when it is not what the song says now."""
     ref = f"{album}/{folder}"
     row = store.restore(ref, body.version_id, author=user.name)
-    remaking = row.path == "song.yaml" and _drums_follow(request, store, ref, before, user.name)
+    remaking = row.path == "song.yaml" and drums_follow(request, store, ref, before, user.name)
     return {**version_shape(row), "remaking": ["drums"] if remaking else []}
 
 
-def _drums_follow(request: Request, store: Store, ref: str, before: Song, author: str) -> bool:
+def drums_follow(request: Request, store: Store, ref: str, before: Song, author: str) -> bool:
     after = store.song(*ref.split("/"))
     if after.drums_origin in ("a-cappella", "backing-track"):
         return False

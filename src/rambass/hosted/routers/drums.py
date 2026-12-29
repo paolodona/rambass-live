@@ -201,6 +201,7 @@ def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: d
             "backbeat": section.backbeat if section else "",
             "bars": [{"bar": bar, "start": round(timeline.bar_beat_to_seconds(bar), 5),
                       "beats": timeline.time_signature_at(bar)[0],
+                      "keep": bar in song.drum_keep,
                       "beat_seconds": round(timeline.bar_beat_to_seconds(bar, 2)
                                             - timeline.bar_beat_to_seconds(bar), 6)}
                      for bar in range(lo[0], last + 1)],
@@ -399,6 +400,29 @@ def put_edits(body: Edits, store: StoreDep, user: CurrentUser, song: Song = OwnP
         if keep and notes_payload(ledger.notes) != before:
             save_ledger(store, song, ref, ledger, author=user.name, note="Drum corrections")
         return _show(store, song, bar1)
+
+
+class Keep(BaseModel):
+    base_version: str
+    bar: int = Field(ge=1, le=2000)
+    keep: bool
+
+
+@router.put("/keep")
+def put_keep(body: Keep, store: StoreDep, user: CurrentUser, song: Song = OwnPart,
+             bar1: Bar1 = None) -> dict:
+    """Leave a bar as it was played when the sections are evened out, or stop doing so."""
+    ref = ref_of(song)
+
+    def change(song: Song) -> None:
+        others = set(song.drum_keep) - {body.bar}
+        song.drum_keep = sorted(others | {body.bar} if body.keep else others)
+
+    with store.lock(ref):
+        store.edit_song(ref, change, author=user.name, base_version=body.base_version,
+                        note="Drum part: a bar kept as played" if body.keep
+                        else "Drum part: a bar no longer kept as played")
+        return _show(store, store.song(*ref.split("/")), bar1)
 
 
 def _what(edits: list[Edit], sections: list) -> str:

@@ -419,7 +419,7 @@ export function byEar(first, firstCtx) {
       if (firstBad) { touched(); panel.querySelector(`#name-${firstBad.id}`)?.focus(); return; }
       act(saveButton, slot, async () => {
         const page = await ctx.api(`${songPath(ref)}/sections`, { method: 'PUT', json: { base_version: song.version, sections: R.toSend(rows) } });
-        ctx.drafts.clear(sectionsKey(ref)); st.notice = ''; take(page); toast('Sections saved'); await ctx.refresh();
+        ctx.drafts.clear(sectionsKey(ref)); st.notice = ''; take(page); toast(page.remaking?.length ? 'Sections saved. The drum part is being made again.' : 'Sections saved'); await ctx.refresh();
       }, { kept: 'Your sections are still here.', onReload: ctx.refresh });
     } });
     const foot = h('div', { class: 'ear-foot' });

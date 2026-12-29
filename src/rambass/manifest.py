@@ -494,6 +494,9 @@ class Song:
     #: :class:`~rambass.restore.Addition` / :class:`~rambass.restore.Removal`.
     drum_additions: list = field(default_factory=list)
     drum_removals: list = field(default_factory=list)
+    #: Musical bars that evening out the sections leaves as they were played: fills, and bars
+    #: somebody already has right.
+    drum_keep: list = field(default_factory=list)
     source_audio: str = ""
     source_url: str = ""      # where the original came from (Drive link, etc.)
     backing_track: str = ""   # a finished base, relative to render/
@@ -578,6 +581,7 @@ class Song:
             drum_downbeat_boost=int(drums.get("downbeat_boost", 0) or 0),
             drum_additions=[Addition.from_dict(a)
                             for a in _as_list(drums.get("additions"))],
+            drum_keep=sorted({int(bar) for bar in drums.get("keep", []) or []}),
             drum_removals=[Removal.from_dict(r)
                            for r in _as_list(drums.get("removals"))],
             source_audio=str(source.get("audio", "")),
@@ -639,6 +643,7 @@ class Song:
                    if self.drum_additions else {}),
                 **({"removals": [r.to_dict() for r in self.drum_removals]}
                    if self.drum_removals else {}),
+                **({"keep": list(self.drum_keep)} if self.drum_keep else {}),
             },
             "source": {
                 "audio": self.source_audio,

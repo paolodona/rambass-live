@@ -17,9 +17,11 @@ from test_drums_build import SCRATCH, make
 from rambass import provenance
 from rambass.align import AlignMap, Anchor, save_align
 from rambass.audio import ffmpeg_path
+from rambass.drummap import load_drum_map
 from rambass.hosted.drum_edits import read_ledger
 from rambass.hosted.routers import drums as routes
 from rambass.manifest import Addition, Section, load_song, save_song
+from rambass.midiio import read_drum_midi
 from rambass.review import (
     Note,
     add_note,
@@ -555,6 +557,54 @@ def test_add_song_is_not_touched_by_reading(client, song):
     before = {p: p.stat().st_mtime_ns for p in song.dir.rglob("*") if p.is_file()}
     show(client)
     assert before == {p: p.stat().st_mtime_ns for p in song.dir.rglob("*") if p.is_file()}
+
+
+def test_saving_the_sections_makes_the_midi_again_by_itself(client, data_dir):
+    """Paolo: "what is wrong with updating the midi automatically?" -- it waited for a button."""
+    make(data_dir, sections=[Section("intro", 1),
+                             Section("verse", 5, voicing={"hihat_closed": "ride"})])
+    jobs = client.app.state.jobs
+    jobs.enqueue(MANLIO, "drums_rebuild", {}, "Ada")
+    assert jobs.wait_idle(30)
+    page = client.get(f"/api/v1/songs/{MANLIO}").json()
+    saved = client.put(f"/api/v1/songs/{MANLIO}/sections", json={
+        "base_version": page["version"], "sections": [
+            {"name": "intro", "bar": 1, "beat": 1, "was": {"bar": 1, "beat": 1}},
+            {"name": "verse", "bar": 3, "beat": 1, "was": {"bar": 5, "beat": 1}}]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["remaking"] == ["drums"]
+    assert jobs.wait_idle(30)
+    assert show(client)["rebuild"] is False
+
+
+def test_a_bar_can_be_kept_as_played_and_the_midi_follows(client, data_dir):
+    song = make(data_dir, sections=[Section("intro", 1), Section("verse", 5)],
+                drum_additions=[], drum_removals=[])
+    jobs = client.app.state.jobs
+    jobs.enqueue(MANLIO, "drums_rebuild", {"even_out": True}, "Ada")
+    assert jobs.wait_idle(30)
+    start = show(client)
+    # A bar the vote changed: the take there is not what every other bar plays.
+    evened = {k for k in hits(start)}
+    take = read_drum_midi(song.path("midi", "drums-quantized.mid"),
+                          load_drum_map(song.drum_map, None))
+    changed = next(bar for bar in range(5, 16) if
+                   {(round(take.timeline.seconds_to_bar_beat(h.time)[1], 2), h.instrument)
+                    for h in take.hits if take.timeline.seconds_to_bar_beat(h.time)[0] == bar}
+                   != {(round(k[1], 2), k[2]) for k in evened if k[0] == bar})
+    put = client.put(f"{URL}/keep", json={"base_version": start["version"], "bar": changed,
+                                          "keep": True})
+    assert put.status_code == 200, put.text
+    bars = {b["bar"]: b["keep"] for s in put.json()["sections"] for b in s["bars"]}
+    assert bars[changed] is True and sum(bars.values()) == 1
+    assert put.json()["rebuild"] is True
+    assert load_song(song.dir).drum_keep == [changed]
+    stale = client.put(f"{URL}/keep", json={"base_version": start["version"], "bar": 16,
+                                            "keep": True})
+    assert stale.status_code == 409
+    off = client.put(f"{URL}/keep", json={"base_version": put.json()["version"], "bar": changed,
+                                          "keep": False})
+    assert off.json()["rebuild"] is False
 
 
 def test_bringing_back_an_earlier_song_takes_the_drums_along(client, song):

@@ -219,7 +219,7 @@ PIPELINE: tuple[Step, ...] = (
         command="rambass drums consolidate {slug}",
         inputs=("midi/drums-quantized.mid",),
         modules=("quantize", "midiio"),
-        fields=("tempo", "sections", "bars", "drums/map", "drums/subdivision"),
+        fields=("tempo", "sections", "bars", "drums/map", "drums/subdivision", "drums/keep"),
         skip_origins=("a-cappella", "backing-track"),
     ),
     Step(

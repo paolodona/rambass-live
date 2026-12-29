@@ -111,7 +111,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
 
   // the frame's parts; drawn again on their own ---------------------------------------------
   const box = {};
-  for (const name of ['nav', 'play', 'help', 'same', 'hit', 'tools', 'notes', 'foot', 'behind', 'whole']) box[name] = h('div', { class: `dr-${name}` });
+  for (const name of ['nav', 'play', 'help', 'same', 'keep', 'hit', 'tools', 'notes', 'foot', 'behind', 'whole']) box[name] = h('div', { class: `dr-${name}` });
   const slot = h('div', { class: 'slot' });
 
   async function load({ fresh = false } = {}) {
@@ -128,7 +128,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
         else ctx.drafts.clear(draftKey(ref));
         st.at = Math.max(0, page.sections.findIndex((x) => !x.done));
         if (!can('ref')) st.side = 'new';
-        fill(body, box.nav, status, box.behind, box.play, box.help, box.same, grid.el, volumes.el, box.tools, box.notes, box.whole, box.bottom = h('div', { class: 'dr-bottom' }, box.hit, slot, box.foot));
+        fill(body, box.nav, status, box.behind, box.play, box.help, box.same, box.keep, grid.el, volumes.el, box.tools, box.notes, box.whole, box.bottom = h('div', { class: 'dr-bottom' }, box.hit, slot, box.foot));
         whole();
         go(st.at);
       } else st.model.setPage(page);
@@ -242,7 +242,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const studioReady = () => st.page.studio_kit && !st.model.dirty;
 
   // drawing --------------------------------------------------------------------------------
-  function draw() { if (!st.model || !open) return; if (st.studio && !studioReady()) { st.studio = false; } tune(); nav(); same(); grid.draw(); volumes.draw(drumsHere()); hitBox(); tools(); notes(); behind(); foot(); }
+  function draw() { if (!st.model || !open) return; if (st.studio && !studioReady()) { st.studio = false; } tune(); nav(); same(); keeping(); grid.draw(); volumes.draw(drumsHere()); hitBox(); tools(); notes(); behind(); foot(); }
   const redraw = (el, ...what) => keepFocus(el, () => fill(el, ...what));
 
   function nav() {
@@ -378,6 +378,19 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     dialog.append(ask); ask.showModal();
   }
 
+  // bars that evening out leaves alone ------------------------------------------------------
+  function keeping() {
+    if (st.page.start !== 'recording') { fill(box.keep); return; }
+    redraw(box.keep, h('div', { class: 'dr-keepbars', role: 'group', 'aria-label': 'Bars kept as played' },
+      h('span', {}, 'Keep as played'),
+      s().bars.map((b) => h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(Boolean(b.keep)), 'data-focus': `keep-${b.bar}`, title: b.keep ? `Bar ${ruler(b.bar)} is left as it is` : `Leave bar ${ruler(b.bar)} as it is when evening out`, onclick: (e) => act(e.currentTarget, slot, () => keepBar(b.bar, !b.keep), { onReload: () => load() }) }, b.keep ? `✓ ${ruler(b.bar)}` : String(ruler(b.bar))))),
+    h('p', { class: 'quiet' }, 'Tick fills and bars that are right. Evening out the sections does not change them.'));
+  }
+  async function keepBar(bar, keep) {
+    const page = await ctx.api(at('/keep'), { method: 'PUT', json: { base_version: st.page.version, bar, keep } });
+    await took(page); making(); draw();
+  }
+
   // notes --------------------------------------------------------------------------------
   function notes() {
     const here = st.page.notes.filter((n) => n.phase === undefined || n.phase === 'drums').filter((n) => st.model.inSection(s(), n.bar, n.beat || 1));
@@ -476,12 +489,12 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     };
     st.make = jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Make the MIDI file', again: 'Make the MIDI file', params, primary: false, onDone: () => load({ fresh: true }) });
     const even = st.page.can_even_out && jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Even out the sections', again: 'Even out the sections', primary: false, onDone: () => load({ fresh: true }),
-      params: async () => (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too, which you then put back. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
+      params: async () => (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too: tick “Keep as played” on those first. Your saved changes stay. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
     const kit = jobWidget({ ref, kind: 'drums_render', ctx, label: 'Play it on the studio kit', again: 'Play it on the studio kit again', primary: false, onDone: () => load({ fresh: true }) });
     st.jobs.push(st.make, kit); if (even) st.jobs.push(even);
     fill(box.whole, h('details', { class: 'dr-more', open: st.page.rebuild || undefined }, h('summary', {}, 'The whole part'), h('div', { class: 'dr-inside' },
       h('div', { class: 'dr-tool' }, h('h3', {}, 'MIDI file for Reaper'), h('p', { class: 'quiet' }, 'It is made again each time you save.'), st.make.el),
-      even && h('div', { class: 'dr-tool' }, h('h3', {}, 'Repeated bars'), h('p', { class: 'quiet' }, 'Best done once, when all sections are marked and before you fix single hits.'), even.el),
+      even && h('div', { class: 'dr-tool' }, h('h3', {}, 'Repeated bars'), h('p', { class: 'quiet' }, 'Best done once, when all sections are marked and the fills are ticked to keep.'), even.el),
       h('div', { class: 'dr-tool' }, h('h3', {}, 'Studio kit'), h('p', { class: 'quiet' }, "The kit here is a simple one, for finding mistakes. Paolo's computer records the part on the real one after each change; then there is a Studio kit switch next to Play."), kit.el))),
     h('p', { class: 'quiet dr-keys' }, 'On a keyboard: P plays, O changes between original and new part, B is the band, K the click, [ and ] change section, Ctrl+Z undoes. Over the grid, Ctrl and the wheel zoom, Alt and the wheel slide along.'));
   }

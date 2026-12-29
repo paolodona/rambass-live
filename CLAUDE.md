@@ -823,6 +823,13 @@ exactly."* So:
   because a pattern present in 4 of 12 bars is 33% against a 0.55 threshold and
   Stage 6 would delete it and stamp the quiet pattern over the lift.
 
+**A bar can be kept as played** (`drums.keep`, musical bars; ticked on the site's drums page). Evening
+out gives it no vote and stamps nothing into it, so a fill or a bar already right survives (Paolo,
+2026-12-29). Corrections and the sections' `hats`/`voicing` still apply to it. It still counts towards
+`min_repeats`, but a vote never runs on fewer than three bars once something is held back. Saving
+sections on the site now remakes the drum part by itself (`drums_follow`); the *first* evening out is
+still a person's press, and a part changed by hand is never replaced.
+
 **Sections need not start on a bar line, and `consolidate` handles that itself.**
 Paolo: *"with odd timing we will rarely fit into a .1 start of section
 generally"*. Manlio's verse-2 runs from bar 20 beat 3 to bar 28 beat 3 (its
