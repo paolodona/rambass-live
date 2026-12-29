@@ -33,25 +33,30 @@ def test_what_is_not_a_key_is_not_read_as_one(text):
 
 
 def test_tutti_in_fila_goes_down_a_semitone_by_either_route():
-    by_keys = recording_shift(key="Dm", tuning=-2, recording_key="C#m")
+    """Both keys are chord shapes, as the band says them; the tunings say how they sound
+    (Paolo, 2026-12-29: "I always refer to what are the shapes on the guitar")."""
+    by_keys = recording_shift(key="Dm", tuning=-2, recording_key="Dm", recording_tuning=-1)
     by_tunings = recording_shift(key="Dm", tuning=-2, recording_tuning=-1)
     assert by_keys.shift == by_tunings.shift == -1
     assert by_keys.problem == "" and "C#m" in by_keys.why and "Cm" in by_keys.why
-    # Manlio: Em shapes a step down sound Dm, the album (Em shapes in Eb) sounds Ebm.
-    assert recording_shift(key="Em", tuning=-2, recording_key="D#m").shift == -1
-    assert recording_shift(key="Em", tuning=-2, recording_key="Ebm").shift == -1
 
 
-def test_the_keys_win_over_the_tunings():
-    """A recording that was sped up is in no tuning at all; what it sounds is what counts."""
-    assert recording_shift(key="Dm", tuning=-2, recording_key="Dm", recording_tuning=-1).shift == -2
+def test_other_shapes_on_the_record_are_counted():
+    assert recording_shift(key="Dm", tuning=-2, recording_key="Em", recording_tuning=-1).shift == -3
+    assert recording_shift(key="Em", tuning=0, recording_key="Em", recording_tuning=-1).shift == 1
+
+
+def test_shapes_say_nothing_about_the_sound_without_the_tuning_of_the_record():
+    found = recording_shift(key="Dm", tuning=-2, recording_key="Em")
+    assert found.shift is None and found.problem == ""
 
 
 @pytest.mark.parametrize(("recording", "wanted"), [
     ("C", 0), ("Db", -1), ("B", 1), ("G", 5), ("F#", -6), ("Gb", -6), ("F", -5),
 ])
 def test_the_shortest_way_and_a_tritone_goes_down(recording, wanted):
-    assert recording_shift(key="C", tuning=0, recording_key=recording).shift == wanted
+    assert recording_shift(key="C", tuning=0, recording_key=recording,
+                           recording_tuning=0).shift == wanted
 
 
 def test_major_against_minor_is_refused_and_the_tunings_stand_in():
@@ -78,9 +83,9 @@ def test_nothing_said_is_unknown():
 
 
 def test_the_manifest_keeps_it():
-    tutti = song(key="Dm", tuning=-2, recording_key="C#m")
-    assert tutti.recording_key == "C#m" and tutti.pitch_shift() == -1
-    assert Song.from_dict(tutti.to_dict()).recording_key == "C#m"
+    tutti = song(key="Dm", tuning=-2, recording_key="Em", recording_tuning=-1)
+    assert tutti.recording_key == "Em" and tutti.pitch_shift() == -3
+    assert Song.from_dict(tutti.to_dict()).recording_key == "Em"
     assert "recording_key" not in song(key="Dm").to_dict()
     assert song(key="Dm", tuning=-2, recording_tuning=-1).pitch_shift() == -1
     assert song(key="Dm").pitch_shift() is None

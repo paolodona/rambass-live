@@ -34,11 +34,42 @@ export function sounds(key, tuning) {
   return NOTES[(((LETTERS[letter] + shift + n) % 12) + 12) % 12] + mode;
 }
 
-/** 'key Em, tuned 1 step down (sounds Dm), the album sounds Ebm'. */
-export function keyLine({ key, tuning, recording_key: album } = {}) {
-  const heard = sounds(key, tuning);
-  const tuned = Number(tuning) ? `tuned ${tuningName(tuning).toLowerCase()}${heard ? ` (sounds ${heard})` : ''}` : '';
-  return [key && `key ${key}`, tuned, album && `the album sounds ${album}`].filter(Boolean).join(', ');
+/** 'key Em, tuned 1 step down (sounds Dm), the album sounds Ebm'. Both keys are chord shapes. */
+export function keyLine({ key, tuning, recording_key: shapes, recording_tuning: record } = {}) {
+  const gig = sounds(key, tuning);
+  const tuned = Number(tuning) ? `tuned ${tuningName(tuning).toLowerCase()}${gig ? ` (sounds ${gig})` : ''}` : '';
+  const known = record !== null && record !== undefined && record !== '';
+  const album = shapes && (known ? `the album sounds ${sounds(shapes, record) || shapes}` : `the album is played as ${shapes}`);
+  return [key && `key ${key}`, tuned, album].filter(Boolean).join(', ');
+}
+
+/** The pitch class and mode of chord shapes, or null. */
+function pitchClass(text) {
+  const found = KEY.exec(String(text || '').trim().replace(/^[a-g]/, (c) => c.toUpperCase()));
+  if (!found) return null;
+  const [, letter, accidental, mode] = found;
+  return { at: LETTERS[letter] + ({ '#': 1, '♯': 1, b: -1, '♭': -1 }[accidental] || 0), minor: /^(m|min|minor)$/.test(mode.trim()) };
+}
+
+const named = ({ at, minor }, tuning) => `${NOTES[(((at + tuning) % 12) + 12) % 12]}${minor ? 'm' : ''}`;
+
+/** The form in words: how it sounds at the gig and on the record. The rule is `rambass.pitch`'s. */
+export function heard(form) {
+  const tuning = Number(form.tuning) || 0;
+  const gig = pitchClass(form.key);
+  const out = gig ? [`At the gig it sounds ${named(gig, tuning)}.`] : [];
+  if (form.recording_tuning === '') return out.join(' ');
+  const record = Number(form.recording_tuning);
+  const own = pitchClass(form.recording_key);
+  const shapes = gig && own && own.minor === gig.minor ? own : gig;
+  let shift = tuning - record;
+  if (gig && shapes !== gig) shift = ((((gig.at + tuning) - (shapes.at + record)) % 12) + 18) % 12 - 6;
+  const steps = Math.abs(shift) / 2;
+  const whole = Math.floor(steps);
+  const much = steps === 0.5 ? 'half a step' : `${whole}${steps % 1 ? '½' : ''} step${steps > 1 ? 's' : ''}`;
+  const against = shift ? `${much} ${shift < 0 ? 'higher' : 'lower'} than the gig` : 'at the same pitch as the gig';
+  out.push(shapes ? `On the record it sounds ${named(shapes, record)}: ${against}.` : `On the record it is ${against}.`);
+  return out.join(' ');
 }
 
 export function toForm(facts = {}) {
@@ -69,7 +100,7 @@ export function check(form) {
   }
   if (form.bars.trim() !== '' && (!/^\d{1,4}$/.test(form.bars.trim()) || Number(form.bars) > 2000)) bad.bars = 'Type a whole number of bars.';
   if (!/^\d{1,2}$/.test(form.count_in_bars.trim()) || Number(form.count_in_bars) > 16) bad.count_in_bars = 'Type a whole number up to 16, or 0 for no count-in.';
-  if (form.recording_key && form.recording_key.trim() && !isKey(form.recording_key)) bad.recording_key = 'Write it like C#m or Eb, or leave it empty.';
+  if (form.recording_key && form.recording_key.trim() && !isKey(form.recording_key)) bad.recording_key = 'Write it like Dm or F#, or leave it empty.';
   return bad;
 }
 

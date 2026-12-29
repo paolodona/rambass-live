@@ -134,17 +134,16 @@ def test_the_page_says_the_shift_of_the_song_once(made):
 
 
 def test_the_key_of_the_recording_says_how_far(made):
-    """Manlio: Em shapes a step down sound Dm; the album, Em shapes in Eb, sounds D#m."""
+    """Both keys are shapes: the same ones leave it to the tunings, others are counted."""
     client, _ = made
-    page = tune(client, key="Em", tuning=-2, recording_key="D#m")
-    assert page["facts"]["recording_key"] == "D#m" and page["facts"]["recording_tuning"] is None
+    page = tune(client, key="Em", tuning=-2, recording_key="Em", recording_tuning=-1)
+    assert page["facts"]["recording_key"] == "Em"
     assert page["pitch"]["shift"] == -1
     assert outputs(page)["source/manlio.mp3"]["shift"] == -1
     assert "shift" not in outputs(page)["stems/drums.wav"]
-    # Flats are the same notes, and the keys win over the tunings.
-    assert tune(client, recording_key="Ebm", recording_tuning=0)["pitch"]["shift"] == -1
-    # Empty is "nobody has said": the tunings answer again.
-    assert tune(client, recording_key="")["pitch"]["shift"] == -2
+    assert tune(client, recording_key="F#m")["pitch"]["shift"] == -3
+    # Empty is "the same shapes": the tunings answer again.
+    assert tune(client, recording_key="")["pitch"]["shift"] == -1
 
 
 def test_a_recording_key_that_does_not_fit_is_refused_in_a_sentence(made):

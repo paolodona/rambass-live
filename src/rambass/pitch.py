@@ -1,10 +1,9 @@
 """How far the album recording is moved to sound at the pitch of the gig. Pure: no audio here.
 
-There are two ways to know it. The keys, when somebody has said both: `key` is what the band
-plays, the shapes on the neck, so the gig sounds that key moved by `tuning`, and
-`recording_key` is what the record sounds. Or the two tunings, both counted from standard. The
-keys win when both are there, because they are what is heard: a record that was sped up in the
-studio is in no tuning at all.
+Keys are **chord shapes**, as the band says them, never what is heard: `key` is what is played at
+the gig and `recording_key` what was played on the record, when that differs. The tunings, both
+counted from standard, say how shapes sound. So with one key or none it is `tuning -
+recording_tuning`, and with both the shapes are counted in too.
 
 The answer is the shortest way between the two, -6..+5 semitones; a tritone goes down, which
 is the gentler way for a voice. A major key against a minor one is not a transposition at all, so
@@ -55,8 +54,8 @@ def recording_shift(*, key: str = "", tuning: int = 0, recording_key: str = "",
                           "From the tuning of the gig and the tuning of the recording.")
     if not (recording_key or "").strip():
         return fallback
-    heard = parse_key(recording_key)
-    if heard is None:
+    shapes = parse_key(recording_key)
+    if shapes is None:
         return PitchShift(by_tunings, fallback.why,
                           f"The key of the recording ({recording_key.strip()}) is not a key. "
                           "Write it like C#m or Eb.")
@@ -68,15 +67,18 @@ def recording_shift(*, key: str = "", tuning: int = 0, recording_key: str = "",
                           f"The key of the song ({key.strip()}) is not a key, so the key of the "
                           f"recording ({recording_key.strip()}) does nothing. Write it like Dm "
                           "or F#.")
-    if heard[1] != played[1]:
-        modes = ("minor" if heard[1] else "major", "minor" if played[1] else "major")
+    if shapes[1] != played[1]:
+        modes = ("minor" if shapes[1] else "major", "minor" if played[1] else "major")
         return PitchShift(by_tunings, fallback.why,
                           f"The key of the recording ({recording_key.strip()}) is {modes[0]} and "
                           f"the key of the song ({key.strip()}) is {modes[1]}. Say both the same "
                           "way, or leave the key of the recording empty.")
-    gig = (played[0] + tuning) % 12
-    shift = (gig - heard[0]) % 12
+    if recording_tuning is None:
+        return fallback  # shapes alone do not say how the record sounds
+    gig, heard = (played[0] + tuning) % 12, (shapes[0] + recording_tuning) % 12
+    shift = (gig - heard) % 12
     if shift >= 6:
         shift -= 12
-    return PitchShift(shift, f"The recording sounds {key_name(*heard)} and the gig sounds "
+    return PitchShift(shift,
+                      f"The recording sounds {key_name(heard, shapes[1])} and the gig sounds "
                       f"{key_name(gig, played[1])}.")

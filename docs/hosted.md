@@ -556,14 +556,15 @@ A pedal change can only be at the start of a bar, also where a section starts in
 ## The pitch of the recording
 
 How far the recording moves to sound like the gig is one pure function, `rambass.pitch.recording_shift`
-(`Song.pitch_shift()`). When `key` (the shapes on the neck) and `recording_key` (what the album *sounds*,
-`C#m`; sharps and flats both) are both said, the gig sounds `key` moved by `tuning`, and the shift is the shortest
-way from `recording_key` to that, -6..+5 (a tritone goes down). A major key against a minor one is refused in a
+(`Song.pitch_shift()`). **Both keys are chord shapes**, never what is heard: `key` at the gig and `recording_key`
+on the record, when it differs (sharps and flats both). The tunings say how they sound. With both keys and the
+record's tuning known, the shift is the shortest way from `recording_key` moved by `recording_tuning` to `key`
+moved by `tuning`, -6..+5 (a tritone goes down). A major key against a minor one is refused in a
 sentence: the facts PATCH answers 422. Written into song.yaml by hand it still loads (`Song.advisories()`,
 not a manifest problem: it is only for listening and must not stop the drum pipeline); `rambass check` says it,
 the song page carries it as `pitch.problem` beside the switch, and the tunings stand in. Otherwise it is
-`tuning - recording_tuning`, both counted from standard. Tutti In Fila: Dm a step down sounds Cm, the album sounds
-C#m, so -1 either way.
+`tuning - recording_tuning`, both counted from standard. Tutti In Fila: Dm a step down sounds Cm, Dm half a step
+down on the record sounds C#m, so -1.
 
 What moves is decided in one place, `hosted/pitch.py:recorded`: the recording and what was taken from it
 (`source/*`, `practice/*`, `qa/in-context.wav`, `stems/*` but `stems/drums.*` and `stems/parts/*`). The drums never

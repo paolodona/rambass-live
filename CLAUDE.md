@@ -536,8 +536,10 @@ The drum stem, its parts, `qa/candidate.wav` and the kit's samples have no pitch
 pitch shifter smears exactly the transients they exist to judge; the backing track is made at the
 gig pitch already. The browser only ever says gig or original — `/drums/clip` takes the song's own
 shift whatever number arrives, and so does `/preview` — so a new player cannot get the rule wrong by re-deriving it. How
-far is `rambass.pitch.recording_shift`: the keys when both are said (`key` is shapes on the neck,
-`recording_key` what the record sounds), else the tunings; major against minor is refused rather
+far is `rambass.pitch.recording_shift`. **Every key is chord shapes, never what is heard** (Paolo,
+2026-12-29: "I always refer to what are the shapes on the guitar"; `recording_key` used to mean the
+sound, and Tutti In Fila was shifted two semitones for one): `key` at the gig, `recording_key` on the
+record when it differs, and the tunings say how they sound. Major against minor is refused rather
 than guessed — by the facts PATCH, at the door. It is deliberately **not** a manifest problem
 (`Song.advisories()`, said by `rambass check` as a warning that does not fail it, and on the song page): a pitch fact is only for
 listening, and a hand-edited song.yaml with one must not stop the drum pipeline from loading it.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toForm, changes, check, sounds, keyLine, TUNINGS } from '../lib/facts.js';
+import { toForm, changes, check, sounds, keyLine, heard, TUNINGS } from '../lib/facts.js';
 
 test('the tunings the band uses, in semitones', () => {
   assert.deepEqual(TUNINGS.map(([v]) => v), ['0', '-1', '-2', '-3', '-4']);
@@ -38,8 +38,9 @@ test('the key the album recording sounds in: said, cleared, checked, and on the 
   const form = toForm({ bpm: 116, time_signature: '4/4', count_in_bars: 2 });
   assert.equal(check({ ...form, recording_key: 'Ebm' }).recording_key, undefined);
   assert.equal(check({ ...form, recording_key: 'D#' }).recording_key, undefined);
-  assert.equal(check({ ...form, recording_key: 'sort of C#' }).recording_key, 'Write it like C#m or Eb, or leave it empty.');
-  assert.equal(keyLine({ key: 'Dm', tuning: -2, recording_key: 'C#m' }), 'key Dm, tuned 1 step down (sounds Cm), the album sounds C#m');
+  assert.equal(check({ ...form, recording_key: 'sort of C#' }).recording_key, 'Write it like Dm or F#, or leave it empty.');
+  assert.equal(keyLine({ key: 'Dm', tuning: -2, recording_key: 'Dm', recording_tuning: -1 }), 'key Dm, tuned 1 step down (sounds Cm), the album sounds C#m');
+  assert.equal(keyLine({ key: 'Dm', tuning: -2, recording_tuning: -1 }), 'key Dm, tuned 1 step down (sounds Cm)');
   assert.equal(keyLine({ key: 'Dm', tuning: 0, recording_key: '' }), 'key Dm');
 });
 
@@ -53,4 +54,17 @@ test('how the drums are placed is a fact: the transcription\'s own reading, or t
   assert.equal(changes(form, facts).drum_placement, undefined);
   assert.deepEqual(changes({ ...form, drum_placement: 'map' }, facts), { drum_placement: 'map' });
   assert.deepEqual(changes({ ...toForm({ drum_placement: 'map' }), drum_placement: '' }, { drum_placement: 'map' }), { drum_placement: '' });
+});
+
+test('the form says in words how the record sounds against the gig', () => {
+  const say = (f) => heard(toForm(f));
+  const tutti = { key: 'Dm', tuning: -2, recording_tuning: -1 };
+  assert.equal(say(tutti), 'At the gig it sounds Cm. On the record it sounds C#m: half a step higher than the gig.');
+  assert.equal(say({ ...tutti, recording_key: 'Dm' }), say(tutti));
+  assert.match(say({ ...tutti, recording_key: 'Em' }), /Ebm: 1½ steps higher than the gig/);
+  assert.match(say({ key: 'Em', tuning: 0, recording_tuning: -1 }), /half a step lower than the gig/);
+  assert.match(say({ key: 'Em', tuning: -2, recording_tuning: -2 }), /the same pitch as the gig/);
+  assert.equal(say({ tuning: -2, recording_tuning: -1 }), 'On the record it is half a step higher than the gig.');
+  assert.equal(say({ key: 'Dm', tuning: -2 }), 'At the gig it sounds Cm.');
+  assert.equal(say({}), '');
 });

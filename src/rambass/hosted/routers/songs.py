@@ -121,7 +121,7 @@ class Facts(BaseModel):
     key: str | None = Field(default=None, max_length=40)
     tuning: int | None = Field(default=None, ge=-12, le=12)
     recording_tuning: Annotated[int, Field(ge=-12, le=12)] | Literal["unknown"] | None = None
-    #: What the album recording sounds in. "" is "nobody has said".
+    #: The chord shapes played on the record. "" is "the same as `key`".
     recording_key: str | None = Field(default=None, max_length=40)
     bars: int | None = Field(default=None, ge=0, le=2000)
     count_in_bars: int | None = Field(default=None, ge=0, le=16)

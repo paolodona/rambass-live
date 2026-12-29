@@ -1,7 +1,7 @@
 // Tempo, length, count-in, key: everything else is placed against these.
 import { h, fill, keepFocus } from '../lib/dom.js';
 import { button, act, toast } from '../lib/ui.js';
-import { toForm, check, changes, sounds, tuningName, FIELDS, TUNINGS, PLACEMENTS } from '../lib/facts.js';
+import { toForm, check, changes, heard, tuningName, FIELDS, TUNINGS, PLACEMENTS } from '../lib/facts.js';
 import { songPath } from '../api.js';
 import { sectionsKey } from '../editors/arrangement.js';
 import { lend, hush, newestSong } from '../editors/ear-room.js';
@@ -15,8 +15,8 @@ const LABELS = {
   time_signature: ['Time signature', '4/4'],
   bars: ['Bars', 'not counted'],
   count_in_bars: ['Count-in bars', '2'],
-  key: ['Key you play', 'like Em'],
-  recording_key: ['Key on record', 'like C#m'],
+  key: ['Shapes at the gig', 'like Em'],
+  recording_key: ['Shapes on the record', 'only if different'],
   tuning: ['Gig tuning'],
   recording_tuning: ['Record tuning'],
   notes: ['Notes'],
@@ -92,8 +92,7 @@ function renderForm(el, song, ctx) {
     // Said before anybody saves. A value that is still being typed says nothing.
     const now = changes(form, song.facts); const wrong = check(form);
     const list = consequences(song, Object.fromEntries(Object.entries(now).filter(([name]) => !wrong[name])));
-    const heard = sounds(form.key, form.tuning);
-    heardLine.textContent = heard ? `Sounds in ${heard}.` : '';
+    heardLine.textContent = heard(form);
     if (said === list.join()) return;
     said = list.join();
     fill(costs, list.length > 0 && h('div', { class: 'notice' }, h('p', {}, 'If you save this:'), h('ul', {}, list.map((s) => h('li', {}, s)))));

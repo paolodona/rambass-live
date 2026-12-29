@@ -432,8 +432,8 @@ class Song:
     #: What the album recording is tuned to, counted the same way. None is "nobody has
     #: said", which is not 0: the site shifts the recording by the difference.
     recording_tuning: int | None = None
-    #: The key the album recording *sounds* in ("C#m"), "" when nobody has said. With `key`
-    #: it says how far to move the recording better than the tunings do: `pitch.py`.
+    #: The chord shapes played on the record ("Dm"), like `key`, when they are not `key`'s;
+    #: "" when they are. How they sound is `recording_tuning`'s to say: `pitch.py`.
     recording_key: str = ""
 
     # content

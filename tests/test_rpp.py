@@ -203,7 +203,7 @@ def test_the_album_is_on_the_grid_at_the_pitch_of_the_gig_and_muted(full):
     """Band and drums on a track each: one over the other on one track, Reaper shows one item
     and there is nothing to mute. The whole recording has one too, to hear it unsplit."""
     song = load_song(full.dir)
-    song.key, song.recording_key = "Dm", "Ebm"
+    song.key, song.recording_key, song.recording_tuning = "Dm", "Ebm", 0
     save_song(song, song.dir)
     text = merge(None, want(full))
     for name in ALIGNED:
@@ -216,6 +216,7 @@ def test_the_album_is_on_the_grid_at_the_pitch_of_the_gig_and_muted(full):
                             [('"Album full mix (-1 semitone)"', "4", ["1", "-1"])]]
     assert merge(text, want(full)) == text
     song.recording_key = "Dm"
+    song.tuning = 0
     save_song(song, song.dir)
     assert albums(merge(text, want(full)))[0] == [('"Album band"', "4", ["1", "0"])]
 
