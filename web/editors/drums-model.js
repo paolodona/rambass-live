@@ -1,5 +1,7 @@
 // What somebody changed on the drum grid, without a page: the part as the server gave it, the
 // changes on top, and how those become the edits the server takes. Musical bars throughout.
+import { inOrder } from '../lib/kit.js';
+
 export const key = (bar, beat, drum) => `${bar}|${Number(beat).toFixed(3)}|${drum}`;
 export const unkey = (k) => { const [bar, beat, drum] = k.split('|'); return { bar: Number(bar), beat: Number(beat), drum }; };
 const placeKey = (s) => `${s.bar}|${Number(s.beat).toFixed(3)}`;
@@ -218,6 +220,12 @@ export class DrumModel {
     }
     return out;
   }
+}
+
+/** The rows of the grid, top to bottom: `always`, and the drums of the section (`here`). `show`
+ *  adds the others the part uses ('song'), or every drum there is as well ('kit'). */
+export function gridRows(show, { always, here, song, kit }) {
+  return inOrder(new Set([...always, ...here, ...(show ? song : []), ...(show === 'kit' ? kit : [])]));
 }
 
 /** The places of the grid in a section: `[{bar, beat, step, at}]`, `at` in seconds from its start. */

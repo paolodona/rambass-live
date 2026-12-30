@@ -12,13 +12,15 @@ import { recordingUpload } from '../lib/recording.js';
 import { person, plural } from '../lib/state.js';
 import { songPath } from '../api.js';
 import { DRUMS, drumName, inOrder } from '../lib/kit.js';
-import { BATCH, DrumModel, HATS, bandNotice, dueAt, sayBeat, loopSpan } from './drums-model.js';
+import { BATCH, DrumModel, HATS, bandNotice, dueAt, gridRows, sayBeat, loopSpan } from './drums-model.js';
 import { DrumPlayer, SPEEDS, onOneClock } from './drums-player.js';
 import { drumLevels } from './drums-levels.js';
 import { drumGrid, loudness, outlineOf, GRIDS } from './drums-grid.js';
 
 export const draftKey = (ref) => `${ref}.drums`;
 const noteKey = (ref) => `${ref}.drums.note`;
+/** Every drum on the grid, or only the song's: how this browser likes it, for all songs. */
+const KIT_VIEW = 'drums.kit';
 const FIRST = ['crash', 'ride', 'hihat_open', 'hihat_closed', 'tom_high', 'tom_mid', 'tom_low', 'snare', 'kick'];
 const BASIC = ['crash', 'hihat_open', 'hihat_closed', 'snare', 'kick'];
 const LEVELS = [['Soft', 60], ['Normal', 92], ['Loud', 118]];
@@ -37,7 +39,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   // Hits somebody tapped into an empty grid and did not save: that is where they go on.
   if (ctx.drafts.get(draftKey(ref))) scratch = true;
   const at = (path = '') => `${base}${path}${scratch && !path ? '?scratch=true' : ''}`;
-  const st = { page: null, model: null, at: 0, side: 'original', band: true, click: false, studio: false, together: true, picked: null, grid: 0, extra: new Set(), waves: new Map(), notice: null, busy: false, looked: 0, jobs: [] };
+  const st = { page: null, model: null, at: 0, side: 'original', band: true, click: false, studio: false, together: true, picked: null, grid: 0, extra: new Set(), show: ctx.drafts.get(KIT_VIEW) ? 'kit' : '', waves: new Map(), notice: null, busy: false, looked: 0, jobs: [] };
   const player = new DrumPlayer(ref, { shift: song.pitch?.shift,
     hits: (s) => st.model.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })),
     clicks: (s) => s.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => ({ at: b.start - s.start + i * b.beat_seconds, one: !i }))).filter((c) => c.at > -0.001 && c.at < s.duration - 0.001),
@@ -97,11 +99,16 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   });
   /** Steps to a beat on screen: the song's own until a finer or a wider grid is asked for. */
   const steps = () => st.grid || st.page.subdivision;
-  function drumsHere() {
+  function drumsHere(show = st.show) {
     // The drums of this section and the ones every part has; the rest of the kit on request.
-    const all = new Set([...st.extra, ...(st.page.start === 'recording' ? BASIC : FIRST)]);
-    for (const d of st.all ? st.model.drums() : st.model.hits(s(), { gone: true }).map((x) => x.drum)) all.add(d);
-    return inOrder(all);
+    return gridRows(show, { always: [...st.extra, ...(st.page.start === 'recording' ? BASIC : FIRST)],
+      here: st.model.hits(s(), { gone: true }).map((x) => x.drum), song: st.model.drums(), kit: st.page.instruments });
+  }
+  /** Which rows: '' the section's, 'song' the part's, 'kit' every drum. */
+  function showRows(show) {
+    st.show = show;
+    if (show === 'kit') ctx.drafts.set(KIT_VIEW, true); else ctx.drafts.clear(KIT_VIEW);
+    draw();
   }
   const clear = () => requestAnimationFrame(() => { if (open && st.picked) grid.clear(box.bottom.getBoundingClientRect().top); });
   const others = () => (st.together ? st.model.twins(s()) : []);
@@ -301,8 +308,10 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
       st.credit && h('p', { class: 'quiet' }, st.credit, ' ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Licence')));
   }
   function same() {
-    const twins = st.model.twins(s()); const more = [...st.model.drums()].filter((d) => !drumsHere().includes(d)).length;
-    redraw(grid.all, (more > 0 || st.all) && button(st.all ? 'Only the drums of this section' : `Show ${plural(more, 'more drum')}`, { class: 'small', 'data-focus': 'all', onclick: () => { st.all = !st.all; draw(); } }));
+    const twins = st.model.twins(s()); const more = st.show ? 0 : drumsHere('song').length - drumsHere().length;
+    redraw(grid.all, h('div', { class: 'buttons' },
+      (more > 0 || st.show) && button(st.show ? 'Only the drums of this section' : `Show ${plural(more, 'more drum')}`, { class: 'small', 'data-focus': 'all', onclick: () => showRows(st.show ? '' : 'song') }),
+      st.show !== 'kit' && button('Show the whole kit', { class: 'small', 'data-focus': 'kit', onclick: () => showRows('kit') })));
     redraw(box.same, twins.length > 0 && h('label', { class: 'dr-check' }, h('input', { type: 'checkbox', checked: st.together, 'data-focus': 'together', onchange: (e) => { st.together = e.currentTarget.checked; } }),
       h('span', {}, `Change the other ${twins.length === 1 ? 'part' : `${twins.length} parts`} called “${s().name}” too. `, h('span', { class: 'quiet' }, 'Sections with the same name are meant to be the same.'))));
   }
@@ -335,7 +344,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
           button('To the next bar', { 'data-focus': 'copy-1', onclick: () => copyBar((b, i) => i === 1) }), button('To the next 3', { 'data-focus': 'copy-3', onclick: () => copyBar((b, i) => i > 0 && i < 4) }), button('To the whole section', { 'data-focus': 'copy-all', onclick: () => copyBar(() => true) })),
         now.marked && st.model.sections.length > 1 && button('Copy this section to others', { 'data-focus': 'copy-sec', onclick: copySection })),
       h('div', { class: 'dr-tool' }, h('h3', {}, 'Drums'),
-        select('Add a row for', [['', 'Choose a drum'], ...DRUMS.filter(([d]) => st.page.instruments.includes(d) && !drumsHere().includes(d))], '', (d) => { if (d) { st.extra.add(d); player.tap(d, 96); draw(); } }, { 'data-focus': 'row-add' }),
+        st.show !== 'kit' && select('Add a row for', [['', 'Choose a drum'], ...DRUMS.filter(([d]) => st.page.instruments.includes(d) && !drumsHere().includes(d))], '', (d) => { if (d) { st.extra.add(d); player.tap(d, 96); draw(); } }, { 'data-focus': 'row-add' }),
         now.marked && names.length > 0 && h('div', { class: 'dr-pair' }, select('Play every', names.map((d) => [d, drumName(d)]), from, (d) => { st.from = d; }, { 'data-focus': 'voice-from' }),
           select('on', [['', 'Choose a drum'], ...DRUMS.filter(([d]) => st.page.instruments.includes(d))], '', (to) => { const d = st.from && names.includes(st.from) ? st.from : from; if (to && to !== d) setPart({ voicing: { ...part.voicing, [d]: to } }); }, { 'data-focus': 'voice-to' })),
         list.map(([a, b]) => h('p', { class: 'dr-line' }, `Every ${drumName(a).toLowerCase()} is played on ${drumName(b).toLowerCase()}. `, button('Undo this', { class: 'small', onclick: () => { const { [a]: _, ...rest } = part.voicing; setPart({ voicing: rest }); } })))),

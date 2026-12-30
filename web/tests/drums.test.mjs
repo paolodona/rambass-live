@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DrumModel, key, cells, dueAt, sayBeat, bandNotice } from '../editors/drums-model.js';
+import { DrumModel, key, cells, dueAt, sayBeat, bandNotice, gridRows } from '../editors/drums-model.js';
 import { audible, roundLength, onOneClock, DrumPlayer } from '../editors/drums-player.js';
 import { DRUMS, renderVoice, gainOf, drumName, inOrder, chokes, Kit } from '../lib/kit.js';
 
@@ -260,4 +260,15 @@ test('the band notice: one button per job, and a sentence even when there is no 
   // The tempo notice already offers to write the drums out again: not a second button for it.
   assert.deepEqual(bandNotice({ start: 'recording', take_behind: true, band: band('drums_transcribe') }), { why: 'w', kind: null, params: {} });
   assert.equal(bandNotice({ start: 'recording', take_behind: false, band: band('drums_transcribe') }).kind, 'drums_transcribe');
+});
+
+test('the whole kit gives every drum the site can write its own row', () => {
+  const always = ['crash', 'hihat_open', 'hihat_closed', 'snare', 'kick'];
+  const here = new Set(['kick', 'snare']);                             // this section
+  const song = new Set(['kick', 'snare', 'tom_low', 'note31']);       // the whole part
+  const rows = (show) => gridRows(show, { always, here, song, kit: CANONICAL });
+  assert.deepEqual(rows(''), inOrder(always));
+  assert.deepEqual(rows('song'), inOrder([...always, 'tom_low', 'note31']));
+  assert.deepEqual(rows('kit'), inOrder([...CANONICAL, 'note31']), 'and what the song already has');
+  assert.deepEqual(rows('kit').slice(0, 3), ['crash', 'crash_2', 'crash_choke'], 'as a part is written, top to bottom');
 });
