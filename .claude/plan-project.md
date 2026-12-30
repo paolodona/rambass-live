@@ -162,8 +162,9 @@ no CHANGELOG. Do not add a bump step to a plan.
 ## Repo etiquette
 
 - **Default branch**: `main`
-- **Branch naming**: none — **work directly on `main`** and push. Paolo is the only maintainer; do
-  not create a branch or a PR unless explicitly asked. (The stale `remotes/origin/claude/*` branches
+- **Branch naming**: none — **work directly on `main`** and push. Two developers share it, so
+  `git pull --rebase` before starting and before pushing; do not create a branch or a PR unless
+  explicitly asked. (The stale `remotes/origin/claude/*` branches
   are dead history, not a convention.)
 - **Issue tracker**: `github` — `paolodona/rambass-live`, `gh` authenticated. The `/issue-start`,
   `/issue-pr` and `/backlog-sync` commands are available, but the repo has no

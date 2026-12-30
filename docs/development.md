@@ -27,7 +27,8 @@ Nothing is needed to read the code, run the tests and run the site on your own m
 
 | to | you need |
 |---|---|
-| push | write access to the GitHub repository. Pushing to `main` effectively controls the server, so two-factor sign-in must be on |
+| push | write access to the GitHub repository (accept the invitation). Pushing to `main` effectively controls the server, so two-factor sign-in must be on |
+| approve deploys | to be a required reviewer of the `production` environment ([deploy-live.md](deploy-live.md)). No server access needed |
 | use the real site | your Google address added to `LIVE_ALLOWED_EMAILS` on the server |
 | `rambass pull` and `push`, or run a worker | a token, which only the site's admin can make (`/tokens.html`). It can change the songs on the site |
 | deploy by hand, look at logs | an SSH key on the server, and its address |
@@ -148,12 +149,24 @@ two last agreed on is kept in one file, `.rambass/sync.json`.
 ## Send a change out
 
 Work goes straight on `main`; there are no feature branches or pull requests (`CLAUDE.md`, "Git
-workflow"). CI tests the site only on `main`, so run the checks before you push.
+workflow"). Two people do this, so pull before you start and again before you push. GitHub refuses a
+force push to `main`, and its deletion (the ruleset "main: no force pushes"). Claude Code says at the start of a session whether GitHub has commits you do not
+(`scripts/check_remote.py`, which needs `uv`).
+
+```powershell
+git pull --rebase       # before starting
+git pull --rebase       # again, then run the checks, then:
+git push
+```
+
+CI tests the site only on `main`, so run the checks before you push.
 
 A push that touches code starts the **Deploy** workflow: it lints, runs every test and then
-**waits for the maintainer to approve it on GitHub**. Once approved, the server pulls that commit,
-builds, restarts, and the run checks that the site reports it. A push that only touches `*.md`,
-`docs/`, `songs/`, `setlists/`, `player/` or `.agent_session/` starts nothing.
+**waits for one of the two developers to approve it on GitHub** (the run's page, "Review
+deployments"; or the mobile app). Approving deploys everything on `main` up to that commit, the
+other person's work included. Once approved, the server pulls that commit, builds, restarts, and
+the run checks that the site reports it. A push that only touches `*.md`, `docs/`, `songs/`,
+`setlists/`, `player/` or `.agent_session/` starts nothing.
 
 Runs nobody approved stay waiting. Cancel the old ones; the server refuses a commit older than the
 one it runs anyway.

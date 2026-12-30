@@ -42,8 +42,8 @@ as the current state of a song, and an edit here reaches the site only through
 **A song's Reaper project reaches Reaper through Drive**, written by the site
 and merged, never rebuilt (see "One Reaper project per song" below).
 
-A push to `main` that touches code queues a deploy, which waits for Paolo's
-approval on GitHub. `docs/deploy-live.md` has the server; its address and every
+A push to `main` that touches code queues a deploy, which waits for one of the
+two developers to approve it on GitHub. `docs/deploy-live.md` has the server; its address and every
 secret stay out of this repository, **which is public**.
 
 ## The one invariant
@@ -953,11 +953,22 @@ without librosa. Keep new detection logic in that shape for the same reason.
 
 ## Git workflow
 
-**Work directly on `main`.** Paolo is the only maintainer, so there is no reason
-for feature branches or pull requests here — commit to `main` and push. Don't
-create a branch unless explicitly asked to. Remember that a push touching code
-also queues a deploy (`.github/workflows/deploy.yml`), and that whoever can push
-to `main` effectively controls the server.
+**Two developers, both working directly on `main`** — commit to `main` and push;
+no feature branches or pull requests unless explicitly asked. Because the other
+one may have pushed at any time:
+
+* **Before starting work, and again before a new feature, run `git pull --rebase`.**
+  A `SessionStart` hook (`scripts/check_remote.py`) says whether GitHub's `main`
+  has commits that are not here; it only reads, and a long session outlives it.
+  With uncommitted changes in the tree use `git pull --rebase --autostash`, and
+  never discard either side to get past a conflict.
+* **Before pushing, pull again** and run the tests on the result. Never force-push
+  `main`.
+
+Remember that a push touching code also queues a deploy
+(`.github/workflows/deploy.yml`), which either developer can approve and which
+carries everything on `main` up to that commit, the other's work included. Whoever
+can push to `main` effectively controls the server.
 
 History note: the repo was created empty and the first push landed on a
 `claude/...` branch, which GitHub then made the default. `main` was created from

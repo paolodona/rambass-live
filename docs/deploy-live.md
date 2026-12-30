@@ -146,8 +146,8 @@ is sent as it is read, so it needs hardly any memory, and it tells the proxy not
 
 ## Deploy from anywhere (GitHub Actions)
 
-A push to `main` runs ruff and every test, then waits. You approve it on GitHub (website or mobile
-app), and Actions tells the VPS over SSH to deploy that commit. `.github/workflows/deploy.yml` is the
+A push to `main` runs ruff and every test, then waits. A required reviewer approves it on GitHub
+(website or mobile app), and Actions tells the VPS over SSH to deploy that commit. `.github/workflows/deploy.yml` is the
 workflow, `scripts/vps-deploy.sh` the script on the VPS. A push that only touches docs, songs,
 setlists or the player does not start it; **Actions -> Deploy -> Run workflow** always does. The PC
 script still works.
@@ -156,13 +156,16 @@ script still works.
 
 - Only people with write access can push to `main` or start the workflow. It never runs for a pull
   request, and GitHub gives a pull request from a fork no secrets.
-- The SSH key lives in the `production` environment: only `main`, and only after you approve.
+- The SSH key lives in the `production` environment: only `main`, and only after a required reviewer
+  approves. A reviewer needs no access to the server.
 - On the VPS that key can run one command, `live-deploy <commit>`: no shell, no port forwarding.
   It deploys only a commit that is on `main` and not older than the running one. So a leaked key
   could redeploy `main` and nothing else.
 - **Who can push to `main` effectively controls the server**: the deploy runs that commit's compose
   file with Docker, which can reach the whole machine. Keep two-factor sign-in on for GitHub. The
-  approval stops accidents and strangers; it does not protect against someone signed in as you.
+  approval stops accidents and strangers; it does not protect against someone signed in as a
+  developer. A developer with write access who can also approve has that control without any SSH
+  key.
 - Actions logs are public, so the build's output stays on the VPS, in `~/live-deploy.log`.
 
 ### Set it up (once)
@@ -182,9 +185,10 @@ The last line checks the lock: it must answer `live-deploy: expected a full comm
 open a shell. SSH must accept connections from anywhere, because GitHub's machines have no fixed
 address.
 
-On GitHub, **Settings -> Environments -> New environment** `production`: required reviewer you,
-"Prevent self-review" off, administrators may not bypass, deployment branches `main` only. Its
-**environment secrets**:
+On GitHub, **Settings -> Environments -> New environment** `production`: required reviewers, every
+developer who may release (they must have accepted their invitation to the repository first, or
+GitHub leaves them off without saying so), "Prevent self-review" off, administrators may not
+bypass, deployment branches `main` only. Its **environment secrets**:
 
 | Name | Value |
 |---|---|
