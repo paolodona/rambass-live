@@ -197,18 +197,23 @@ def load_instrument(plugin_path, *, preset=None):
 def save_kit(plugin_path, target) -> Path:
     """Open the plug-in's window and keep what was loaded in it.
 
-    Blocks until the window is closed. A window closed with nothing changed
-    writes nothing, or the default kit would be saved as somebody's choice.
+    The window opens on the kit saved before, if there is one, so it can be
+    adjusted. Blocks until the window is closed. A window closed with nothing
+    changed writes nothing, or the default kit would be saved as somebody's
+    choice.
     """
-    plugin = load_instrument(plugin_path)
+    target = Path(target)
+    saved = target if target.is_file() else None
+    plugin = load_instrument(plugin_path, preset=saved)
     before = bytes(plugin.raw_state)
     plugin.show_editor()
     after = bytes(plugin.raw_state)
     if after == before:
         raise AudioError(
+            "nothing was changed in the plug-in window, so the saved kit is as "
+            "it was." if saved else
             "nothing was loaded in the plug-in window, so no kit was saved.\n"
             "  run it again, choose the preset, then close the window")
-    target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(after)
     return target

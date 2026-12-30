@@ -303,6 +303,42 @@ def test_a_window_closed_with_nothing_loaded_saves_nothing(monkeypatch, tmp_path
     assert not target.exists()
 
 
+def test_the_kit_window_opens_on_the_saved_kit(monkeypatch, tmp_path):
+    """To turn one cymbal up, not to choose the kit all over again."""
+    from rambass.ezrender import save_kit
+
+    opened_on = []
+
+    class Tweaked(_Plugin):
+        def show_editor(self):
+            opened_on.append(self.raw_state)
+            super().show_editor()
+
+    _fake_pedalboard(monkeypatch, Tweaked(chosen=b"a louder crash"))
+    target = tmp_path / "review-kit.vststate"
+    target.write_bytes(b"the hard rock kit")
+
+    save_kit(tmp_path, target)
+
+    assert opened_on == [b"the hard rock kit"]
+    assert target.read_bytes() == b"a louder crash"
+
+
+def test_a_saved_kit_left_as_it_was_is_not_written_again(monkeypatch, tmp_path):
+    """A newer file would ask for every recording to be made again."""
+    from rambass.audio import AudioError
+    from rambass.ezrender import save_kit
+
+    _fake_pedalboard(monkeypatch, _Plugin(chosen=b"the hard rock kit"))
+    target = tmp_path / "review-kit.vststate"
+    target.write_bytes(b"the hard rock kit")
+    before = target.stat().st_mtime_ns
+
+    with pytest.raises(AudioError, match="nothing was changed"):
+        save_kit(tmp_path, target)
+    assert target.stat().st_mtime_ns == before
+
+
 @pytest.mark.parametrize("asked", [None, "other.vstpreset"])
 def test_render_uses_the_saved_kit_unless_told_otherwise(cwd_song, monkeypatch,
                                                          tmp_path, capsys, asked):

@@ -47,7 +47,8 @@ which is the album take breathing. That is the whole point of the A/B.
   `render/`, which docs/practice-tracks.md reserves for the deliverable.
 * **Not the song's kit.** A fresh instance is on EZdrummer's default kit.
   Choosing one is a human's job: `rambass review kit` opens the plug-in's
-  window, and what you load there before closing it is saved to
+  window (on the kit saved before, if there is one, to adjust it), and what is
+  there when you close it is saved to
   `config/review-kit.vststate` (this machine only, not committed). Every render
   plays on it, the console's included, and says so. `--preset` (that kind of
   file, or a `.vstpreset`) overrides it. EZdrummer's own preset files cannot be

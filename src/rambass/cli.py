@@ -1182,10 +1182,11 @@ def cmd_review_kit(args: argparse.Namespace) -> int:
     """Choose the kit review renders play on, in the plug-in's own window."""
     from .ezrender import KIT_NAME, locate_plugin, save_kit
 
-    project = _project()
-    _say("Load your preset in the EZdrummer window, then close the window.")
-    target = save_kit(args.plugin or locate_plugin(),
-                      project.config_dir / KIT_NAME)
+    kit = _project().config_dir / KIT_NAME
+    _say("Adjust your kit in the EZdrummer window, then close the window."
+         if kit.is_file() else
+         "Load your preset in the EZdrummer window, then close the window.")
+    target = save_kit(args.plugin or locate_plugin(), kit)
     _say(f"saved -> {target}")
     _say("`review render` plays on it from now on.")
     return 0
