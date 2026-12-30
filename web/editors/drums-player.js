@@ -135,8 +135,9 @@ export class DrumPlayer {
       return source;
     });
     this.before = this.round;
-    // `at` is when the section began, or would have: everything is counted from it.
-    this.round = { at: at - skip, length, from: first * length, end, sources, done: new Set() };
+    // `at` is when the section began, or would have: everything is counted from it. `begins` is
+    // when this time round is first heard.
+    this.round = { at: at - skip, begins: at, length, from: first * length, end, sources, done: new Set() };
   }
   #tick() {
     if (!this.playing || !this.round) return;
@@ -170,8 +171,10 @@ export class DrumPlayer {
   where() {
     if (!this.playing || !this.round) return null;
     const now = this.ctx.currentTime - (this.ctx.outputLatency || 0);
-    const r = now < this.round.at && this.before ? this.before : this.round;
-    return Math.min(1, Math.max(0, (now - r.at) / r.length));
+    // The next time round is scheduled a little early: until it is heard, this is still the one
+    // before. Not `at`, which for a selection lies that far before the first sound.
+    const r = now < this.round.begins && this.before ? this.before : this.round;
+    return Math.min(1, Math.max(0, (Math.max(now, r.begins) - r.at) / r.length));
   }
   /** One hit now, for somebody who just made it. While it plays, it is heard in its place. */
   tap(drum, loud) { if (this.playing) return; this.#open(); this.ctx.resume(); this.kit.play(drum, 0, loud, this.direct); }

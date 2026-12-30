@@ -45,8 +45,20 @@ test('a selection goes round on its own, with only its own hits', async (t) => {
   ctx.currentTime = 2.0; await wait();
   assert.equal(clips()[1].offset, 2);
   assert.ok(Math.abs(clips()[1].at - first.until) < 1e-9);
-  assert.ok(Math.abs(p.where() - 0.25) < 0.02 || p.where() > 0.45);
   assert.deepEqual(hitsAt(), [0.08, 2.08]);
+});
+
+test('the line never shows before the selection, though the next time round is scheduled early', async (t) => {
+  const { p } = await player(t, []);
+  p.setLoop({ from: 0.25, to: 0.5 });
+  await p.play(section);
+  const ctx = FakeContext.last;
+  assert.equal(p.where(), 0.25, 'nothing has sounded yet');
+  ctx.currentTime = 1.95; await wait();   // 0.13 s of the first time round left
+  assert.equal(clips().length, 2, 'the next one is scheduled already');
+  assert.ok(Math.abs(p.where() - (2 + 1.87) / 8) < 1e-9, `still at the end of the first, not ${p.where()}`);
+  ctx.currentTime = 2.08; assert.equal(p.where(), 0.25);
+  ctx.currentTime = 2.58; assert.ok(Math.abs(p.where() - 2.5 / 8) < 1e-9);
 });
 
 test('at half speed the recording is asked for slow and the hits are twice as far apart', async (t) => {
