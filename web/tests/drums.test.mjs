@@ -78,6 +78,35 @@ test('copying and emptying reach the sections of the same name too', () => {
   assert.equal(m.hits(other).length, rest);
 });
 
+test('a bar is copied to any bar of the song, in another section too', () => {
+  const m = new DrumModel(page());
+  const all = () => m.sections.flatMap((x) => m.hits(x)).map((x) => [x.bar, x.beat, x.drum]);
+  const bar = (n) => all().filter(([b]) => b === n).map(([, beat, drum]) => [beat, drum]);
+  m.set(one(m, 1), { bar: 4, beat: 3, drum: 'china' }, 90);
+  const before = all();
+  const got = m.copyBarTo(1, 4);
+  assert.deepEqual(bar(4), [[1, 'kick'], [2, 'snare']]);
+  assert.deepEqual(all().filter(([b]) => b !== 4), before.filter(([b]) => b !== 4));
+  assert.deepEqual(got.also, []);
+  m.undo(); assert.deepEqual(all(), before);
+  // A bar two sections share gets it in both halves.
+  m.copyBarTo(1, 5);
+  assert.deepEqual(bar(5), [[1, 'kick'], [2, 'snare']]);
+});
+
+test('a bar copied into a section goes to the sections of its name too, when they change together', () => {
+  const m = new DrumModel(page());
+  const got = m.copyBarTo(3, 6, { together: true });   // the second verse, 2 beats into its first bar
+  assert.deepEqual(got.also.map((x) => x.bar), [1]);
+  const hits = (i) => m.hits(one(m, i)).map((x) => [x.bar, x.beat, x.drum]);
+  assert.deepEqual(hits(2), [[5, 3, 'kick'], [6, 1, 'crash']]);
+  // The same place, counted from where the other one starts.
+  assert.deepEqual(hits(0), [[1, 1, 'kick'], [1, 2, 'snare'], [1, 3, 'crash'], [2, 4.667, 'hihat_open']]);
+  const alone = new DrumModel(page());
+  assert.deepEqual(alone.copyBarTo(3, 6).also, []);
+  assert.equal(alone.changes(one(alone, 0)), 0);
+});
+
 test('undo and redo go through every kind of change', () => {
   const m = new DrumModel(page()); const s = one(m, 0);
   m.set(s, { bar: 1, beat: 3, drum: 'kick' }, 77);

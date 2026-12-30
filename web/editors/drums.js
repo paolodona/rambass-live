@@ -342,6 +342,9 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
         select(`Bar`, bars.map((b) => [String(b), String(ruler(b))]), String(st.copy && bars.includes(st.copy) ? st.copy : here), (v) => { st.copy = Number(v); tools(); }, { 'data-focus': 'copy-from' }),
         h('div', { class: 'buttons' },
           button('To the next bar', { 'data-focus': 'copy-1', onclick: () => copyBar((b, i) => i === 1) }), button('To the next 3', { 'data-focus': 'copy-3', onclick: () => copyBar((b, i) => i > 0 && i < 4) }), button('To the whole section', { 'data-focus': 'copy-all', onclick: () => copyBar(() => true) })),
+        h('div', { class: 'dr-pair' },
+          select('Or to any bar of the song', [['', 'Choose a bar'], ...songBars().map(([bar, names]) => [String(bar), `${ruler(bar)}, ${names.join(' and ')}`])], String(st.copyTo || ''), (v) => { st.copyTo = Number(v); }, { 'data-focus': 'copy-to' }),
+          button('Copy there', { 'data-focus': 'copy-there', onclick: copyThere })),
         now.marked && st.model.sections.length > 1 && button('Copy this section to others', { 'data-focus': 'copy-sec', onclick: copySection })),
       h('div', { class: 'dr-tool' }, h('h3', {}, 'Drums'),
         st.show !== 'kit' && select('Add a row for', [['', 'Choose a drum'], ...DRUMS.filter(([d]) => st.page.instruments.includes(d) && !drumsHere().includes(d))], '', (d) => { if (d) { st.extra.add(d); player.tap(d, 96); draw(); } }, { 'data-focus': 'row-add' }),
@@ -359,6 +362,22 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const to = bars.filter((b) => which(b, b - from));
     change(() => { st.model.copyBar(now, from, to, others()); st.picked = null; });
     say(h('p', {}, to.filter((b) => b !== from).length ? `Bar ${ruler(from)} is copied. Undo takes it back.` : `Bar ${ruler(from)} is the last one of this section.`));
+  }
+  /** Every bar of the song with the sections it is in: [[bar, [name ...]] ...]. */
+  function songBars() {
+    const all = new Map();
+    for (const x of st.model.sections) for (const b of x.bars) all.set(b.bar, [...(all.get(b.bar) || []), x.name]);
+    return [...all].sort((a, b) => a[0] - b[0]);
+  }
+  function copyThere() {
+    // The bar the list says, not where the cursor has gone to since it was drawn.
+    const from = Number(box.inside.querySelector('[data-focus="copy-from"]').value); const to = st.copyTo;
+    if (!to) { say(h('p', {}, 'Choose the bar to copy to first.')); return; }
+    if (to === from) { say(h('p', {}, `That is bar ${ruler(from)} itself.`)); return; }
+    let got; change(() => { got = st.model.copyBarTo(from, to, { together: st.together }); st.picked = null; });
+    if (!got) return;
+    const also = [...new Set(got.also.map((x) => x.name))];
+    say(h('p', {}, `Bar ${ruler(from)} is copied to bar ${ruler(to)}${also.length ? `, and to the other parts called “${also.join('” and “')}”` : ''}. Undo takes it back.`));
   }
   function copySection() {
     const now = s(); const all = st.model.sections.filter((x) => x.marked && x !== now); const twins = st.model.twins(now);

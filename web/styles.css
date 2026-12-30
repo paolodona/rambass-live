@@ -347,7 +347,7 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 .dg-ruler { cursor: ew-resize; touch-action: none; user-select: none; } .dg-canvas { user-select: none; }
 .dg-loop { position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none; background: rgb(255 209 102 / .12); border-inline: 2px solid #ffd166; }
 .dg-loop[hidden] { display: none; } .dr-looping { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex-basis: 100%; font-weight: 600; }
-.dr-more { border-top: 1px solid var(--line); } .dr-inside { display: grid; gap: 1.25rem; padding: .25rem 0 1rem; } .dr-tool { display: grid; gap: .625rem; align-content: start; justify-items: start; } .dr-tool h3 { margin: 0; } .dr-pair { display: flex; gap: .625rem; } .dr-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.dr-more { border-top: 1px solid var(--line); } .dr-inside { display: grid; gap: 1.25rem; padding: .25rem 0 1rem; } .dr-tool { display: grid; gap: .625rem; align-content: start; justify-items: start; } .dr-tool h3 { margin: 0; } .dr-pair { display: flex; flex-wrap: wrap; align-items: end; gap: .625rem; } .dr-line { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .dr-notes li { display: grid; gap: .375rem; padding: .625rem 0; border-bottom: 1px solid var(--line); } .dr-waiting { background: var(--flat); border-left: 5px solid var(--amber); padding: .75rem .875rem; } .dr-waiting h3 { margin: 0; } .dr-past { max-height: 50dvh; overflow: auto; }
 .dr-needs { display: grid; gap: .875rem; justify-items: start; padding: 1rem 0 3rem; max-width: 45rem; } .dr-keys { display: none; padding-bottom: 1rem; }
 @media (min-width: 64rem) {

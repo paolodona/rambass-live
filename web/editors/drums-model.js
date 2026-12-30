@@ -159,7 +159,24 @@ export class DrumModel {
     // Only what is inside this section: the half bar before it belongs to another part.
     this.#paste(from, (x) => to.has(x.bar) && this.inSection(s, x.bar, x.beat),
       (x) => [...to].map((b) => ({ bar: b, beat: x.beat })).filter((at) => this.inSection(s, at.bar, at.beat)));
-    // The same bars of the sections with this name, and nothing else in them.
+    this.#mirror(s, to, others);
+  }
+  /** One bar onto any other bar of the song, whatever section each is in. `together` passes it on
+   *  to the sections named like the ones it lands in, and `also` answers which those were. */
+  copyBarTo(bar, target, { together = false } = {}) {
+    const beats = this.sections.flatMap((s) => s.bars).find((b) => b.bar === target)?.beats;
+    if (!beats || bar === target) return { also: [] };
+    const from = this.sections.flatMap((s) => this.hits(s).filter((x) => x.bar === bar));
+    // Two sections, when one of them starts in the middle of it.
+    const into = this.sections.filter((s) => s.bars.some((b) => b.bar === target));
+    this.#remember();
+    this.#paste(from, (x) => x.bar === target, (x) => (x.beat < beats + 1 - 0.002 ? [{ bar: target, beat: x.beat }] : []));
+    const also = [];
+    for (const s of together ? into : []) { const twins = this.twins(s); this.#mirror(s, new Set([target]), twins); also.push(...twins); }
+    return { also };
+  }
+  /** The bars `to` of `s` again at the same places of `others`, and nothing else there. */
+  #mirror(s, to, others) {
     const now = this.hits(s).filter((x) => to.has(x.bar));
     for (const o of others) {
       this.#paste(now, (x) => { const at = this.inSection(o, x.bar, x.beat) && this.across(o, s, x.bar, x.beat); return Boolean(at) && to.has(at.bar); },
