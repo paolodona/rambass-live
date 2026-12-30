@@ -23,10 +23,12 @@ HIT_TICKS = TICKS_PER_BEAT // 8
 #: A choked cymbal on a kit with no note of its own for it (General MIDI has
 #: none) is the cymbal's note, then aftertouch on that note, as an e-drum kit
 #: sends when the cymbal is grabbed. Seconds after the hit. Measured on
-#: EZdrummer 3, EZX2_HardRock: 28 dB down by 0.5 s, and **the aftertouch has to
-#: be let go**, or the next hit on that cymbal comes out 11 dB quiet.
-CHOKE_S = 0.10
-CHOKE_RELEASE_S = 0.15
+#: EZdrummer 3, EZX2_HardRock: grabbed at 0.1 s the crash was never heard (it
+#: swells in, and under a kick it added under 1 dB); at 0.3 s it sounds as a
+#: ringing crash until then and is gone by 0.5-0.8 s. **The aftertouch has to be
+#: let go**, or the next hit on that cymbal comes out 11 dB quiet.
+CHOKE_S = 0.30
+CHOKE_RELEASE_S = 0.35
 #: Reading a file, aftertouch this long after a hit still chokes that hit.
 CHOKE_READ_S = 1.0
 _CHOKED = {ringing: choked for choked, ringing in GM_DEGRADES_TO.items()}

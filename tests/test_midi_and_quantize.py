@@ -268,8 +268,8 @@ def test_trim_to_bars():
 # General MIDI has no note for it, so it was written as a ringing crash: the site
 # showed "Crash, choked" and EZdrummer played a crash. It is the cymbal's note
 # and then aftertouch on that note, which is what an e-drum kit sends when the
-# cymbal is grabbed. Measured on EZdrummer 3, EZX2_HardRock: 28 dB down by
-# 0.5 s, and the next hit is 11 dB quiet unless the aftertouch is let go.
+# cymbal is grabbed. Measured on EZdrummer 3, EZX2_HardRock: the next hit is
+# 11 dB quiet unless the aftertouch is let go.
 
 
 def _part(*hits):
@@ -306,8 +306,20 @@ def test_a_choked_cymbal_is_grabbed_and_then_let_go(tmp_path, name, note):
     path = write_drum_midi(tmp_path / "part.mid", _part((name, 1.0)))
 
     assert _events(path) == [(0.0, "note_on", note, 100),
-                             (0.1, "polytouch", note, 127),
-                             (0.15, "polytouch", note, 0)]
+                             (0.3, "polytouch", note, 127),
+                             (0.35, "polytouch", note, 0)]
+
+
+def test_a_choked_cymbal_is_heard_before_it_is_grabbed(tmp_path):
+    """Grabbed 0.1 s after the hit it was never heard: that kit's crash swells in,
+    and above 3 kHz a kick with it read -37.4 dB in the first 0.1 s against the
+    kick alone's -37.6. Grabbed at 0.3 s it is the ringing crash until then (-47 dB
+    at 0.2-0.3 s, the same) and is gone after (-74 dB at 0.5-0.8 s, ringing -53)."""
+    path = write_drum_midi(tmp_path / "part.mid", _part(("crash_choke", 1.0)))
+
+    grabbed = next(at for at, kind, _, value in _events(path) if kind == "polytouch" and value)
+
+    assert 0.25 <= grabbed <= 0.4
 
 
 def test_a_choke_is_let_go_before_the_next_hit_on_that_cymbal(tmp_path):
