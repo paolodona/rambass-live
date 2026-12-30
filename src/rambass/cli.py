@@ -652,7 +652,7 @@ def cmd_drums_import(args: argparse.Namespace) -> int:
 
 
 def cmd_drums_clean(args: argparse.Namespace) -> int:
-    from .midiio import read_drum_midi, write_drum_midi
+    from .midiio import on_timeline, read_drum_midi, write_drum_midi
     from .quantize import (
         CYMBALS,
         DEFAULT_SUBDIVISIONS,
@@ -671,8 +671,7 @@ def cmd_drums_clean(args: argparse.Namespace) -> int:
             _say(f"{song.slug}: no {source.name} — transcribe or import first")
             continue
         drum_map = load_drum_map(song.drum_map, project)
-        performance = read_drum_midi(source, drum_map)
-        performance.timeline = song.timeline()
+        performance = on_timeline(read_drum_midi(source, drum_map), song.timeline())
         _say(f"── {song.title}: {len(performance.hits)} hits from {source.name}")
         _warn_if_stale(song, source)
 
@@ -1343,8 +1342,8 @@ def cmd_drums_restore(args: argparse.Namespace) -> int:
     unrestored part stays on disk so the two can be A/B'd, and a re-run of the
     whole pipeline reproduces the restored file rather than losing it.
     """
-    from .midiio import read_drum_midi, write_drum_midi
-    from .restore import apply_edits, fill_hat_runs, revoice_sections
+    from .midiio import read_drum_midi, settle, write_drum_midi
+    from .restore import apply_edits, fill_hat_runs, hold_bars, revoice_sections
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
@@ -1358,7 +1357,7 @@ def cmd_drums_restore(args: argparse.Namespace) -> int:
         # declared hi-hat pattern the fourth, so both have to keep this command
         # from bailing before they are applied.
         if (not song.drum_additions and not song.drum_removals
-                and not voiced and not hatted):
+                and not voiced and not hatted and not song.drum_held):
             _say(f"{song.slug}: no drums.additions, drums.removals, section "
                  f"voicing or section hats in song.yaml. `rambass drums missing "
                  f"{song.slug}` lists what Stage 7 has to put back.")
@@ -1366,6 +1365,10 @@ def cmd_drums_restore(args: argparse.Namespace) -> int:
         drum_map = load_drum_map(song.drum_map, project)
         performance = read_drum_midi(source, drum_map)
         performance.timeline = song.timeline()
+        take = song.drum_midi_path("quantized")
+        if take.exists() and source != take.with_name("drums-restored.mid"):
+            performance = settle(performance, read_drum_midi(take, drum_map),
+                                 (song.drum_subdivision, song.drum_cymbal_subdivision))
         # Fill, then re-voice what was filled, then let the declared additions
         # win over both. The order is the whole argument for one field rather
         # than two: `hats` says where the hat plays and `voicing` says which hat
@@ -1384,6 +1387,7 @@ def cmd_drums_restore(args: argparse.Namespace) -> int:
             performance, revoicing = revoice_sections(
                 performance, song.sections,
                 end_bar=(song.bars or song.total_bars()) + 1)
+        performance = hold_bars(performance, song.drum_held)
         performance, report = apply_edits(
             performance,
             additions=song.drum_additions, removals=song.drum_removals)
@@ -1400,6 +1404,8 @@ def cmd_drums_restore(args: argparse.Namespace) -> int:
             played = ", ".join(f"{a} → {b}" for a, b in entry["voicing"].items())
             _say(f"   voicing       {entry['name']:<18} "
                  f"{entry['renamed']} renamed  ({played})")
+        if song.drum_held:
+            _say(f"   held          {len(song.drum_held)} bars as they were kept")
         _say(f"   restore       +{report['added']} added, "
              f"-{report['removed']} removed, "
              f"{report['already_there']} already there"

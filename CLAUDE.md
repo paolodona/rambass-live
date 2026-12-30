@@ -879,12 +879,26 @@ exactly."* So:
   because a pattern present in 4 of 12 bars is 33% against a 0.55 threshold and
   Stage 6 would delete it and stamp the quiet pattern over the lift.
 
-**A bar can be kept as played** (`drums.keep`, musical bars; ticked on the site's drums page). Evening
-out gives it no vote and stamps nothing into it, so a fill or a bar already right survives (Paolo,
-2026-12-29). Corrections and the sections' `hats`/`voicing` still apply to it. It still counts towards
-`min_repeats`, but a vote never runs on fewer than three bars once something is held back. Saving
-sections on the site now remakes the drum part by itself (`drums_follow`); the *first* evening out is
-still a person's press, and a part changed by hand is never replaced.
+**A bar can be kept as it is** (`drums.held`, ticked on the site's drums page): the hits it has on
+screen are written down and put in place of whatever evening out, `hats` or `voicing` would make of
+that bar; `drums.additions`/`removals` still go on top. It used to be "keep as played"
+(`drums.keep` alone), and Paolo ticked it on a corrected bar and watched the fix revert
+(2026-12-30): the corrections sat on the evened-out bar, and keep swapped the bar under them. So
+**Keep never changes what is on screen**, this bar or any other: before the first evening out it
+also sets `drums.keep` (no vote, so a fill stays out of the pattern), after it only holds, because
+taking a vote away moves other bars. `drums.keep` alone is now only "Put this bar back as it was
+played". It still counts towards `min_repeats`, but a vote never runs on fewer than three bars once
+something is held back. Saving sections on the site remakes the drum part by itself
+(`drums_follow`); the *first* evening out is still a person's press, and a part changed by hand is
+never replaced.
+
+**A take written at a tempo a hair from the song's** (`midiio.follows_tempo`, within 0.5%) is read
+by bars and beats when it is cleaned, and hits of the finished part still sitting at their drifted
+times are moved onto them (`midiio.settle`). Tutti In Fila was written at 116.03 and set to 116:
+80 ms out by the end, and a downbeat kick landed in the bar before, where it swallowed an added one.
+**Only off-grid hits move and no vote is run again**, although the old vote was itself thrown off by
+the drift in the later bars: voting again would change bars somebody has already corrected. A
+larger tempo change means the tempo was wrong, and the hits stay at the seconds they were played.
 
 **Sections need not start on a bar line, and `consolidate` handles that itself.**
 Paolo: *"with odd timing we will rarely fit into a .1 start of section

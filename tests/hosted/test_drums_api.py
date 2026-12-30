@@ -582,34 +582,108 @@ def test_saving_the_sections_makes_the_midi_again_by_itself(client, data_dir):
     assert show(client)["rebuild"] is False
 
 
-def test_a_bar_can_be_kept_as_played_and_the_midi_follows(client, data_dir):
+def evened(client, data_dir):
+    """A part whose sections were evened out, and a bar the vote changed."""
     song = make(data_dir, sections=[Section("intro", 1), Section("verse", 5)],
                 drum_additions=[], drum_removals=[])
     jobs = client.app.state.jobs
     jobs.enqueue(MANLIO, "drums_rebuild", {"even_out": True}, "Ada")
     assert jobs.wait_idle(30)
-    start = show(client)
-    # A bar the vote changed: the take there is not what every other bar plays.
-    evened = {k for k in hits(start)}
+    voted = set(hits(show(client)))
     take = read_drum_midi(song.path("midi", "drums-quantized.mid"),
                           load_drum_map(song.drum_map, None))
     changed = next(bar for bar in range(5, 16) if
                    {(round(take.timeline.seconds_to_bar_beat(h.time)[1], 2), h.instrument)
                     for h in take.hits if take.timeline.seconds_to_bar_beat(h.time)[0] == bar}
-                   != {(round(k[1], 2), k[2]) for k in evened if k[0] == bar})
-    put = client.put(f"{URL}/keep", json={"base_version": start["version"], "bar": changed,
-                                          "keep": True})
-    assert put.status_code == 200, put.text
-    bars = {b["bar"]: b["keep"] for s in put.json()["sections"] for b in s["bars"]}
-    assert bars[changed] is True and sum(bars.values()) == 1
-    assert put.json()["rebuild"] is True
-    assert load_song(song.dir).drum_keep == [changed]
+                   != {(round(k[1], 2), k[2]) for k in voted if k[0] == bar})
+    return song, changed
+
+
+def keep(client, bar, on=True, **more):
+    response = client.put(f"{URL}/keep", json={"base_version": show(client)["version"],
+                                               "bar": bar, "keep": on, **more})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def kept(page):
+    return {b["bar"] for s in page["sections"] for b in s["bars"] if b["keep"]}
+
+
+def test_keep_holds_the_bar_as_it_is_on_screen(client, data_dir):
+    """Paolo, 2026-12-30: "I fixed it completely, then I saved, and it reverted". Keep put the
+    bar back to how it was played, under corrections made to the evened-out one."""
+    song, bar = evened(client, data_dir)
+    fixed = hits(save(client, ("missing-hit", bar, 1, "crash")))
+    jobs = client.app.state.jobs
+    jobs.enqueue(MANLIO, "drums_rebuild", {}, "Ada")
+    assert jobs.wait_idle(30)
+    page = keep(client, bar)
+    assert hits(page) == fixed and page["rebuild"] is False  # the very same part
+    assert kept(page) == {bar}
+    assert load_song(song.dir).drum_keep == []  # no other bar's vote moves
+    off = keep(client, bar, False)
+    assert hits(off) == fixed and kept(off) == set()
+    assert load_song(song.dir).drum_held == {}
+
+
+def test_a_held_bar_stays_when_the_sections_are_voted_on_again(client, data_dir):
+    song, bar = evened(client, data_dir)
+    before = {k: v for k, v in hits(keep(client, bar)).items() if k[0] == bar}
+    changed = load_song(song.dir)
+    changed.sections = [Section("intro", 1), Section("verse", 5), Section("outro", 13)]
+    save_song(changed)
+    assert {k: v for k, v in hits(show(client)).items() if k[0] == bar} == before
+
+
+def test_a_bar_held_before_evening_out_is_not_evened(client, data_dir):
+    song = make(data_dir, sections=[Section("intro", 1), Section("verse", 5)],
+                drum_additions=[], drum_removals=[])
+    before = {k: v for k, v in hits(keep(client, 8)).items() if k[0] == 8}
+    assert load_song(song.dir).drum_keep == [8]
+    jobs = client.app.state.jobs
+    jobs.enqueue(MANLIO, "drums_rebuild", {"even_out": True}, "Ada")
+    assert jobs.wait_idle(30)
+    assert {k: v for k, v in hits(show(client)).items() if k[0] == 8} == before
+
+
+def test_a_held_bar_is_corrected_like_any_other(client, data_dir):
+    song, bar = evened(client, data_dir)
+    page = keep(client, bar)
+    one, loud = next((k, v) for k, v in hits(page).items() if k[0] == bar)
+    assert one not in hits(save(client, ("extra-hit", *one)))
+    assert hits(save(client, {"kind": "missing-hit", "bar": one[0], "beat": one[1],
+                              "instrument": one[2], "velocity": loud})) == hits(page)
+    louder = hits(save(client, {"kind": "velocity", "bar": one[0], "beat": one[1],
+                                "instrument": one[2], "velocity": 33}))
+    assert louder[one] == 33
+
+
+@pytest.mark.parametrize("velocity", [0, 45])
+def test_a_hit_taken_out_before_the_bar_was_held_can_be_put_back(client, data_dir, velocity):
+    song, bar = evened(client, data_dir)
+    one = next(k for k in hits(show(client)) if k[0] == bar)
+    save(client, ("extra-hit", *one))
+    keep(client, bar)
+    page = save(client, {"kind": "missing-hit", "bar": one[0], "beat": one[1],
+                         "instrument": one[2], "velocity": velocity})
+    assert one in hits(page)
+    if velocity:
+        assert hits(page)[one] == velocity
+
+
+def test_a_bar_can_still_be_had_as_it_was_played_and_the_midi_follows(client, data_dir):
+    """What Keep used to do, and the way to get back a fill that evening out took."""
+    song, bar = evened(client, data_dir)
+    start = show(client)
+    page = keep(client, bar, as_played=True)
+    assert page["rebuild"] is True and kept(page) == {bar}
+    assert {k for k in hits(page) if k[0] == bar} != {k for k in hits(start) if k[0] == bar}
+    assert load_song(song.dir).drum_keep == [bar]
     stale = client.put(f"{URL}/keep", json={"base_version": start["version"], "bar": 16,
                                             "keep": True})
     assert stale.status_code == 409
-    off = client.put(f"{URL}/keep", json={"base_version": put.json()["version"], "bar": changed,
-                                          "keep": False})
-    assert off.json()["rebuild"] is False
+    assert keep(client, bar, False)["rebuild"] is False
 
 
 def test_bringing_back_an_earlier_song_takes_the_drums_along(client, song):

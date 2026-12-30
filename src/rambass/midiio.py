@@ -77,6 +77,68 @@ class DrumPerformance:
         return max((h.time for h in self.hits), default=0.0)
 
 
+#: Tempos closer than this are the same tempo: MIDI keeps one as whole microseconds a beat.
+SAME_TEMPO = 1e-5
+#: Up to here a different tempo is the same one written more or less precisely (116.03 as 116),
+#: and a take keeps its bars and beats. Further apart, the tempo was wrong: the hits stay at the
+#: seconds they were played.
+ROUNDED_TEMPO = 0.005
+
+
+def follows_tempo(performance: DrumPerformance, timeline: Timeline) -> bool:
+    """Was this written at a tempo a hair from the song's, so that its hits have to move?"""
+    last = max((hit.time for hit in performance.hits), default=0.0)
+    if last <= 0:
+        return False
+    moved = timeline.quarters_to_seconds(performance.timeline.seconds_to_quarters(last))
+    return SAME_TEMPO < abs(moved / last - 1) <= ROUNDED_TEMPO
+
+
+def on_timeline(performance: DrumPerformance, timeline: Timeline) -> DrumPerformance:
+    """The part on the song's grid. A take written at 116.03 and read by the seconds at 116 sits
+    ever further off it, 80 ms after 147 bars, so there the bars and beats are what is kept."""
+    hits = performance.hits
+    if follows_tempo(performance, timeline):
+        was = performance.timeline
+        hits = [hit.moved_to(timeline.quarters_to_seconds(was.seconds_to_quarters(hit.time)))
+                for hit in hits]
+    return DrumPerformance(list(hits), timeline, performance.name)
+
+
+def settle(part: DrumPerformance, take: DrumPerformance,
+           steps: tuple[int, ...] = (4,)) -> DrumPerformance:
+    """Move onto their beats the hits of `part` that are still where `take` has them by the
+    seconds, when the take was written at a tempo a hair from the song's.
+
+    Only those: what is on the grid already (`steps` to a beat) stays, so no vote is run again
+    and no bar somebody has corrected changes under them. `take` is the quantised file as it is
+    on disk, with its own tempo."""
+    timeline = part.timeline
+    if not follows_tempo(take, timeline):
+        return part
+    played: dict[str, list[float]] = {}
+    for hit in take.hits:
+        played.setdefault(hit.instrument, []).append(hit.time)
+    def on_grid(time: float) -> bool:
+        beat = timeline.seconds_to_bar_beat(time)[1]
+        return any(abs(beat * step - round(beat * step)) < 0.01 for step in steps)
+
+    hits, moved = [], []
+    for hit in part.hits:
+        if not on_grid(hit.time) and any(abs(hit.time - time) < 0.0015
+                                         for time in played.get(hit.instrument, ())):
+            moved.append(hit.moved_to(
+                timeline.quarters_to_seconds(take.timeline.seconds_to_quarters(hit.time))))
+        else:
+            hits.append(hit)
+    # A downbeat that had drifted into the bar before may land on one that is there already.
+    hits += [hit for hit in moved if not any(
+        other.instrument == hit.instrument and abs(other.time - hit.time) <= 0.030
+        for other in hits)]
+    hits.sort(key=lambda hit: (hit.time, hit.instrument))
+    return DrumPerformance(hits, timeline, part.name)
+
+
 def write_drum_midi(
     path: str | Path,
     performance: DrumPerformance,

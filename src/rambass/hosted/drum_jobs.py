@@ -18,7 +18,14 @@ from typing import TYPE_CHECKING
 from .. import provenance
 from ..drummap import DrumMap, load_drum_map
 from ..manifest import Song
-from ..midiio import DrumPerformance, read_drum_midi, write_drum_midi
+from ..midiio import (
+    DrumPerformance,
+    follows_tempo,
+    on_timeline,
+    read_drum_midi,
+    settle,
+    write_drum_midi,
+)
 from ..project import Project
 from ..quantize import (
     CYMBALS,
@@ -31,7 +38,13 @@ from ..quantize import (
     shape_velocities,
     trim_to_bars,
 )
-from ..restore import apply_edits, fill_hat_runs, revoice_sections, voice_backbeats
+from ..restore import (
+    apply_edits,
+    fill_hat_runs,
+    hold_bars,
+    revoice_sections,
+    voice_backbeats,
+)
 from .store import UNREADABLE, StoreError
 
 if TYPE_CHECKING:
@@ -98,7 +111,8 @@ def build(song: Song, project: Project, *, even_out: bool = False) -> Built | No
     if transcribed or song.drums_origin == "extracted":
         start = "recording"
         if RAW in on_disk and (QUANTIZED not in on_disk or _outdated(song, QUANTIZED, stamps)):
-            made[QUANTIZED] = _clean(song, read(RAW))
+            made[QUANTIZED] = _clean(song, on_timeline(_read(song.path(RAW), drum_map),
+                                                       song.timeline()))
         if QUANTIZED in made or QUANTIZED in on_disk:
             if _step_of(stamps, CONSOLIDATED) == FROM_SCRATCH:
                 on_disk.discard(CONSOLIDATED)  # the empty grid from before there was a take
@@ -120,6 +134,9 @@ def build(song: Song, project: Project, *, even_out: bool = False) -> Built | No
                 return None
             first = RESTORED  # all that is left; nothing says what it was made from
         base = read(first)
+        if QUANTIZED in on_disk and QUANTIZED not in made and first != RESTORED:
+            base = settle(base, _read(song.path(QUANTIZED), drum_map),
+                          (song.drum_subdivision, song.drum_cymbal_subdivision))
     else:
         first = CONSOLIDATED
         mine = _step_of(stamps, RESTORED) == STEPS[RESTORED] and not _by_hand(song, RESTORED,
@@ -216,13 +233,15 @@ def _consolidate(song: Song, performance: DrumPerformance) -> DrumPerformance:
 
 
 def _restore(song: Song, performance: DrumPerformance) -> tuple[DrumPerformance, dict]:
-    """Fill, then re-voice what was filled, then the corrections, which have the last word."""
+    """Fill, then re-voice what was filled, then the held bars, then the corrections, which have
+    the last word."""
     end = _end_bar(song)
     if any(section.hats for section in song.sections):
         performance, _report = fill_hat_runs(performance, song.sections, end_bar=end,
                                              subdivision=song.drum_subdivision)
     if any(section.voicing for section in song.sections):
         performance, _report = revoice_sections(performance, song.sections, end_bar=end)
+    performance = hold_bars(performance, song.drum_held)
     return apply_edits(performance, additions=song.drum_additions, removals=song.drum_removals)
 
 
@@ -288,8 +307,14 @@ def take_behind(song: Song) -> bool:
     """Was the first take written out at another tempo? Its hits are seconds in the recording, so
     they stay where the band played them while the bars move under them."""
     was = read_stamps(song).get(RAW, {}).get("manifest")
-    return (song.path(RAW).is_file() and isinstance(was, dict) and "tempo" in was
-            and was["tempo"] != provenance.manifest_hashes(song, ("tempo",))["tempo"])
+    if not (song.path(RAW).is_file() and isinstance(was, dict) and "tempo" in was
+            and was["tempo"] != provenance.manifest_hashes(song, ("tempo",))["tempo"]):
+        return False
+    try:  # a tempo rounded a hair is followed; there is nothing to write out again
+        raw = _read(song.path(RAW), load_drum_map(song.drum_map, None))
+    except (DrumsError, OSError):
+        return True
+    return not follows_tempo(raw, song.timeline())
 
 
 # ── the job ──────────────────────────────────────────────────────────────

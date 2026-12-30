@@ -27,9 +27,10 @@ from ...align import AlignMap, load_align
 from ...audio import AudioError, ffmpeg_path
 from ...drummap import CANONICAL, load_drum_map
 from ...manifest import MANIFEST_NAME, Section, Song
-from ...midiio import split_by_drum
+from ...midiio import DrumPerformance, split_by_drum
 from ...pieces import applicable
 from ...project import ProjectError
+from ...restore import bar_beat
 from ...review import (
     ALIGNED_BED,
     NOTE_KINDS,
@@ -184,7 +185,7 @@ def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: d
             "backbeat": section.backbeat if section else "",
             "bars": [{"bar": bar, "start": round(timeline.bar_beat_to_seconds(bar), 5),
                       "beats": timeline.time_signature_at(bar)[0],
-                      "keep": bar in song.drum_keep,
+                      "keep": bar in song.drum_keep or bar in song.drum_held,
                       "beat_seconds": round(timeline.bar_beat_to_seconds(bar, 2)
                                             - timeline.bar_beat_to_seconds(bar), 6)}
                      for bar in range(lo[0], last + 1)],
@@ -201,14 +202,9 @@ def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: d
 
 def _placed(built: Built) -> list[tuple[int, float, str, int]]:
     """Every hit as bar, beat, drum, loudness. Beat 5 of 4 is what rounding makes of the next 1."""
-    timeline, out = built.performance.timeline, []
-    for hit in built.performance.sorted_hits():
-        bar, beat = timeline.seconds_to_bar_beat(hit.time)
-        beat = round(beat, 3)
-        if beat >= timeline.time_signature_at(bar)[0] + 1 - 0.002:
-            bar, beat = bar + 1, 1.0
-        out.append((bar, beat, hit.instrument, hit.velocity))
-    return out
+    timeline = built.performance.timeline
+    return [(*bar_beat(timeline, hit.time), hit.instrument, hit.velocity)
+            for hit in built.performance.sorted_hits()]
 
 
 def _needs(song: Song) -> dict | None:
@@ -384,21 +380,44 @@ class Keep(BaseModel):
     base_version: str
     bar: int = Field(ge=1, le=2000)
     keep: bool
+    #: Keep the bar as the drummer played it, not as it is on screen now.
+    as_played: bool = False
 
 
 @router.put("/keep")
 def put_keep(body: Keep, store: StoreDep, user: CurrentUser, song: Song = OwnPart) -> dict:
-    """Leave a bar as it was played when the sections are evened out, or stop doing so."""
+    """Hold a bar exactly as it is now (`drums.held`), have it as it was played, or let it go.
+
+    Before the sections are evened out the bar also gets no vote and nothing stamped into it
+    (`drums.keep`). After, it only gets held: taking a vote away would change other bars."""
     ref = ref_of(song)
 
-    def change(song: Song) -> None:
-        others = set(song.drum_keep) - {body.bar}
-        song.drum_keep = sorted(others | {body.bar} if body.keep else others)
+    def part(song: Song) -> DrumPerformance:
+        return _part_or_empty(store, song).performance
 
+    def change(song: Song) -> None:
+        bar = body.bar
+        keep = set(song.drum_keep) - {bar}
+        held = {other: hits for other, hits in song.drum_held.items() if other != bar}
+        if body.keep and body.as_played:
+            keep.add(bar)
+        elif body.keep:
+            built = _part_or_empty(store, song)
+            held[bar] = [(beat, drum, loud)
+                         for at, beat, drum, loud in _placed(built) if at == bar]
+            if built.before_vote is None:
+                keep.add(bar)
+
+        def put() -> None:
+            song.drum_keep, song.drum_held = sorted(keep), held
+
+        and_nothing_else(song, part, put)
+
+    note = ("Drum part: a bar as it was played" if body.keep and body.as_played
+            else "Drum part: a bar kept as it is" if body.keep
+            else "Drum part: a bar no longer kept")
     with store.lock(ref):
-        store.edit_song(ref, change, author=user.name, base_version=body.base_version,
-                        note="Drum part: a bar kept as played" if body.keep
-                        else "Drum part: a bar no longer kept as played")
+        store.edit_song(ref, change, author=user.name, base_version=body.base_version, note=note)
         return _show(store, store.song(*ref.split("/")))
 
 

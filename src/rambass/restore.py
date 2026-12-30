@@ -621,6 +621,29 @@ def checklist(
     return "\n".join(lines)
 
 
+def bar_beat(timeline, time: float) -> tuple[int, float]:
+    """Where a hit is, to the three decimals the grid keeps. Beat 5 of 4 is what rounding makes
+    of the next 1."""
+    bar, beat = timeline.seconds_to_bar_beat(time)
+    beat = round(beat, 3)
+    if beat >= timeline.time_signature_at(bar)[0] + 1 - 0.002:
+        return bar + 1, 1.0
+    return bar, beat
+
+
+def hold_bars(performance: DrumPerformance, held: dict) -> DrumPerformance:
+    """Put the held bars (`drums.held`) in place of whatever the steps before made of them. Before
+    the additions and removals, so corrections go on working in a held bar."""
+    if not held:
+        return performance
+    timeline = performance.timeline
+    hits = [hit for hit in performance.hits if bar_beat(timeline, hit.time)[0] not in held]
+    hits += [Hit(instrument, timeline.bar_beat_to_seconds(bar, beat), velocity)
+             for bar, wanted in held.items() for beat, instrument, velocity in wanted]
+    hits.sort(key=lambda hit: (hit.time, hit.instrument))
+    return DrumPerformance(hits, timeline, performance.name)
+
+
 def apply_edits(
     performance: DrumPerformance,
     *,

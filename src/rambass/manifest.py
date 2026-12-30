@@ -497,6 +497,10 @@ class Song:
     #: Musical bars that evening out the sections leaves as they were played: fills, and bars
     #: somebody already has right.
     drum_keep: list = field(default_factory=list)
+    #: ``{musical bar: [(beat, instrument, velocity)]}``: bars held exactly as somebody saw them.
+    #: Each one replaces whatever the steps before made of that bar, so a bar that is right stays
+    #: right; `drum_additions` and `drum_removals` still go on top.
+    drum_held: dict = field(default_factory=dict)
     source_audio: str = ""
     source_url: str = ""      # where the original came from (Drive link, etc.)
     backing_track: str = ""   # a finished base, relative to render/
@@ -582,6 +586,9 @@ class Song:
             drum_additions=[Addition.from_dict(a)
                             for a in _as_list(drums.get("additions"))],
             drum_keep=sorted({int(bar) for bar in drums.get("keep", []) or []}),
+            drum_held={int(item["bar"]): [(float(beat), str(drum), int(velocity))
+                                          for beat, drum, velocity in item.get("hits") or []]
+                       for item in _as_list(drums.get("held"))},
             drum_removals=[Removal.from_dict(r)
                            for r in _as_list(drums.get("removals"))],
             source_audio=str(source.get("audio", "")),
@@ -644,6 +651,9 @@ class Song:
                 **({"removals": [r.to_dict() for r in self.drum_removals]}
                    if self.drum_removals else {}),
                 **({"keep": list(self.drum_keep)} if self.drum_keep else {}),
+                **({"held": [{"bar": bar, "hits": [list(hit) for hit in hits]}
+                             for bar, hits in sorted(self.drum_held.items())]}
+                   if self.drum_held else {}),
             },
             "source": {
                 "audio": self.source_audio,
@@ -808,6 +818,12 @@ class Song:
                     )
                 if kind == "additions" and not edit.instrument:
                     out.append("drums.additions needs an instrument on every entry")
+        for bar, hits in self.drum_held.items():
+            for beat, instrument, velocity in hits:
+                if (bar < 1 or beat < 1 or instrument not in CANONICAL
+                        and not instrument.startswith("note") or not 1 <= velocity <= 127):
+                    out.append(f"drums.held has a hit that cannot be played at bar {bar}: "
+                               f"beat {beat:g}, {instrument}, velocity {velocity}")
         if not 1 <= self.gx100_channel <= 16:
             out.append(f"gx100.channel must be 1-16, got {self.gx100_channel}")
         for change in self.patch_changes:

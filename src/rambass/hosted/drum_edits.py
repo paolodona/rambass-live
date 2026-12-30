@@ -357,8 +357,6 @@ def _insist(song: Song, edits: list[Edit],
         final[edit.bar, edit.beat, edit.instrument] = -1 if out else edit.velocity
         if edit.kind == "swap-hit":
             final[edit.bar, edit.beat, edit.to] = edit.velocity
-    if not any(final.values()):
-        return
     timeline = song.timeline()
     found: dict[str, list[tuple[float, int]]] = {}
     for hit in part(song).hits:
@@ -367,12 +365,25 @@ def _insist(song: Song, edits: list[Edit],
     for (bar, beat, instrument), wanted in final.items():
         at = timeline.bar_beat_to_seconds(bar, beat)
         here = [velocity for time, velocity in found.get(instrument, ()) if abs(at - time) < SAME]
-        if not wanted or not here or here[0] == wanted:
-            continue
         place = Edit("extra-hit", bar, beat, instrument)
         if wanted < 0:
+            if not here:
+                continue
             song.drum_additions = [a for a in song.drum_additions
                                    if not (_here(a, place) and a.instrument == instrument)]
+        elif here and wanted in (0, here[0]):
+            continue
+        else:  # it has to be there, and so loud: taking an old removal back may not be enough
+            line = _addition(song, place, instrument)
+            if line is None:
+                song.drum_additions = [*song.drum_additions, Addition(
+                    bar=bar, beat=beat, instrument=instrument, velocity=wanted,
+                    note="loudness set on the site" if here else "put in on the site")]
+            elif wanted:
+                song.drum_additions = [replace(a, velocity=wanted) if a is line else a
+                                       for a in song.drum_additions]
+            if not here:
+                continue
         if not _is_written(song, place):
             removals.append(Removal(bar=bar, beat=beat, instrument=instrument,
                                     note="taken out on the site" if wanted < 0 else

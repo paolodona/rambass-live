@@ -345,6 +345,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
         h('div', { class: 'dr-pair' },
           select('Or to any bar of the song', [['', 'Choose a bar'], ...songBars().map(([bar, names]) => [String(bar), `${ruler(bar)}, ${names.join(' and ')}`])], String(st.copyTo || ''), (v) => { st.copyTo = Number(v); }, { 'data-focus': 'copy-to' }),
           button('Copy there', { 'data-focus': 'copy-there', onclick: copyThere })),
+        st.page.start === 'recording' && button('Put this bar back as it was played', { 'data-focus': 'as-played', onclick: (e) => playedBar(e.currentTarget) }),
         now.marked && st.model.sections.length > 1 && button('Copy this section to others', { 'data-focus': 'copy-sec', onclick: copySection })),
       h('div', { class: 'dr-tool' }, h('h3', {}, 'Drums'),
         st.show !== 'kit' && select('Add a row for', [['', 'Choose a drum'], ...DRUMS.filter(([d]) => st.page.instruments.includes(d) && !drumsHere().includes(d))], '', (d) => { if (d) { st.extra.add(d); player.tap(d, 96); draw(); } }, { 'data-focus': 'row-add' }),
@@ -395,17 +396,25 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     dialog.append(ask); ask.showModal();
   }
 
-  // bars that evening out leaves alone ------------------------------------------------------
+  // bars held as they are --------------------------------------------------------------------
   function keeping() {
     if (st.page.start !== 'recording') { fill(box.keep); return; }
-    redraw(box.keep, h('div', { class: 'dr-keepbars', role: 'group', 'aria-label': 'Bars kept as played' },
-      h('span', {}, 'Keep as played'),
-      s().bars.map((b) => h('button', { type: 'button', class: 'btn small toggle', 'aria-pressed': String(Boolean(b.keep)), 'data-focus': `keep-${b.bar}`, title: b.keep ? `Bar ${ruler(b.bar)} is left as it is` : `Leave bar ${ruler(b.bar)} as it is when evening out`, onclick: (e) => act(e.currentTarget, slot, () => keepBar(b.bar, !b.keep), { onReload: () => load() }) }, String(ruler(b.bar))))),
-    h('p', { class: 'quiet' }, 'Switch on fills and bars that are right. Evening out the sections does not change them.'));
+    redraw(box.keep, h('div', { class: 'dr-keepbars', role: 'group', 'aria-label': 'Bars kept as they are' },
+      h('span', {}, 'Keep as it is'),
+      s().bars.map((b) => h('button', { type: 'button', class: 'btn small toggle', 'aria-pressed': String(Boolean(b.keep)), 'data-focus': `keep-${b.bar}`, title: b.keep ? `Bar ${ruler(b.bar)} is kept as it is` : `Keep bar ${ruler(b.bar)} exactly as it is now`, onclick: (e) => act(e.currentTarget, slot, () => keepBar(b.bar, !b.keep), { onReload: () => load() }) }, String(ruler(b.bar))))),
+    h('p', { class: 'quiet' }, 'Switch on a bar that is right. It stays as you see it: evening out the sections leaves it alone, and only your own corrections change it.'));
   }
-  async function keepBar(bar, keep) {
-    const page = await ctx.api(at('/keep'), { method: 'PUT', json: { base_version: st.page.version, bar, keep } });
+  async function keepBar(bar, keep, asPlayed = false) {
+    const page = await ctx.api(at('/keep'), { method: 'PUT', json: { base_version: st.page.version, bar, keep, as_played: asPlayed } });
     await took(page); making(); draw();
+  }
+  /** The bar as the drummer played it, fills and all: what evening out may have taken. */
+  async function playedBar(button) {
+    const bar = Number(box.inside.querySelector('[data-focus="copy-from"]').value);
+    await act(button, slot, async () => {
+      await keepBar(bar, true, true);
+      say(h('p', {}, `Bar ${ruler(bar)} is as it was played, with your corrections on top. Switch it off under “Keep as it is” to undo that.`));
+    }, { onReload: () => load() });
   }
 
   // notes --------------------------------------------------------------------------------
@@ -506,7 +515,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     };
     st.make = jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Make the MIDI file', again: 'Make the MIDI file', params, primary: false, onDone: () => load({ fresh: true }) });
     const even = st.page.can_even_out && jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Even out the sections', again: 'Even out the sections', primary: false, onDone: () => load({ fresh: true }),
-      params: async () => (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too: switch on “Keep as played” for those first. Your saved changes stay. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
+      params: async () => (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too: switch on “Keep as it is” for those first. Your saved changes stay. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
     const kit = jobWidget({ ref, kind: 'drums_render', ctx, label: 'Play it on the studio kit', again: 'Play it on the studio kit again', primary: false, onDone: () => load({ fresh: true }) });
     st.jobs.push(st.make, kit); if (even) st.jobs.push(even);
     fill(box.whole, h('details', { class: 'dr-more', open: st.page.rebuild || undefined }, h('summary', {}, 'The whole part'), h('div', { class: 'dr-inside' },

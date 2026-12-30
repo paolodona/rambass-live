@@ -238,7 +238,7 @@ PIPELINE: tuple[Step, ...] = (
         # `restore.fill_hat_runs` fills on: change 3 to 4 and every declared
         # hat lands somewhere else.
         fields=("tempo", "bars", "sections", "drums/map", "drums/subdivision",
-                "drums/additions", "drums/removals"),
+                "drums/additions", "drums/removals", "drums/held"),
         skip_origins=("a-cappella", "backing-track"),
     ),
     # The show chain past the drums. These skip only a-cappella songs: a

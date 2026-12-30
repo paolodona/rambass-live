@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import shutil
 from collections import Counter
+from dataclasses import replace
 
 import pytest
 from hosted_helpers import MANLIO, add_song
 
+from rambass import provenance
 from rambass.cli import main
 from rambass.drummap import load_drum_map
 from rambass.hosted.drum_jobs import CONSOLIDATED, QUANTIZED, RAW, RESTORED, build
@@ -277,3 +279,47 @@ def test_every_hit_of_the_part_is_on_the_grid(data_dir, project, monkeypatch, ca
     assert song.path(QUANTIZED).read_bytes() == built.files[QUANTIZED]
     said = capsys.readouterr().out
     assert "tom_low" in said and "check" in said
+
+
+# ── held bars, and a take from a rounded tempo ───────────────────────────
+def test_the_commands_hold_a_bar_as_the_site_does(data_dir, project, monkeypatch):
+    held = {6: [(1.0, "kick", 90), (2.333, "crash", 101)]}
+    song = make(data_dir, drum_held=held)
+    built = build(song, project, even_out=True)
+    commands(monkeypatch, project, song, "clean", "consolidate", "restore")
+    assert song.path(RESTORED).read_bytes() == built.files[RESTORED]
+    assert {(h.instrument, h.velocity) for h in built.performance.hits
+            if song.timeline().seconds_to_bar_beat(h.time + 0.001)[0] == 6
+            } >= {("kick", 90), ("crash", 101)}
+
+
+def off_grid(performance, subdivision=4):
+    quarters = [performance.timeline.seconds_to_quarters(h.time) * subdivision
+                for h in performance.hits]
+    return [q for q in quarters if abs(q - round(q)) > 0.02]
+
+
+def test_a_part_written_at_116_03_is_on_the_grid_of_a_song_at_116(data_dir, project,
+                                                                  monkeypatch):
+    """Tutti In Fila: the quantized file, which nothing on the site may make again, sat ever
+    further off the grid, and so did the kept bars in the evened-out file made from it. What
+    evening out had put on the grid stays: nothing is voted again under somebody's corrections."""
+    song = make(data_dir, bpm=116.0, bars=147, raw=False, drum_subdivision=4,
+                sections=[Section("a", 1), Section("b", 73)], drum_additions=[],
+                drum_removals=[Removal(100, 2.5, "kick")])
+    fast, now = replace(song, bpm=116.03).timeline(), song.timeline()
+    played = [Hit("kick", fast.bar_beat_to_seconds(bar, beat), 90)
+              for bar in range(1, 148) for beat in (1, 2.5, 3)]
+    song.path("midi").mkdir(exist_ok=True)
+    drum_map = load_drum_map(song.drum_map, None)
+    write_drum_midi(song.path(QUANTIZED), DrumPerformance(played, fast), drum_map)
+    voted = Hit("snare", now.bar_beat_to_seconds(140, 4), 80)
+    write_drum_midi(song.path(CONSOLIDATED), DrumPerformance([*played, voted], now), drum_map)
+    provenance.stamp(song, song.path(CONSOLIDATED), step="drums consolidate",
+                     inputs=[song.path(QUANTIZED)])
+    built = build(song, project)
+    assert off_grid(built.performance) == []
+    assert CONSOLIDATED not in built.files
+    assert counts(built.performance) == {"kick": 147 * 3 - 1, "snare": 1}
+    commands(monkeypatch, project, song, "restore")
+    assert song.path(RESTORED).read_bytes() == built.files[RESTORED]
