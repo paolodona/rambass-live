@@ -52,7 +52,7 @@ export function adjustPane(app) {
   }
 
   const line = () => app.cues[app.index(app.chosen)];
-  const setTo = (edge, at) => app.change(m.setEdge(app.cues, app.index(app.chosen), edge, at));
+  const setTo = (edge, at) => app.change(edge === 'start' ? m.setStart(app.cues, app.index(app.chosen), at) : m.setEdge(app.cues, app.index(app.chosen), edge, at));
   function edgeRow(edge, label) {
     const input = h('input', { inputmode: 'decimal', autocomplete: 'off', 'aria-label': `${label}, minutes:seconds`, 'data-focus': `ly-${edge}`, onchange: () => {
       const at = m.readStamp(input.value);

@@ -150,10 +150,10 @@ test('every line has play before the words and earlier and later at the end, wit
   const { list } = listOf(line('uno', 1000, 2000), line('due', 3000, 4000));
   const row = list.el.children[1];
   const [time, play, area] = byClass(row, 'ly-line').childNodes;
-  assert.equal(time.attrs.class, 'cue-at');
+  assert.equal(time.tag, 'input', 'the time can be typed');
   assert.deepEqual(names(play), ['Play line 2']);
   assert.equal(area.tag, 'textarea');
-  assert.deepEqual(names(byClass(row, 'ly-nudge')), ['Start line 2 a little earlier', 'Start line 2 a little later']);
+  assert.deepEqual(names(byClass(row, 'ly-nudge')), ['Move line 2 a little earlier', 'Move line 2 a little later']);
   assert.deepEqual(names(byClass(row, 'ly-more')), ['Split line 2', 'Add a line below line 2', 'Remove line 2'], 'the last line has nothing to join');
   assert.deepEqual(names(byClass(list.el.children[0], 'ly-more')), ['Split line 1', 'Join line 1 to the next one', 'Add a line below line 1', 'Remove line 1']);
 });
@@ -173,6 +173,21 @@ test('moving a line that was not chosen moves it and plays it', () => {
   later.listeners.click[0]();
   assert.equal(app.cues[1].start, 3200);
   assert.deepEqual(did, [['hear', 3100], ['hear', 3200]]);
+});
+
+test('a time typed on a line takes the line there, and an empty stretch is said', () => {
+  const { app, list, did } = listOf(line('uno', 1000, 2000), line('due', 3000, 3100), line('tre', 30000, 31000));
+  const row = list.el.children[1];
+  assert.match(byClass(row, 'ly-gap').textContent, /26\.9 s with no words.*0:30/);
+  const when = byClass(row, 'ly-line').childNodes[0];
+  when.value = '0:12';
+  when.listeners.change[0]();
+  assert.deepEqual([app.cues[1].start, app.cues[1].end], [12000, 13000]);
+  assert.deepEqual(did, [['hear', 12000]]);
+  when.value = 'soon';
+  when.listeners.change[0]();
+  assert.equal(app.cues[1].start, 12000);
+  assert.equal(when.value, '0:12.00');
 });
 
 test('lines and preview share a wide screen half and half', async () => {

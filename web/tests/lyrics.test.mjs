@@ -100,8 +100,8 @@ test('no change ever makes lines cross', () => {
   let c = at(...Array.from({ length: 12 }, (_, i) => [i * 1000, i * 1000 + (i % 3 ? 999 : 600)]));
   for (let step = 0; step < 3000; step += 1) {
     const i = rnd(c.length); const t = rnd(14000);
-    c = [() => m.setEdge(c, i, 'start', t), () => m.setEdge(c, i, 'end', t), () => m.moveLine(c, i, t), () => m.shiftFrom(c, i, t - 7000),
-      () => m.closed(m.tap(c, i, t)), () => m.fillHoles(c)][rnd(6)]();
+    c = [() => m.setEdge(c, i, 'start', t), () => m.setEdge(c, i, 'end', t), () => m.moveLine(c, i, t), () => m.shiftFrom(c, i, t - 7000), () => m.moveTo(c, i, t), () => m.slide(c, i, (t % 401) - 200),
+      () => m.closed(m.tap(c, i, t)), () => m.fillHoles(c)][rnd(8)]();
     const timed = m.closed(c).filter((x) => x.start !== null);
     timed.forEach((x, k) => {
       assert.ok(Number.isInteger(x.start) && x.start >= 0 && x.end > x.start, `step ${step}: ${JSON.stringify(times(timed))}`);
@@ -184,4 +184,38 @@ test('a word nobody heard is not given a time outside its line', () => {
   assert.equal(m.sungAt(m.line('Io ho', null, null), 1, HELD), null);
   const long = m.shorten([m.line('Io ho lavorato. A Roma!', 1000, 7000)], HELD);
   assert.deepEqual(long.map((c) => c.start), [1000, 6000]);
+});
+
+// Tutti In Fila, 1:00.38: "later" moved only the start, until the line was up for 100 ms.
+const squashed = () => at([58978, 60376, 'Tutti dritti!'], [60377, 60477, 'Tutti in fila!!!'], [87192, 88218, 'ti regalo']);
+
+test('moving a line later takes all of it, and gives a squeezed one its time back', () => {
+  const c = m.slide(squashed(), 1, 100);
+  assert.deepEqual(times(c), [[58978, 60476], [60477, 61527], [87192, 88218]]);
+  assert.deepEqual(times(m.slide(c, 1, 100))[1], [60577, 61627]);
+});
+
+test('a line goes far into empty space, and the one before does not stay up with it', () => {
+  const c = m.moveTo(squashed(), 1, 75000);
+  assert.deepEqual(times(c), [[58978, 60376], [75000, 76050], [87192, 88218]]);
+  assert.deepEqual(times(m.moveTo(squashed(), 1, 99000))[1], [86141, 87191]); // up to the next one
+});
+
+test('a line that touches gives way while it can still be read, and no further', () => {
+  const room = at([1000, 2000], [2001, 5000]);
+  assert.deepEqual(times(m.slide(room, 0, 100)), [[1100, 2100], [2101, 5000]]);
+  const tight = at([1000, 2000], [2001, 2601], [9000, 9500]);
+  assert.equal(m.slide(tight, 0, 100), tight);
+  assert.deepEqual(times(m.slide(tight, 1, -100)), [[1000, 1900], [1901, 2501], [9000, 9500]]);
+});
+
+test('a start put past the end of its line takes the line there', () => {
+  assert.deepEqual(times(m.setStart(squashed(), 1, 70000))[1], [70000, 71050]);
+  assert.deepEqual(times(m.setStart(at([1000, 3000]), 0, 1500)), [[1500, 3000]]);
+});
+
+test('the empty stretches are known, so they can be shown', () => {
+  assert.equal(m.silenceAfter(squashed(), 1), 26715);
+  assert.equal(m.silenceAfter(squashed(), 0), 0);   // a breath is not a stretch
+  assert.equal(m.silenceAfter(squashed(), 2), 0);
 });

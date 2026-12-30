@@ -286,6 +286,49 @@ export function moveLine(cues, i, start) {
   if (withB) out = put(out, n, { start: t + length + 1 });
   return out;
 }
+/** A line that gives way to the one being moved stays up at least this long, and one shorter
+ *  than this has been squeezed. */
+const BRIEF = 600;
+/** A line touching the one being moved follows it while it is no longer on screen than this. */
+const FOLLOWS = 4000;
+/** Take the whole of line `i` to start at `start`, as far as its neighbours allow. Unlike a drag
+ *  on the picture it can go a long way: a line it was touching does not stay up all the way, and
+ *  a squeezed line gets the time it takes to read. `cues` itself when nothing can move. */
+export function moveTo(cues, i, start) {
+  const c = cues[i];
+  if (!c || !isTimed(c)) return cues;
+  const p = before(cues, i); const n = after(cues, i); const a = cues[p]; const b = cues[n];
+  const withA = p >= 0 && meets(a, c); const withB = n >= 0 && meets(c, b);
+  const keeps = (x) => Math.min((x.end ?? x.start + SHORTEST) - x.start, BRIEF);
+  const had = c.end === null ? estimate(c) : c.end - c.start;
+  const wanted = had < BRIEF ? estimate(c) : had;
+  const low = p < 0 ? 0 : withA ? a.start + keeps(a) + 1 : (a.end ?? a.start) + 1;
+  const last = n < 0 ? Infinity : withB ? (b.end ?? b.start + estimate(b)) - keeps(b) - 1 : b.start - 1;
+  const t = clamp(Math.round(start), low, last - wanted >= low ? last - wanted : last - had, c.start);
+  const length = Math.min(wanted, Math.max(had, last - t));
+  if (t === c.start && length === had) return cues;
+  let out = put(cues, i, { start: t, end: c.end === null ? null : t + length });
+  if (withA && (t <= a.end || t - 1 - a.start <= FOLLOWS)) out = put(out, p, { end: t - 1 });
+  const next = t + length + 1;
+  if (withB && (next > b.start || (b.end ?? b.start) - next <= FOLLOWS)) out = put(out, n, { start: next });
+  return out;
+}
+/** A little earlier or later: the whole line. */
+export const slide = (cues, i, by) => (cues[i] && isTimed(cues[i]) ? moveTo(cues, i, cues[i].start + by) : cues);
+/** A new start for line `i`: its edge, or the whole line when that is past where it ends. */
+export function setStart(cues, i, at) {
+  const c = cues[i];
+  return c && c.end !== null && at > c.end - SHORTEST ? moveTo(cues, i, at) : setEdge(cues, i, 'start', at);
+}
+/** Stretches with no words at least this long are worth showing. */
+const SILENCE = 3000;
+/** How long nothing is on screen after line `i`, or 0 when the next one follows soon. */
+export function silenceAfter(cues, i) {
+  const c = cues[i]; const n = after(cues, i);
+  if (!c || !isTimed(c) || c.end === null || n < 0) return 0;
+  const gap = cues[n].start - c.end;
+  return gap >= SILENCE ? gap : 0;
+}
 /** Move line `from` and everything after it. All of them is `from` 0. */
 export function shiftFrom(cues, from, by) {
   const first = cues.findIndex((c, k) => k >= from && isTimed(c));

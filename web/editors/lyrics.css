@@ -34,6 +34,11 @@
 
 .ly-row { border-left: 5px solid transparent; } .ly-row.para { border-top: 1px solid var(--line); }
 .ly-row .cue { border-left: 0; min-height: 44px; } .ly-row.waits .cue-at { font-style: italic; }
+/* The time looks like text until it is pointed at or typed in. */
+.ly-line .ly-when { padding: 0 .125rem; background: transparent; border-color: transparent; font-size: .8125rem; color: var(--soft); }
+.ly-line .ly-when:hover { border-color: var(--line); } .ly-line .ly-when:focus { border-color: var(--amber); color: var(--ink); }
+.ly-gap { margin: 0; padding: .25rem .5rem; border-top: 1px dashed var(--line); color: var(--soft); font-size: .8125rem; text-align: center; }
+.ly-gap:empty { display: none; }
 .ly-row.now { background: var(--flat); } .ly-row.now .cue-text { font-weight: 800; color: var(--amber-hot); }
 .ly-row.on { background: var(--raised); border-left-color: var(--tape); } .ly-row.due { background: var(--raised); border-left-color: var(--amber); } .ly-row.due .cue-text { font-weight: 800; }
 .ly-bad { color: var(--again); font-size: .875rem; font-weight: 600; padding: 0 .5rem .375rem 7.25rem; } .ly-bad:empty { display: none; } .ly-bad::before { content: 'Check: '; }

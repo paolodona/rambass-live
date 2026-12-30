@@ -48,6 +48,10 @@ export function lyricList(app) {
       if (event.key === 'ArrowDown' && i + 1 < app.cues.length && !area.value.slice(here).includes('\n')) { event.preventDefault(); edit(app.cues[i + 1].id); }
     });
     row.area = area;
+    // Its time can be typed: the way to take a line a long way, into an empty stretch.
+    row.field = h('input', { class: 'cue-at ly-when', autocomplete: 'off', placeholder: 'no time', 'data-focus': `ly-when-${id}` });
+    row.field.addEventListener('focus', () => { if (app.chosen !== id) app.choose(id); });
+    row.field.addEventListener('change', () => retime(at(id), row.field));
     // A press on a button takes the cursor out of the text: remember where it was.
     row.caret = () => (area.selectionStart > 0 && area.selectionStart < area.value.trim().length ? area.selectionStart : m.middle(area.value));
     // Play sits by the time and earlier/later at the end, on every line; the rest come with the pointer.
@@ -66,15 +70,20 @@ export function lyricList(app) {
     row.more = h('div', { class: 'ly-more' });
     row.nudge = h('div', { class: 'ly-nudge' });
     row.long = h('div', { class: 'ly-long' });
-    fill(row.li, h('div', { class: 'ly-line' }, row.time, row.playAt, area, row.more, row.nudge), row.long, row.said);
+    row.gap = h('p', { class: 'ly-gap' });
+    fill(row.li, h('div', { class: 'ly-line' }, row.field, row.playAt, area, row.more, row.nudge), row.long, row.said, row.gap);
   }
   /** Which buttons this line has. Filled only when that changes: a refill takes the keyboard out. */
   function arm(row, c, i, last, on) {
     const { tools } = row; const timed = c.start !== null;
-    const says = { play: `Play line ${i + 1}`, earlier: `Start line ${i + 1} a little earlier`, later: `Start line ${i + 1} a little later`,
+    const says = { play: `Play line ${i + 1}`, earlier: `Move line ${i + 1} a little earlier`, later: `Move line ${i + 1} a little later`,
       split: `Split line ${i + 1}`, join: `Join line ${i + 1} to the next one`, add: `Add a line below line ${i + 1}`, remove: `Remove line ${i + 1}` };
     for (const [kind, el] of Object.entries(tools)) { el.setAttribute('aria-label', says[kind]); el.setAttribute('title', says[kind]); }
     const has = `${timed}|${last}`;
+    if (row.field) {
+      row.field.readOnly = !timed; row.field.value = timed ? m.stamp(c.start) : '';
+      row.field.setAttribute('aria-label', `Line ${i + 1} starts at, minutes:seconds`);
+    }
     if (has !== row.has) {
       row.has = has;
       fill(row.playAt, timed && tools.play);
@@ -90,7 +99,8 @@ export function lyricList(app) {
   function readable(row, id) {
     row.text = h('span', { class: 'cue-text', lang: 'it' });
     row.press = h('button', { type: 'button', class: 'cue', 'data-focus': `ly-line-${id}`, onclick: () => app.press?.(id) }, row.time, row.text);
-    fill(row.li, row.press, row.said);
+    row.field = null; row.gap = h('p', { class: 'ly-gap' });
+    fill(row.li, row.press, row.said, row.gap);
   }
   function size(area) {
     area.rows = area.value.split('\n').length; area.style.height = '';
@@ -106,7 +116,17 @@ export function lyricList(app) {
   };
   const add = (i) => { app.change(m.insertAfter(app.cues, i)); edit(app.cues[i + 1].id, 0); };
   const join = (i) => { const { id, text } = app.cues[i]; app.change(m.joinNext(app.cues, i)); edit(id, text.trim().length); };
-  const nudge = (i, by) => { app.change(m.setEdge(app.cues, i, 'start', app.cues[i].start + by)); app.hear(app.cues[i].start); };
+  const move = (i, next) => {
+    if (next === app.cues) { app.say('There is no room that way: the line beside it is right there. Move that one first.'); return false; }
+    app.change(next); app.hear(app.cues[i].start); return true;
+  };
+  const nudge = (i, by) => move(i, m.slide(app.cues, i, by));
+  function retime(i, field) {
+    const c = app.cues[i]; const t = m.readStamp(field.value);
+    if (t === null) app.say('Write a time like 1:02.35.');
+    else if (t !== c.start && move(i, m.moveTo(app.cues, i, t)) && app.cues[i].start !== t) app.say(`${m.stamp(app.cues[i].start)} is as far as it goes before it meets the line beside it.`);
+    field.value = m.stamp(app.cues[i].start);
+  }
   /** Where a line too long for the wall is best cut: {at, word}, or null. */
   const cutAt = (text) => {
     const parts = m.phrases(text); if (parts.length < 2) return null;
@@ -126,7 +146,8 @@ export function lyricList(app) {
       if (row.kind !== kind) { row.kind = kind; row.sig = ''; row.has = ''; row.cut = null; if (kind === 'edit') editable(row, c.id); else readable(row, c.id); }
       const on = c.id === chosen && mode !== 'tap' && mode !== 'watch'; const due = mode === 'tap' && i === cursor;
       const bad = problems.get(c.id) || [];
-      const sig = JSON.stringify([c.start, c.end, c.text, c.para, on, due, bad, i, i === cues.length - 1]);
+      const gap = m.silenceAfter(cues, i); const next = gap ? c.end + gap : 0;
+      const sig = JSON.stringify([c.start, c.end, c.text, c.para, on, due, bad, i, i === cues.length - 1, gap]);
       if (sig === row.sig) return;
       row.sig = sig;
       row.time.textContent = c.start === null ? 'no time' : m.stamp(c.start);
@@ -137,7 +158,9 @@ export function lyricList(app) {
         size(row.area);
         row.area.setAttribute('aria-label', `Line ${i + 1}`);
         arm(row, c, i, i === cues.length - 1, on);
+        fill(row.gap, gap > 0 && `${(gap / 1000).toFixed(1)} s with no words, until ${m.stamp(next)}`);
       } else {
+        fill(row.gap, gap > 0 && `${(gap / 1000).toFixed(1)} s with no words`);
         row.text.textContent = c.text || '(no words)';
         row.press.setAttribute('aria-current', on || due ? 'true' : 'false');
         row.press.setAttribute('aria-label', `Line ${i + 1}, ${c.text || 'no words'}, ${c.start === null ? 'no time yet' : m.stamp(c.start)}${due ? ', next to tap' : ''}`);
