@@ -1,16 +1,20 @@
 # Setup
 
+The dependency tiers, ffmpeg, Reaper and the drum plug-in. Setting up to work on
+the code, running the site locally and deploying are in
+[development.md](development.md).
+
 ## Install
 
 ```
-git clone <this repo>
+git clone https://github.com/paolodona/rambass-live.git
 cd rambass-live
 uv venv && .venv/Scripts/activate     # or: python3 -m venv .venv && source .venv/bin/activate
 uv pip install -e '.[audio]'
 rambass doctor
 ```
 
-`rambass doctor` tells you what is missing and how to get it. Four tiers:
+`rambass doctor` tells you what is missing and how to get it. The tiers:
 
 | tier | install | needed for |
 |---|---|---|
@@ -18,6 +22,9 @@ rambass doctor
 | audio | `uv pip install -e '.[audio]'` | `analyze`, `drums transcribe` — pulls in librosa and scipy |
 | lyrics | `uv pip install -e '.[lyrics]'` | `lyrics transcribe` — pulls in faster-whisper, which runs well on CPU |
 | separate | `uv pip install -e '.[separate]'` | `stems` — pulls in demucs and torch, a large download |
+| vst | `uv pip install -e '.[vst]'` | `review render` and the worker's drum recordings — pedalboard |
+| server | `uv pip install -e '.[server]'` | the site itself, and its tests |
+| dev | `uv pip install -e '.[dev]'` | pytest and ruff |
 
 ### uv or pip
 

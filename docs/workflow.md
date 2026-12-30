@@ -1,5 +1,10 @@
 # Workflow
 
+The band does this on <https://live.rambass.com>, song by song, and the heavy
+steps run on a PC through [the worker](worker.md). Below is the sequence those
+run, as commands on a checkout; the site's copy of a song is the master one
+(`rambass pull` first, see [development.md](development.md#get-the-real-songs)).
+
 ## The one idea to keep in your head
 
 **Everything is positioned in bars, not seconds.** A section marker, a lyric

@@ -8,7 +8,11 @@ plan created in this repo. Update it when the repo changes shape (`/plan-init re
 Tooling that turns two Ramba S.S. albums into click-locked live backing tracks: drums rebuilt as
 quantised MIDI, lyric/image video, and automatic BOSS GX-100 patch changes. The DAW is Reaper.
 
-The thing a newcomer gets wrong: **`songs/` is not test data, it is the deliverable.** Each
+It runs mainly as the site live.rambass.com on a VPS, with a PC worker for the heavy jobs and Ramba
+Player for the gig. `CLAUDE.md`, "Where it runs", and `docs/development.md`.
+
+The thing a newcomer gets wrong: **`songs/` is not test data, it is the deliverable.** The server
+holds the master copy (the repo's is what `rambass pull` last brought back). Each
 `song.yaml` holds hand-measured musical facts (tempo to 0.01 BPM, section boundaries, `bars` counted
 by ear from where the band stops) that cost real listening time to obtain. A plan that "regenerates"
 them destroys work no code can recover. The second thing they get wrong: positions are in **bars**,
@@ -24,7 +28,10 @@ never seconds.
 | CLI | `src/rambass/cli.py` | Command surface (`rambass ...`) | Errors must be `ProjectError`/`AudioError` with a next-step message; a traceback is a bug |
 | song data | `songs/<album>/<NN-slug>/` | `song.yaml` manifests, `lyrics.srt`, tracked MIDI variants, `provenance.yaml` | Hand-measured. Never overwrite a musical field with a detected value. |
 | config | `config/` | `band.yaml`, `gx100.yaml`, drum maps | `drum-maps/bfd3.yaml` and `_custom-template.yaml` are deliberate blank stubs — do not fill in invented note numbers |
-| Reaper | `reaper/scripts/` (ReaScript), `reaper/build/` (generated `.rbs`) | Project assembly | No `.RPP` **writing**, ever. Reading is fine (`reaper.parse_rpp`). |
+| Reaper | `rpp.py`, `reaper/scripts/` (ReaScript), `reaper/build/` (generated `.rbs`) | Project assembly | One `.RPP` per song, written by `rpp.py` and merged in place; only what carries the app's ids changes. The whole show goes through `.rbs`. |
+| site | `src/rambass/hosted/`, `web/`, `pieces.py` | live.rambass.com | `docs/hosted.md` is the contract. Nothing outside `hosted/` imports it; no librosa, demucs, pedalboard or whisper on the server |
+| worker | `src/rambass/worker.py`, `remote.py` | Heavy jobs on a PC, `pull`/`push` | Stdlib; the site names a job from a fixed table, never a command |
+| player | `player/` | Ramba Player, the gig on a Windows mini PC | Electron, never uses the network |
 | setlists | `setlists/*.yaml` | Running orders | `arrange.py` checks a human's order; it must never generate one |
 
 ## Code placement rules
@@ -81,7 +88,9 @@ never seconds.
 | `docs/workflow.md` | The per-song pipeline, stage by stage. Read with `README.md` first. |
 | `docs/plan.md` | Project-level plan; gates expressed as commands that pass or don't |
 | `docs/drums.md`, `docs/drums-rebuild.md` | Drum pipeline stages 1–7 |
-| `docs/reaper.md` | Why there is no `.RPP` writing; the `.rbs` build-script contract |
+| `docs/reaper.md` | The song's `.RPP`; the `.rbs` build-script contract |
+| `docs/development.md` | Set up, run locally, test, deploy |
+| `docs/hosted.md`, `docs/deploy-live.md`, `docs/worker.md` | The site, the server, the PC's jobs |
 | `docs/lyrics.md` | Why cues are in seconds, and `lyrics.shift`/`scale` |
 | `docs/practice-tracks.md` | Scope of the side goal, and what it may not touch |
 | `docs/gx100.md` | Pedalboard MIDI, from the official ver 1.10 implementation doc |
@@ -92,21 +101,23 @@ never seconds.
 
 ## Build & verification
 
-- **Build**: no build step (editable install: `uv pip install -e '.[audio]'`). Use `uv pip`, not
+- **Build**: no build step (`uv sync --frozen --extra server --extra dev`, plus `--extra audio`
+  and the others on a worker PC; the server image is built on the VPS). Use `uv pip`, not
   `pip`: `.venv` here is a `uv venv` and has no pip in it. `make` is not installed on this machine
   either, so run the underlying commands rather than the `Makefile` targets.
-- **Unit tests**: `pytest -q` — 805 tests, ~35s, all green at HEAD
+- **Unit tests**: `pytest -q`; web: `node --test web/tests/*.test.*js`. The whole gate, pytest in
+  four shards: `scripts/deploy-production.ps1 -GateOnly`
+- **Run the site locally**: `python scripts/dev_live.py`
+- **Deploy**: a push to `main` that touches code queues it, waiting for approval on GitHub
 - **Scoped tests**: `pytest -q tests/test_<area>.py -k <expr>` — pick the file from the module you
   touched (`test_align.py`, `test_drum_passes.py`, `test_sidestick.py`, `test_timeline.py`, …)
 - **Manifest validation**: `rambass check` — validates every `song.yaml`; instant
 - **Lint / format**: `ruff check src tests` / `ruff format src tests`
-- **Warnings as errors**: no. Note: `ruff check` reports **21 pre-existing errors** at HEAD
-  (10 I001, 5 F541, 3 F401, 3 B905, mostly `cli.py`). New code should be clean; do not treat the
-  existing count as a regression you caused, and do not bulk-fix it inside an unrelated plan.
+- **Warnings as errors**: no. `ruff check .` is clean at HEAD and CI fails on any finding.
 - **Do NOT run unprompted**: `rambass stems separate` (demucs, minutes of CPU),
   `rambass drums transcribe` (re-transcription can change the part under you), `rambass align --warp`
-  and any `video` / `click` render (ffmpeg, large files). Nothing here touches a live system, but all
-  of it is slow and some of it overwrites hand-tuned output.
+  and any `video` / `click` render (ffmpeg, large files): all of it is slow and some of it overwrites
+  hand-tuned output. `rambass push`, the deploy scripts and `git push` **do** reach the live site.
 - **ffmpeg**: installed on this machine but unlinked by winget. Check `RAMBASS_FFMPEG` before telling
   anyone to install it — point it at `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gyan.FFmpeg_*\bin`.
 - **Quality gate (Stop hook), disabled 2026-09-06** — it had no way to acknowledge a known,
@@ -156,7 +167,7 @@ no CHANGELOG. Do not add a bump step to a plan.
   are dead history, not a convention.)
 - **Issue tracker**: `github` — `paolodona/rambass-live`, `gh` authenticated. The `/issue-start`,
   `/issue-pr` and `/backlog-sync` commands are available, but the repo has no
-  `.github/ISSUE_TEMPLATE/` and no workflows, and the branch-per-issue flow those commands assume
+  `.github/ISSUE_TEMPLATE/`, and the branch-per-issue flow those commands assume
   conflicts with "work directly on `main`".
 - **Commit convention**: not conventional commits. Subjects are descriptive sentences in the
   indicative, saying what changed and often why — e.g. *"The declared side-stick is audible now, and

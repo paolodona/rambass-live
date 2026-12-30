@@ -2,10 +2,11 @@
 
 ## What this is
 
-Tooling to turn two albums by **Ramba S.S.** into live backing tracks: the
-drummer cannot play the gig, so every drum part becomes a click-locked,
-quantised backing track, with lyric/image video and automatic BOSS GX-100 patch
-changes. The DAW is Reaper. Read `README.md` and `docs/workflow.md` first.
+Two albums by **Ramba S.S.** turned into a live show: the drummer cannot play
+the gig, so every drum part becomes a click-locked, quantised backing track,
+with lyric/image video and automatic BOSS GX-100 patch changes. The DAW is
+Reaper. Read `README.md` first, and `docs/development.md` for how to set up,
+run, test and deploy.
 
 The band's own site is **<https://rambass.com/>** — Italian, sections
 `Musica / Foto / Band / Storia / Video / Contatti`. Useful for band photos
@@ -15,6 +16,35 @@ discography, and for the live footage on their YouTube channel. What it does
 source for the missing Tutti in Fila words, which still have to be transcribed by
 ear. Anything taken from it belongs in `video/assets/` (gitignored) with the
 source noted in the song's `notes:`.
+
+## Where it runs
+
+**Mainly on the VPS.** <https://live.rambass.com> (`src/rambass/hosted/` +
+`web/`) is where the band finishes the set, and it is what a change usually has
+to work in. Before changing anything, know which of these it runs on:
+
+* **The server** (one container, 768 MB, core tier + the `server` extra +
+  ffmpeg): sign-in, editors, the light jobs (click, drum part, beat fit, warps,
+  placing, Reaper project, title card, pedal MIDI) and Drive sync. **It never
+  imports librosa, demucs, pedalboard or faster-whisper.**
+* **A PC running `rambass worker`** (Paolo's): stems, drum transcription, lyric
+  drafts, drum renders through EZdrummer 3, videos. It polls the site; nothing
+  connects in.
+* **The CLI on a checkout**: the same code, by hand. `rambass review` is the
+  older local console; the band uses the site.
+* **Ramba Player** (`player/`): the gig itself, on a Windows mini PC.
+
+**The server is the master of `songs/` and `setlists/`.** The copy in this repo
+is what was last brought back with `rambass pull` and may be old: do not read it
+as the current state of a song, and an edit here reaches the site only through
+`rambass push`. A deploy never touches the songs.
+
+**A song's Reaper project reaches Reaper through Drive**, written by the site
+and merged, never rebuilt (see "One Reaper project per song" below).
+
+A push to `main` that touches code queues a deploy, which waits for Paolo's
+approval on GitHub. `docs/deploy-live.md` has the server; its address and every
+secret stay out of this repository, **which is public**.
 
 ## The one invariant
 
@@ -255,7 +285,19 @@ Getting these two mixed up shifts everything by the count-in length.
 
 ## Architecture
 
-Layered so the cheap deterministic parts have no heavy dependencies:
+The site and the player sit on top of the library; nothing in the library
+imports them (`docs/hosted.md` is the site's contract):
+
+| where | job | deps |
+|---|---|---|
+| `src/rambass/pieces.py` | what each song still needs: the site's state rules, pure | — |
+| `src/rambass/hosted/` | the site: API, store (the only writer of song files), jobs, Drive | **fastapi**, sqlmodel (`server`) |
+| `web/` | the pages: plain JS modules, no build step | — |
+| `worker.py`, `remote.py` | the PC's side: heavy jobs, `pull`/`push` | stdlib |
+| `player/` | Ramba Player | Electron, its own `package.json` |
+
+The library is layered so the cheap deterministic parts have no heavy
+dependencies:
 
 | module | job | deps |
 |---|---|---|
@@ -301,8 +343,10 @@ install hint rather than an ImportError traceback.
 * **A choked cymbal is its note plus aftertouch** (`midiio.CHOKE_S`), because General MIDI has no
   note for it and writing the ringing cymbal's alone lost the choke between the site's grid and
   the plug-in (2026-12-29). `read_drum_midi` reads it back, and anything that filters MIDI events
-  has to keep `polytouch`. Measured on EZdrummer 3, EZX2_HardRock: 28 dB down by 0.5 s, and the
-  aftertouch must be released or the next hit is 11 dB quiet.
+  has to keep `polytouch`. Measured on EZdrummer 3, EZX2_HardRock: **grab at 0.3 s, not 0.1** -- the
+  crash swells in, and grabbed at 0.1 s Paolo heard none under the kick; a choke is judged by being
+  heard *and then* cut, never by how quiet it gets. The aftertouch must be released or the next hit
+  is 11 dB quiet.
 * Anything random takes a **seed** (see `humanize`). Re-running the pipeline
   after changing one setting must not reshuffle the song.
 * CLI errors: raise `ProjectError` or `AudioError` with a message that says what
@@ -868,13 +912,19 @@ Never collapse them.
 
 `pytest` — `tests/` builds a throwaway project in a tmp dir and exercises
 manifests, timeline maths, MIDI round-trips, quantising, build scripts, GX-100
-mapping and lyric parsing. All of it runs without ffmpeg, librosa or demucs.
-Anything needing those must be skipped, not required.
+mapping and lyric parsing; `tests/hosted/` runs the site (needs the `server`
+extra). `node --test web/tests/*.test.*js` runs the pages' tests. All of it runs
+without ffmpeg, librosa or demucs. Anything needing those must be skipped, not
+required.
 
-Run it: `pytest`. (`make test` is the same thing, but `make` is not installed on
-this machine — and `.venv` is a `uv venv`, so it has **no pip**: install extras
-with `uv pip install -e '.[lyrics]'`. Every install hint the CLI prints resolves
-the installer that exists rather than assuming pip; `rambass doctor` names it.)
+`ruff check .`, `pytest` and the web tests are the gate;
+`scripts/deploy-production.ps1 -GateOnly` runs all three, pytest in four shards.
+(`make test` is the same as `pytest`, but `make` is not installed on Paolo's
+machine — and `.venv` is a `uv venv`, so it has **no pip**: install extras with
+`uv pip install -e '.[lyrics]'`. `uv sync` removes every extra it is not given.
+Every install hint the CLI prints resolves the installer that exists rather than
+assuming pip; `rambass doctor` names it.) To see a change on the site:
+`python scripts/dev_live.py`.
 
 **Build new features test-first.** Write the failing test before the code —
 every time, including when the change looks too small to need one. This is not
@@ -905,7 +955,9 @@ without librosa. Keep new detection logic in that shape for the same reason.
 
 **Work directly on `main`.** Paolo is the only maintainer, so there is no reason
 for feature branches or pull requests here — commit to `main` and push. Don't
-create a branch unless explicitly asked to.
+create a branch unless explicitly asked to. Remember that a push touching code
+also queues a deploy (`.github/workflows/deploy.yml`), and that whoever can push
+to `main` effectively controls the server.
 
 History note: the repo was created empty and the first push landed on a
 `claude/...` branch, which GitHub then made the default. `main` was created from

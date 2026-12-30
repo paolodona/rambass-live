@@ -131,8 +131,7 @@ scripts/deploy-production.ps1 -SkipTests   # when the gate already passed on thi
 ```
 
 It refuses uncommitted or unpushed code (edits under `songs/` and `setlists/` do not count: they
-are not in the image). The gate runs ruff on the site's code, every test in four parallel shards,
-and the web tests. One test is left out, by name, and the script prints why.
+are not in the image). The gate runs ruff, every test in four parallel shards, and the web tests.
 
 A deploy restarts the site: it is away for a few seconds, and an upload in progress goes on where
 it was. The scripts never run `down -v`, `volume rm` or `system prune`, and neither should you:
