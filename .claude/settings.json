@@ -17,6 +17,20 @@
     ]
   },
   "defaultMode": "acceptEdits",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project python \"$CLAUDE_PROJECT_DIR/scripts/check_remote.py\"",
+            "timeout": 60,
+            "statusMessage": "Checking GitHub for newer commits"
+          }
+        ]
+      }
+    ]
+  },
   "enabledPlugins": {
     "frontend-design@claude-plugins-official": true
   }
