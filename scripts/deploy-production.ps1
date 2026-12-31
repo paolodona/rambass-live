@@ -7,6 +7,7 @@
 # 3. Over SSH: git pull, build the image, restart the stack. The volume with the songs is never
 #    touched: no `down -v`, no `volume rm`, no `system prune` (the server is shared).
 # 4. Waits until the site's health check reports the deployed commit.
+# 5. Cancels the GitHub deploy runs for that commit and older ones: no approval is needed for them.
 param([switch]$SkipTests, [switch]$GateOnly)
 
 $ErrorActionPreference = "Stop"
@@ -119,6 +120,10 @@ while ((Get-Date) -lt $deadline) {
         @($last.problems) | Where-Object { $_ } | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
         if ($last.ok -ne $true) { Stop-Deploy "Deployed $expectedRef, but the site is not healthy." }
         Write-Host "Deployed $expectedRef to live.rambass.com." -ForegroundColor Green
+        # The push also queued a GitHub run, which would wait for an approval nothing needs.
+        $python = if (Test-Path ".venv/Scripts/python.exe") { ".venv/Scripts/python.exe" } else { "python" }
+        $ErrorActionPreference = "Continue"
+        & $python "$PSScriptRoot/cancel_deploy_runs.py" $expectedRef
         exit 0
     }
     Start-Sleep -Seconds 5

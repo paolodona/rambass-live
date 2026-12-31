@@ -184,6 +184,10 @@ scripts/deploy-production.ps1     # tests, build on the server, restart, wait fo
 `-SkipTests` when the checks have just passed on this very commit. Without `deploy.local` the scripts
 ask 1Password for the host and user.
 
+This needs no approval on GitHub. Your push queued a Deploy run all the same, so after a successful
+deploy the script cancels the runs for that commit and older ones (with `gh`, if it is signed in). A
+run for a newer commit, somebody else's push, stays.
+
 ### After a deploy
 
 ```powershell
