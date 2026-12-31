@@ -44,11 +44,13 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     hits: (s) => st.model.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })),
     clicks: (s) => s.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => ({ at: b.start - s.start + i * b.beat_seconds, one: !i }))).filter((c) => c.at > -0.001 && c.at < s.duration - 0.001),
     onState: () => { paintPlay(); cancelAnimationFrame(frame); frame = requestAnimationFrame(follow); },
-    onKit: (credit) => { st.credit = credit; if (open && st.model) help(); },
+    onKit: (credit, recorded) => { st.credit = credit; st.own = recorded; if (open && st.model) draw(); },
     onError: (err) => say(problem(err)),
   });
   const s = () => st.model.sections[st.at];
-  const volumes = drumLevels(ref, player.levels, (drum) => player.tap(drum, st.model.usual(drum)));
+  const volumes = drumLevels(ref, player.levels, (drum) => player.tap(drum, st.model.usual(drum)),
+    async (levels, replace) => (await ctx.api(`${base}/levels`, { method: 'PUT', json: { levels, replace } })).levels,
+    (err) => say(problem(err)), () => player.level());
   const countIn = () => st.page.count_in_bars;
   const ruler = (bar) => bar + countIn();
   const can = (side) => Boolean(st.page.audio[side]?.available);
@@ -129,6 +131,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
       if (first) {
         const draft = ctx.drafts.get(draftKey(ref));
         st.model = new DrumModel(page, draft);
+        volumes.use(page.levels);
         if (st.model.dirty) st.notice = h('p', { class: 'notice' }, 'These are changes from before that were not saved yet. Look them over, then save.');
         else ctx.drafts.clear(draftKey(ref));
         st.at = Math.max(0, page.sections.findIndex((x) => !x.done));
@@ -245,10 +248,11 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     return `Looping ${name(sec(player.loop.from))} to the end of ${name(sec(player.loop.to), true)}`;
   }
   function tune() { player.set({ side: st.side, band: st.band, click: st.click, studio: st.studio && studioReady() }); paintPlay(); help(); }
-  const studioReady = () => st.page.studio_kit && !st.model.dirty;
+  // With the studio kit's own drums under the grid there is nothing to wait for, so no switch.
+  const studioReady = () => st.page.studio_kit && !st.model.dirty && !st.own;
 
   // drawing --------------------------------------------------------------------------------
-  function draw() { if (!st.model || !open) return; if (st.studio && !studioReady()) { st.studio = false; } tune(); nav(); same(); keeping(); grid.draw(); volumes.draw(drumsHere()); hitBox(); tools(); notes(); behind(); foot(); }
+  function draw() { if (!st.model || !open) return; if (st.studio && !studioReady()) { st.studio = false; } tune(); if (st.studioTool) st.studioTool.hidden = Boolean(st.own); nav(); same(); keeping(); grid.draw(); volumes.draw(drumsHere()); hitBox(); tools(); notes(); behind(); foot(); }
   const redraw = (el, ...what) => keepFocus(el, () => fill(el, ...what));
 
   function nav() {
@@ -276,6 +280,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
         button('Original', { ...pressed(st.side === 'original'), disabled: !can('ref'), 'data-focus': 'side-o', onclick: () => side('original') }),
         button('New part', { ...pressed(st.side === 'new'), 'data-focus': 'side-n', onclick: () => side('new') })),
       button('Band', { class: 'toggle', ...pressed(st.band && can(bandSide)), disabled: !can(bandSide), 'data-focus': 'band', onclick: () => toggle('band') }),
+      volumes.master,
       button('Click', { class: 'toggle', ...pressed(st.click && st.side === 'new'), disabled: st.side !== 'new', 'data-focus': 'click', onclick: () => toggle('click') }),
       studioReady() && button('Studio kit', { class: 'toggle', ...pressed(st.studio), 'data-focus': 'studio', onclick: async () => { st.studio = !st.studio; tune(); if (st.studio && player.playing) player.play(s()); else prepare(); } }),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Speed' }, SPEEDS.map((v) => button(`${v}%`, { ...pressed(player.speed === v), 'data-focus': `speed-${v}`, onclick: () => speed(v) }))),
@@ -296,7 +301,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const text = !can('ref') && !st.page.recording ? 'Tap the grid to add a hit. Tap a hit to change it or take it out.'
       : !can('ref') ? a.ref.why
         : st.side === 'original' ? 'Listen to what was played. The section goes round until you stop. Then switch to New part.'
-          : 'This is the part for the gig, on a stand-in kit. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid. Drag a hit sideways to move it in time, or up and down to another drum.';
+          : `This is the part for the gig, on ${st.own ? 'the studio kit' : 'a stand-in kit'}. Listen for hits that are missing, too many, or on the wrong drum, and fix them on the grid. Drag a hit sideways to move it in time, or up and down to another drum.`;
     const why = !can(bandSide) && can('ref') ? a[bandSide].why : '';
     // How close the original, stretched onto the click, lands to the new part: measured by the
     // site when it lined the song up, said next to the switches it is about.
@@ -307,7 +312,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     if (box.help.sign === sign) return;
     box.help.sign = sign;
     fill(box.help, h('p', {}, text), why && h('p', { class: 'quiet' }, why), lined && h('details', { class: 'dr-more' }, h('summary', {}, 'How well it lines up'), h('p', { class: 'quiet' }, lined)), long && h('p', { class: 'quiet' }, long),
-      st.credit && h('p', { class: 'quiet' }, st.credit, ' ', h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Licence')));
+      st.credit && h('p', { class: 'quiet' }, st.credit, ' ', !st.own && h('a', { href: 'https://creativecommons.org/licenses/by/4.0/', target: '_blank', rel: 'noopener' }, 'Licence')));
   }
   function same() {
     const twins = st.model.twins(s()); const more = st.show ? 0 : drumsHere('song').length - drumsHere().length;
@@ -523,7 +528,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     fill(box.whole, h('details', { class: 'dr-more', open: st.page.rebuild || undefined }, h('summary', {}, 'The whole part'), h('div', { class: 'dr-inside' },
       h('div', { class: 'dr-tool' }, h('h3', {}, 'MIDI file for Reaper'), h('p', { class: 'quiet' }, 'It is made again each time you save.'), st.make.el),
       even && h('div', { class: 'dr-tool' }, h('h3', {}, 'Repeated bars'), h('p', { class: 'quiet' }, 'Best done once, when all sections are marked and the fills are ticked to keep.'), even.el),
-      h('div', { class: 'dr-tool' }, h('h3', {}, 'Studio kit'), h('p', { class: 'quiet' }, "The kit here is a simple one, for finding mistakes. Paolo's computer records the part on the real one after each change; then there is a Studio kit switch next to Play."), kit.el))),
+      st.studioTool = h('div', { class: 'dr-tool', hidden: st.own }, h('h3', {}, 'Studio kit'), h('p', { class: 'quiet' }, "The kit here is a simple one, for finding mistakes. Paolo's computer records the part on the real one after each change; then there is a Studio kit switch next to Play."), kit.el))),
     h('p', { class: 'quiet dr-keys' }, 'On a keyboard: P plays, O changes between original and new part, B is the band, K the click, [ and ] change section, Ctrl+Z undoes. Over the grid, Ctrl and the wheel zoom, Alt and the wheel slide along.'));
   }
   /** What the part rests on moved, in a way making the file again does not put right. */

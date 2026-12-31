@@ -311,3 +311,54 @@ test('the grid comes straight after the play buttons, and the words come below i
   // What was just done is said by the Save button, which never leaves the screen.
   assert.ok(!FRAME.includes('status'));
 });
+
+test('the studio kit is taken before the downloaded one, played at the strength it was recorded at', async (t) => {
+  const site = { recorded: true, credit: 'studio', drums: { kick: [{ file: 'k', upto: 127, at: 80 }], tom_high: [{ file: 't', upto: 127, at: 80 }] } };
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    asked.push(String(url));
+    const name = String(url).split('/').pop();
+    return new Response(name === 'kit.json' ? JSON.stringify(site) : name);
+  });
+  const ctx = new FakeContext(); ctx.decodeAudioData = async () => ({});
+  const kit = new Kit(ctx, {});
+  assert.equal(await kit.load(), 'studio');
+  assert.equal(kit.recorded, true);
+  assert.match(asked[0], /api\/v1\/kit\/kit\.json$/);
+  const same = kit.play('kick', 0, 80); const harder = kit.play('kick', 0, 100);
+  assert.equal(same.gain.gain.value, 1);
+  assert.equal(harder.gain.gain.value, gainOf(100) / gainOf(80));
+  // Every tom was recorded off the real kit: none is played faster to pass for a higher one.
+  assert.equal(kit.play('tom_high', 0, 80).source.playbackRate?.value ?? 1, 1);
+});
+
+test('with no studio kit on the site the downloaded one is used', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (String(url).includes('/api/v1/kit/')) return new Response('', { status: 404 });
+    const name = String(url).split('/').pop();
+    return new Response(name === 'kit.json' ? JSON.stringify({ credit: 'downloaded', drums: { kick: [{ file: 'k', upto: 127 }] } }) : name);
+  });
+  const ctx = new FakeContext(); ctx.decodeAudioData = async () => ({});
+  const kit = new Kit(ctx, {});
+  assert.equal(await kit.load(), 'downloaded');
+  assert.equal(kit.recorded, false);
+  assert.equal(kit.play('kick', 0, 80).gain.gain.value, gainOf(80));
+});
+
+test('one volume turns all the new drums, at once, and leaves the band and the click', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(new Uint8Array(4)));
+  class Wired extends FakeContext {
+    createGain() { const g = super.createGain(); g.into = []; g.connect = (to) => g.into.push(to); return g; }
+  }
+  const p = new DrumPlayer('a/b', { hits: () => [], clicks: () => [], Context: Wired });
+  p.levels.master = 0.5;                                     // set before anything has sounded
+  await p.load(section('x', 1, 1, 2, 1, [], { clips: {} }));
+  assert.equal(p.master.gain.value, 0.5);
+  for (const drums of [p.gains.kit, p.gains.cand, p.direct]) assert.deepEqual(drums.into, [p.master]);
+  for (const other of [p.gains['ref-band'], p.gains['cand-band'], p.gains.click, p.gains.ref]) assert.ok(!other.into.includes(p.master));
+  p.levels.master = 1.3; p.level();
+  assert.equal(p.master.gain.value, 1.3);                    // what rings changes too
+  delete p.levels.master; p.level();
+  assert.equal(p.master.gain.value, 1);
+  p.close();
+});

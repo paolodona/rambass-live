@@ -148,28 +148,46 @@ export const chokes = (name) => ({
 /** The recorded kit has fewer toms than a part can name, so these play one recording faster. */
 const FASTER = { tom_highest: 1.26, tom_high: 1.12 };
 
+/** Where a recorded kit may be, best first. */
+const KITS = ['../../api/v1/kit/', '../kit/'].map((path) => new URL(path, import.meta.url).href);
+
 export class Kit {
   constructor(ctx, out) {
-    this.levels = {}; this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
+    this.recorded = false; this.levels = {}; this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
 
-  /** Fetch the recorded kit (`docker/build_kit.py`) and say who made it. A drum that is not in
-   *  it, or all of them when it cannot be had, stays one of the sums above. */
-  async load(base = new URL('../kit/', import.meta.url).href) {
+  /** Fetch a recorded kit and say who made it: the studio one the site holds
+   *  (recorded on the PC with the plug-in), or else the downloaded one (`docker/build_kit.py`). A drum that is
+   *  not in it, or all of them when neither can be had, stays one of the sums above. */
+  async load(bases = KITS) {
+    for (const base of bases) {
+      const credit = await this.#from(base);
+      if (credit !== null) return credit;
+    }
+    return '';
+  }
+
+  async #from(base) {
     try {
       const get = async (file) => { const res = await fetch(base + file); if (!res.ok) throw new Error(file); return res; };
-      const { drums, credit } = await (await get('kit.json')).json();
+      const { drums, credit, recorded } = await (await get('kit.json')).json();
       const sounds = new Map();      // several drums may share a file
       const sound = (file) => { if (!sounds.has(file)) sounds.set(file, get(file).then(async (res) => this.ctx.decodeAudioData(await res.arrayBuffer()))); return sounds.get(file); };
-      await Promise.all(Object.entries(drums).map(async ([name, layers]) => {
-        this.samples.set(name, await Promise.all(layers.map(async ({ file, upto }) => ({ upto, buffer: await sound(file) }))));
-      }));
+      const got = await Promise.all(Object.entries(drums).map(async ([name, layers]) => [name,
+        await Promise.all(layers.map(async ({ file, upto, at }) => ({ upto, at, buffer: await sound(file) })))]));
+      for (const [name, layers] of got) this.samples.set(name, layers);
+      this.recorded = Boolean(recorded);
       return credit;
-    } catch { return ''; }
+    } catch { return null; }
+  }
+
+  #layer(name, velocity) {
+    const layers = this.samples.get(name);
+    return layers && (layers.find((l) => velocity <= l.upto) || layers[layers.length - 1]);
   }
 
   buffer(name, velocity = 100) {
-    const layers = this.samples.get(name);
-    if (layers) return (layers.find((l) => velocity <= l.upto) || layers[layers.length - 1]).buffer;
+    const layer = this.#layer(name, velocity);
+    if (layer) return layer.buffer;
     if (!this.buffers.has(name)) {
       const samples = renderVoice(name, this.ctx.sampleRate);
       const buffer = this.ctx.createBuffer(1, samples.length, this.ctx.sampleRate);
@@ -185,8 +203,11 @@ export class Kit {
     for (const v of this.ringing) if (chokes(name).includes(v.name) && v.at < at) this.#stop(v, at);
     const source = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
     source.buffer = this.buffer(name, velocity);
-    if (this.samples.has(name) && FASTER[name]) source.playbackRate.value = FASTER[name];
-    gain.gain.value = gainOf(velocity) * (this.levels[name] ?? 1);
+    // The studio kit's samples are as loud as the kit plays them `at` one strength, so they are
+    // turned from there; the others are all levelled, and turned down from full.
+    const recordedAt = this.#layer(name, velocity)?.at;
+    if (this.samples.has(name) && !this.recorded && FASTER[name]) source.playbackRate.value = FASTER[name];
+    gain.gain.value = gainOf(velocity) / (recordedAt ? gainOf(recordedAt) : 1) * (this.levels[name] ?? 1);
     source.connect(gain); gain.connect(out);
     const voice = { name, at, source, gain };
     this.ringing.add(voice);

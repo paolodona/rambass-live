@@ -1191,6 +1191,32 @@ def cmd_review_kit(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_review_samples(args: argparse.Namespace) -> int:
+    """Record every drum of the saved kit for the grid on the site, and send them there."""
+    from . import kitsamples
+    from .ezrender import KIT_NAME, locate_plugin
+
+    config = _project().config_dir
+    folder, kit = config / "kit-samples", config / KIT_NAME
+    if not args.push_only:
+        if not kit.is_file():
+            _say("no kit saved yet, so this is the plug-in's default. `review kit` chooses one.")
+        _say("Recording every drum, a few minutes...")
+        manifest = kitsamples.record(folder, plugin_path=args.plugin or locate_plugin(),
+                                     preset=kit if kit.is_file() else None)
+        _say(f"{len(manifest['drums'])} drums -> {folder}")
+        if missing := sorted(set(kitsamples.CANONICAL) - set(manifest["drums"])):
+            _say("the kit has no " + ", ".join(missing) + ": the grid keeps its own for those")
+    if args.push or args.push_only:
+        from . import remote
+
+        count = kitsamples.push(remote.Client(*remote.load_login()), folder)
+        _say(f"{count} files sent. Reload the drum page to hear them.")
+    else:
+        _say("`--push-only` sends them to the site.")
+    return 0
+
+
 def cmd_review_note(args: argparse.Namespace) -> int:
     """Log one review note against a bar, without opening the console.
 
@@ -2898,6 +2924,18 @@ def build_parser() -> argparse.ArgumentParser:
                    help="the .vst3 bundle, or the folder holding it "
                         "(default: the usual plug-in folders, or RAMBASS_VST3)")
     p.set_defaults(func=cmd_review_kit)
+
+    p = review_sub.add_parser(
+        "samples",
+        help="record each drum of the saved kit for the drum grid on the site")
+    p.add_argument("--plugin",
+                   help="the .vst3 bundle, or the folder holding it "
+                        "(default: the usual plug-in folders, or RAMBASS_VST3)")
+    how = p.add_mutually_exclusive_group()
+    how.add_argument("--push", action="store_true", help="send them to the site too")
+    how.add_argument("--push-only", action="store_true",
+                     help="send what was recorded before, recording nothing")
+    p.set_defaults(func=cmd_review_samples)
 
     p = review_sub.add_parser(
         "note", help="log one review note against a bar (qa/review.yaml)")

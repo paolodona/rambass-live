@@ -51,13 +51,16 @@ export class DrumPlayer {
     const all = this.ctx.createDynamicsCompressor();   // so a crash on a kick does not crackle
     all.threshold.value = -6; all.ratio.value = 8; all.attack.value = 0.002; all.release.value = 0.12;
     all.connect(this.ctx.destination);
+    // All the new drums go through one gain, to mix them against the band: the grid's kit, the
+    // studio recording of it, and a hit tapped by hand.
+    this.master = this.ctx.createGain(); this.master.gain.value = this.levels.master ?? 1; this.master.connect(all);
     for (const [name, level] of Object.entries(audible(this.how))) {
-      const g = this.ctx.createGain(); g.gain.value = level; g.connect(all); this.gains[name] = g;
+      const g = this.ctx.createGain(); g.gain.value = level; g.connect(name === 'kit' || name === 'cand' ? this.master : all); this.gains[name] = g;
     }
     this.kit = new Kit(this.ctx, this.gains.kit);
     this.kit.levels = this.levels;
-    this.kit.load().then((credit) => this.onKit(credit));
-    this.direct = this.ctx.createGain(); this.direct.connect(all);
+    this.kit.load().then((credit) => this.onKit(credit, this.kit.recorded));
+    this.direct = this.ctx.createGain(); this.direct.connect(this.master);
   }
   /** A switch: louder or silent, and nothing starts or stops. */
   set(how) {
@@ -65,6 +68,8 @@ export class DrumPlayer {
     if (!this.ctx) return;
     for (const [name, level] of Object.entries(audible(this.how))) this.gains[name].gain.setTargetAtTime(level, this.ctx.currentTime, 0.008);
   }
+  /** `levels.master` moved. */
+  level() { if (this.ctx) this.master.gain.setTargetAtTime(this.levels.master ?? 1, this.ctx.currentTime, 0.02); }
   get shift() { return shiftFor(this.ref, { shift: this.gig }); }
   url(s, side) { return `${songPath(this.ref)}/drums/clip?side=${side}&bar=${s.bar}&beat=${s.beat}&v=${s.clips[side]}${this.speed === 100 ? '' : `&speed=${this.speed}`}${this.shift ? `&shift=${this.shift}` : ''}`; }
   /** A recording is another file at another speed, so what plays starts again where it was. */

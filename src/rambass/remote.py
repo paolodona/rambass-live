@@ -179,6 +179,9 @@ class Client:
                 found[ref, path] = (str(item["sha256"]), int(item["size"]))
         return found
 
+    def put_kit(self, name: str, data: bytes) -> None:
+        self.call("PUT", f"/kit/{name}", body=data, kind="application/octet-stream")
+
     def download(self, ref: str, path: str, sha: str, target: Path) -> None:
         def once() -> None:
             digest = hashlib.sha256()

@@ -100,3 +100,5 @@ player/dist/
 
 # The kit `rambass review kit` saved: this machine's plug-in and libraries.
 config/review-kit.vststate
+# `rambass review samples`: the plug-in's sounds, licensed to their owner. Never committed.
+config/kit-samples/

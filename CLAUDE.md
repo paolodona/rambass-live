@@ -498,6 +498,12 @@ count-in**, because `review.clip_spans` cuts candidate clips with
 perfectly fine on its own and is wrong against every reference clip by exactly
 `count_in.bars` — the two-clocks mistake through the hardest door to spot.
 
+**Ask an EZdrummer instance once.** Measured 2026-12-31: a second render call on the same instance
+played the kick or nothing, whatever was waited, and said nothing was wrong. A part rendered in one
+call is fine, which is why the candidate render always was. `kitsamples.py` (`rambass review samples
+--push`, the grid's drum sounds) records all 26 drums at five strengths in one pass. Those samples are
+the plug-in's: they go to the site's data folder behind sign-in, **never into this public repo**.
+
 **The video track carries exactly one item per song, and it starts at the region
 start.** A rendered lyric video runs on the *audio* clock, so it already contains
 the count-in; starting it anywhere else drifts the words by the count-in length.

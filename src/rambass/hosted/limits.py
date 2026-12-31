@@ -15,8 +15,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 #: The longest thing anybody types is the notes of a song, 20,000 letters.
 MAX_BODY = 256 * 1024
-#: `PUT` only: the parts of an upload, and one small file from `rambass push`.
-STREAMS = re.compile(r"/api/v1/((cli/(worker/)?)?uploads/[^/]+/chunks/[^/]+|cli/file)")
+#: `PUT` only: the parts of an upload, one small file from `rambass push`, and a drum sound.
+STREAMS = re.compile(r"/api/v1/((cli/(worker/)?)?uploads/[^/]+/chunks/[^/]+|cli/(file|kit/[^/]+))")
 REFUSAL = json.dumps({"error": "too_big", "message": "This is more than the site can take in one "
                       "go."}).encode()
 

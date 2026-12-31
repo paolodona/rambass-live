@@ -305,8 +305,19 @@ The studio-kit recording (`drums_render`) is also queued by itself: a store list
 says it cannot do it. A change while one is being recorded queues one more after it. The drum
 card says whether the recording is current (`pieces.studio_recording`).
 
-The drum grid's "Drum volumes" are a listening setting, per song, kept in the browser
-(`web/editors/drums-levels.js`). They touch neither the MIDI nor the recording.
+**The grid's drum sounds** are the studio kit's own when somebody has recorded them:
+`rambass review samples --push` on the PC plays every drum at five strengths through the kit
+`review kit` saved (`kitsamples.py`, about a minute) and sends them (`PUT /api/v1/cli/kit/{name}`).
+The site keeps them in `<data>/kit/`, serves them only to somebody signed in (`GET /api/v1/kit/…`),
+and they are never committed: the plug-in's sounds are licensed, and the repository is public.
+With them the page hides the Studio kit switch. Without them it plays the downloaded MuldjordKit
+(`docker/build_kit.py`) as before. Run it again after changing the kit.
+
+The drum grid's "Drum volumes" are a listening setting, one per song and the same for everybody
+(`web/editors/drums-levels.js`, `PUT /songs/{ref}/drums/levels`, kept in the song's
+`qa/drum-levels.yaml`). Each slider sends its own drum only, the last one to move it wins, and a
+page shows the others' changes when it is opened or a slider is moved. They touch neither the MIDI
+nor the recording, nor `song.yaml`.
 
 ```python
 enqueue(app, ref, kind, params: dict, author) -> Job     # the same open job is returned, not doubled

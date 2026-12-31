@@ -6,7 +6,7 @@ import { songPath } from '../api.js';
 
 const SOURCE = { drive: 'from Google Drive', cli: 'from the studio computer', job: 'by the site' };
 // Lists the site keeps for itself. They change with the files that are shown here.
-const OWN = /^(provenance\.yaml|qa\/review\.(yaml|md))$/;
+const OWN = /^(provenance\.yaml|qa\/(review\.(yaml|md)|drum-levels\.yaml))$/;
 // Made from the facts and settings: an old one brought back alone would not fit them.
 const MADE = /^midi\/(drums-(quantized|consolidated|restored)|gx100)\.mid$/;
 const entries = (data) => (Array.isArray(data) ? data : data?.history || data?.versions || data?.items || []);

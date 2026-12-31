@@ -9,6 +9,7 @@
 !reaper/scripts/
 !docker/build_kit.py
 web/kit/
+config/kit-samples/
 **/__pycache__
 **/*.pyc
 **/.env

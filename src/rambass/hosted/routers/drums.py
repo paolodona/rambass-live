@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
 
+import yaml
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -83,6 +84,53 @@ def own_part(song: SongDep, _user: CurrentUser) -> Song:
     if "drums" not in applicable(song) or song.drums_origin in ("backing-track", "a-cappella"):
         raise ApiError(404, "not_found", "This song has no drum part of its own.")
     return song
+
+
+OwnPart = Depends(own_part)
+
+
+# ── how loud the grid is heard ───────────────────────────────────────────
+#: A listening setting, one for everybody who opens the song. Its own file, not `song.yaml`:
+#: moving a slider changes nothing of the part, so it must not date it or clash with an edit.
+LEVELS = "qa/drum-levels.yaml"
+MAX_LEVEL = 1.5
+#: Each drum of the grid, and one for all of them together, against the band.
+LEVEL_NAMES = ("master", *CANONICAL)
+LEVELS_HEAD = ("# How loud each drum of the grid sounds on the site, for everyone.\n"
+               "# 1 is full and is not written. The drum part and Reaper are not changed.\n")
+Level = Annotated[float, Field(ge=0, le=MAX_LEVEL, allow_inf_nan=False)]
+
+
+def read_levels(store: Store, ref: str) -> dict[str, float] | None:
+    """The song's volumes, or None when nobody has set any (or the file cannot be read)."""
+    try:
+        data = yaml.safe_load(store.path(ref, LEVELS).read_text(encoding="utf-8"))["levels"]
+        return {drum: float(level) for drum, level in data.items()
+                if drum in LEVEL_NAMES and 0 <= float(level) <= MAX_LEVEL}
+    except (OSError, KeyError, AttributeError, *UNREADABLE):
+        return None
+
+
+class LevelsIn(BaseModel):
+    levels: dict[Literal[LEVEL_NAMES], Level]
+    #: All of them, not only the ones that moved: what is not named goes back to full.
+    replace: bool = False
+
+
+@router.put("/levels")
+def put_levels(body: LevelsIn, store: StoreDep, user: CurrentUser, song: Song = OwnPart) -> dict:
+    ref = ref_of(song)
+    with store.lock(ref):
+        levels = {} if body.replace else read_levels(store, ref) or {}
+        for drum, level in body.levels.items():
+            if level == 1:
+                levels.pop(drum, None)
+            else:
+                levels[drum] = round(level, 2)
+        data = LEVELS_HEAD + yaml.safe_dump({"levels": levels}, sort_keys=True)
+        store.write(ref, LEVELS, data.encode("utf-8"), author=user.name,
+                    base_version=store.version(ref, LEVELS))
+    return {"levels": levels}
 
 
 # ── reading ──────────────────────────────────────────────────────────────
@@ -266,14 +314,12 @@ def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger) -> d
                              and song.path("midi", "drums-raw.mid").is_file()),
         "not_evened": NOT_EVENED if built and built.not_evened else "",
         "take_behind": bool(built and built.start == "recording" and take_behind(song)),
+        "levels": read_levels(store, ref),
     }
 
 
 def _show(store: Store, song: Song) -> dict:
     return _payload(store, song, build(song, store.project), read_ledger(store, ref_of(song)))
-
-
-OwnPart = Depends(own_part)
 
 
 @router.get("")

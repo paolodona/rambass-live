@@ -8,6 +8,7 @@ from . import (
     drums,
     health,
     jobs,
+    kit,
     lyrics,
     me,
     pieces,
@@ -26,4 +27,5 @@ ROUTERS = (health.router, auth.router, me.router, set_api.router, songs.router, 
            jobs.router,
            drums.router,
            worker.router,
-           show.router)
+           show.router,
+           kit.router)
