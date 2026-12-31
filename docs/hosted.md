@@ -300,10 +300,12 @@ Setting it up is in `docs/drive-setup.md`; `scripts/drive_probe.py` is the self 
 
 ### Jobs (`hosted/jobs.py`, `hosted/routers/jobs.py`, migration `0003`)
 
-The studio-kit recording (`drums_render`) is also queued by itself: a store listener
-(`Jobs.on_change`) sees a new best drum MIDI, from any source, and queues one even while the PC
-says it cannot do it. A change while one is being recorded queues one more after it. The drum
-card says whether the recording is current (`pieces.studio_recording`).
+Until the site has the kit's own sounds (below), the studio-kit recording (`drums_render`) is also
+queued by itself: a store listener (`Jobs.on_change`) sees a new best drum MIDI, from any source,
+and queues one even while the PC says it cannot do it. A change while one is being recorded queues
+one more after it. With the sounds there, the grid plays every change at once, so the whole part is
+recorded only when somebody presses the button on the drum card. The card says whether the
+recording is current (`pieces.studio_recording`).
 
 **The grid's drum sounds** are the studio kit's own when somebody has recorded them:
 `rambass review samples --push` on the PC plays every drum at five strengths through the kit

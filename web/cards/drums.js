@@ -30,7 +30,7 @@ function studio(piece, song, ctx) {
   if (piece.studio === 'current') return h('p', { class: 'quiet' }, words);
   const job = jobWidget({ ref: song.ref, kind: 'drums_render', ctx, quietDone: true, primary: false,
     label: 'Record it on the studio kit', again: piece.studio === 'old' ? 'Record it again' : 'Record it on the studio kit' });
-  return h('div', {}, h('p', { class: piece.studio === 'old' ? 'notice' : 'quiet' }, words), job.el);
+  return h('div', {}, h('p', { class: 'quiet' }, words), job.el);
 }
 
 export function render(el, piece, song, ctx) {

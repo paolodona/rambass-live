@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from ..kitsamples import MANIFEST
 from . import player, set_json, token_page
 from .auth.google import GoogleOidc
 from .db.session import make_engine, migrate
@@ -103,7 +104,7 @@ def create_app(settings: Settings | None = None, *, engine: Engine | None = None
     store.subscribe(previews.on_change)
     uploads = Uploads(data / "uploads", engine, store, settings.max_chunk_mb * 1024 * 1024,
                       room=room)
-    jobs = Jobs(engine, store, uploads)
+    jobs = Jobs(engine, store, uploads, kit=data / "kit" / MANIFEST)
     store.subscribe(jobs.on_change)
     peaks = Peaks(data / "previews", store)
     if drive is True:

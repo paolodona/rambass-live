@@ -250,7 +250,10 @@ def _author(store: Store, ref: str, path: str) -> str | None:
 
 # ── the table and the thread ─────────────────────────────────────────────
 class Jobs:
-    def __init__(self, engine: Engine, store: Store, uploads: Uploads) -> None:
+    def __init__(self, engine: Engine, store: Store, uploads: Uploads, *,
+                 kit: Path | None = None) -> None:
+        #: The list of the kit's own drum sounds (`kitsamples`), there once they have been sent.
+        self.kit = kit
         self.engine = engine
         self.store = store
         self.uploads = uploads
@@ -312,13 +315,16 @@ class Jobs:
 
     def on_change(self, row: FileVersion) -> None:
         """Store listener: a new drum part is played on the studio kit without being asked, and
-        the kinds in WATCHERS look at every change."""
+        the kinds in WATCHERS look at every change. With the kit's own sounds on the site the grid
+        plays every change at once, so the whole part is recorded only when somebody asks."""
         for watcher in WATCHERS:
             try:
                 watcher(self, row)
             except Exception:  # noqa: BLE001 -- one kind must not stop the others
                 log.exception("%s did not look at %s %s", watcher, row.ref, row.path)
         if row.removed or row.path not in DRUM_PARTS or row.ref not in self.store.refs():
+            return
+        if self.kit and self.kit.is_file():
             return
         song = self.store.song(*row.ref.split("/"))
         if song.best_drum_midi() != self.store.path(row.ref, row.path):

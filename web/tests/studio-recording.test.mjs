@@ -21,6 +21,11 @@ test('the card says how the studio kit recording stands, with a way to make it w
   assert.doesNotMatch(card('').textContent, /Studio kit recording/);
 });
 
+test('an old recording is said plainly: the grid does not need it made again', () => {
+  const said = card('old').querySelectorAll('p').find((p) => /older than the drum part/.test(p.textContent));
+  assert.equal(said.attrs.class || said.className, 'quiet');
+});
+
 test('the card is drawn again when the recording gets old', () => {
   assert.notEqual(cardSignature({ ...drums, studio: 'old' }, page), cardSignature({ ...drums, studio: 'current' }, page));
 });

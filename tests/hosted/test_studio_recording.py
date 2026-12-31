@@ -1,8 +1,10 @@
-"""The studio-kit recording is made again by itself when the drum part changes."""
+"""The studio-kit recording is made again by itself when the drum part changes, until the site
+has the kit's own samples: the grid then plays every change on them, and it is made on asking."""
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from hosted_helpers import MANLIO
 
@@ -63,6 +65,17 @@ def test_a_change_during_a_recording_queues_another(client, tmp_path):
     jobs.fail(claimed["id"], PC, "The song was changed.")
     assert [j["state"] for j in renders(client)] == ["waiting"]
     assert jobs.claim(PC, ALL)["id"] == claimed["id"]
+
+
+def test_with_the_kit_samples_on_the_site_it_is_made_only_on_asking(client, tmp_path):
+    kit = Path(client.app.state.settings.data_dir) / "kit"
+    kit.mkdir(parents=True, exist_ok=True)
+    (kit / "kit.json").write_text("{}", encoding="utf-8")
+    put(client, "midi/drums-restored.mid", part(tmp_path, client, 1.0))
+    assert renders(client) == []
+    asked = client.post(f"{API}/songs/{MANLIO}/jobs", json={"kind": "drums_render"})
+    assert asked.is_success, asked.text
+    assert [j["state"] for j in renders(client)] == ["waiting"]
 
 
 def test_what_the_recording_is(client, songs, tmp_path):
