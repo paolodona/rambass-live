@@ -318,6 +318,8 @@ input[type=file] { font: inherit; color: var(--soft); max-width: 100%; margin: .
 .dr-list .done { color: var(--approved); border-color: var(--approved); } .dr-list [aria-current] { background: var(--tape); border-color: var(--tape); color: var(--marker); font-weight: 700; }
 .dr-list button:focus-visible { outline-offset: -3px; } .dr-dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--amber); margin-left: .375rem; } .dr-list [aria-current] .dr-dot { background: var(--marker); }
 .dr-play { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; } .dr-go { min-width: 5.5rem; }
+/* With room to spare the play buttons stay at the top, however far down the grid and what is under it go. */
+@media (min-width: 48rem) and (min-height: 32rem) { .dr-play { position: sticky; top: 0; z-index: 6; background: var(--congo); margin-inline: -1rem; padding: .5rem 1rem; } .drums { scroll-padding-top: 4.5rem; } }
 .dr-zoom { display: flex; gap: .25rem; margin-left: auto; } .dr-zoom .btn { width: 44px; padding: 0; font-size: 1.25rem; }
 .dr-help { display: grid; gap: .5rem; max-width: 80ch; }
 .dg-box { min-width: 0; margin-inline: -1rem; } .dg { --row: 38px; --name: 6.5rem; overflow-x: auto; overscroll-behavior-x: contain; background: #18133a; border-block: 1.5px solid var(--line); }
@@ -352,7 +354,7 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 .dr-needs { display: grid; gap: .875rem; justify-items: start; padding: 1rem 0 3rem; max-width: 45rem; } .dr-keys { display: none; padding-bottom: 1rem; }
 @media (min-width: 64rem) {
   .dg-box { margin-inline: 0; } .dg { --row: 32px; --name: 9rem; } .dg-name { font-size: .9375rem; } .dr-body { padding-inline: 2rem; } .dr-bottom { margin-inline: -2rem; padding-inline: 2rem; } .dg-all { padding-inline: 0; }
-  .dr-inside { grid-template-columns: repeat(3, 1fr); gap: 2rem; } .dr-notes .dr-inside { grid-template-columns: 40rem; gap: .75rem; } .dr-where { grid-template-columns: auto auto auto 1fr; } .dr-where > div { text-align: left; min-width: 16rem; } .dr-hit { grid-template-columns: minmax(18rem, auto) 1fr; gap: 1rem 2rem; align-items: center; } .dr-hit-head .btn { order: 9; } .dr-keys { display: block; }
+  .dr-inside { grid-template-columns: repeat(3, 1fr); gap: 2rem; } .dr-notes .dr-inside { grid-template-columns: 40rem; gap: .75rem; } .dr-nav { display: flex; gap: 1.5rem; align-items: center; } .dr-nav .dr-list { flex: 1; min-width: 0; margin: 0; } .dr-where { grid-template-columns: auto auto auto; } .dr-where > div { text-align: left; min-width: 12rem; } .dr-play { margin-inline: -2rem; padding-inline: 2rem; } .dr-looping { flex-basis: auto; } .dr-hit { grid-template-columns: minmax(18rem, auto) 1fr; gap: 1rem 2rem; align-items: center; } .dr-hit-head .btn { order: 9; } .dr-keys { display: block; }
 }
 @media (forced-colors: active) { .dg-hit b { background: CanvasText; } .dg-head { background: Highlight; } }
 

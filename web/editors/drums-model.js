@@ -8,6 +8,10 @@ const placeKey = (s) => `${s.bar}|${Number(s.beat).toFixed(3)}`;
 const UNDO = 200;
 /** One request holds this many changes at most (256 KB), so a whole new part goes in a few. */
 export const BATCH = 1800;
+/** The page from the top down. The grid follows the play buttons with nothing between, so both are
+ *  on one screen; what explains them is read once and goes underneath. What was just done is said
+ *  in `bottom`, which stays on screen. */
+export const FRAME = ['nav', 'behind', 'play', 'grid', 'same', 'keep', 'volumes', 'tools', 'notes', 'whole', 'help', 'bottom'];
 export const KINDS = { hats: '', voicing: {}, backbeat: '' };
 
 export class DrumModel {

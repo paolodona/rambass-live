@@ -12,7 +12,7 @@ import { recordingUpload } from '../lib/recording.js';
 import { person, plural } from '../lib/state.js';
 import { songPath } from '../api.js';
 import { DRUMS, drumName, inOrder } from '../lib/kit.js';
-import { BATCH, DrumModel, HATS, bandNotice, dueAt, gridRows, sayBeat, loopSpan } from './drums-model.js';
+import { BATCH, DrumModel, FRAME, HATS, bandNotice, dueAt, gridRows, sayBeat, loopSpan } from './drums-model.js';
 import { DrumPlayer, SPEEDS, onOneClock } from './drums-player.js';
 import { drumLevels } from './drums-levels.js';
 import { drumGrid, loudness, outlineOf, GRIDS } from './drums-grid.js';
@@ -117,6 +117,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const box = {};
   for (const name of ['nav', 'play', 'help', 'same', 'keep', 'hit', 'tools', 'notes', 'foot', 'behind', 'whole']) box[name] = h('div', { class: `dr-${name}` });
   const slot = h('div', { class: 'slot' });
+  box.bottom = h('div', { class: 'dr-bottom' }, status, box.hit, slot, box.foot);
 
   async function load({ fresh = false } = {}) {
     try {
@@ -132,7 +133,8 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
         else ctx.drafts.clear(draftKey(ref));
         st.at = Math.max(0, page.sections.findIndex((x) => !x.done));
         if (!can('ref')) st.side = 'new';
-        fill(body, box.nav, status, box.behind, box.play, box.help, box.same, box.keep, grid.el, volumes.el, box.tools, box.notes, box.whole, box.bottom = h('div', { class: 'dr-bottom' }, box.hit, slot, box.foot));
+        const parts = { ...box, grid: grid.el, volumes: volumes.el };
+        fill(body, ...FRAME.map((name) => parts[name]));
         whole();
         go(st.at);
       } else st.model.setPage(page);

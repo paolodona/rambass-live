@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DrumModel, key, cells, dueAt, sayBeat, bandNotice, gridRows } from '../editors/drums-model.js';
+import { DrumModel, key, cells, dueAt, sayBeat, bandNotice, gridRows, FRAME } from '../editors/drums-model.js';
 import { audible, roundLength, onOneClock, DrumPlayer } from '../editors/drums-player.js';
 import { DRUMS, renderVoice, gainOf, drumName, inOrder, chokes, Kit } from '../lib/kit.js';
 
@@ -300,4 +300,14 @@ test('the whole kit gives every drum the site can write its own row', () => {
   assert.deepEqual(rows('song'), inOrder([...always, 'tom_low', 'note31']));
   assert.deepEqual(rows('kit'), inOrder([...CANONICAL, 'note31']), 'and what the song already has');
   assert.deepEqual(rows('kit').slice(0, 3), ['crash', 'crash_2', 'crash_choke'], 'as a part is written, top to bottom');
+});
+
+test('the grid comes straight after the play buttons, and the words come below it', () => {
+  // With the help, the sounds credit and the bars to keep above the grid, a laptop screen could not
+  // show the waveform and the play buttons at once.
+  const at = (name) => FRAME.indexOf(name);
+  assert.equal(at('grid'), at('play') + 1);
+  for (const below of ['same', 'keep', 'help']) assert.ok(at(below) > at('grid'), below);
+  // What was just done is said by the Save button, which never leaves the screen.
+  assert.ok(!FRAME.includes('status'));
 });
