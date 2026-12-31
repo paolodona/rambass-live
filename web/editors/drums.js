@@ -41,13 +41,17 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const at = (path = '') => `${base}${path}${scratch && !path ? '?scratch=true' : ''}`;
   const st = { page: null, model: null, at: 0, side: 'original', band: true, click: false, studio: false, together: true, picked: null, grid: 0, extra: new Set(), show: ctx.drafts.get(KIT_VIEW) ? 'kit' : '', waves: new Map(), notice: null, busy: false, looked: 0, jobs: [] };
   const player = new DrumPlayer(ref, { shift: song.pitch?.shift,
-    hits: (s) => st.model.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })),
+    hits: (x) => st.model.due(x.all ? st.model.whole() : x),
     clicks: (s) => s.bars.flatMap((b) => Array.from({ length: b.beats }, (_, i) => ({ at: b.start - s.start + i * b.beat_seconds, one: !i }))).filter((c) => c.at > -0.001 && c.at < s.duration - 0.001),
     onState: () => { paintPlay(); cancelAnimationFrame(frame); frame = requestAnimationFrame(follow); },
     onKit: (credit, recorded) => { st.credit = credit; st.own = recorded; if (open && st.model) draw(); },
     onError: (err) => say(problem(err)),
   });
-  const s = () => st.model.sections[st.at];
+  // Place -1 is "All", the whole song as one.
+  const s = () => (st.at < 0 ? st.model.whole() : st.model.sections[st.at]);
+  const first = () => (st.model.sections.length > 1 ? -1 : 0);
+  /** The section a change belongs to: in "All", the one the place falls in. */
+  const home = (at) => (s().all ? st.model.home(at.bar, at.beat) || s() : s());
   const volumes = drumLevels(ref, player.levels, (drum) => player.tap(drum, st.model.usual(drum)),
     async (levels, replace) => (await ctx.api(`${base}/levels`, { method: 'PUT', json: { levels, replace } })).levels,
     (err) => say(problem(err)), () => player.level());
@@ -92,12 +96,12 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const grid = drumGrid({
     look: () => ({ section: s(), subdivision: steps(), countIn: countIn(), drums: drumsHere(), fixed: (d) => !st.page.instruments.includes(d),
       hits: st.model.hits(s(), { gone: true }), picked: st.picked, wave: st.waves.get(s().clips.ref), waveNote: can('ref') ? '' : null, loop: player.loop }),
-    onAdd: (at) => change(() => { const loud = st.model.usual(at.drum); st.model.set(s(), at, loud, others()); player.tap(at.drum, loud); st.picked = st.model.hits(s()).find((x) => x.bar === at.bar && x.beat === at.beat && x.drum === at.drum) || null; clear(); }),
+    onAdd: (at) => change(() => { const loud = st.model.usual(at.drum); st.model.set(home(at), at, loud, others(at)); player.tap(at.drum, loud); st.picked = st.model.hits(s()).find((x) => x.bar === at.bar && x.beat === at.beat && x.drum === at.drum) || null; clear(); }),
     onPick: (hit) => { if (hit.loud) player.tap(hit.drum, hit.loud); st.picked = hit; draw(); clear(); },
     onKey: gridKey, onHear: (drum) => player.tap(drum, st.model.usual(drum)),
     onSeek: (part) => { if (player.loop && (part < player.loop.from || part >= player.loop.to)) loopOn(null); side('original'); play(part); },
     onLoop: (loop) => { loopOn(loop); if (!player.playing) play(); },
-    onMove: (hit, to) => change(() => { st.model.move(s(), hit, to, others()); const drum = to.drum || hit.drum; player.tap(drum, hit.loud); st.picked = st.model.hits(s()).find((x) => x.bar === to.bar && x.beat === to.beat && x.drum === drum) || null; }),
+    onMove: (hit, to) => change(() => { st.model.move(home(hit), hit, to, others(hit)); const drum = to.drum || hit.drum; player.tap(drum, hit.loud); st.picked = st.model.hits(s()).find((x) => x.bar === to.bar && x.beat === to.beat && x.drum === drum) || null; }),
   });
   /** Steps to a beat on screen: the song's own until a finer or a wider grid is asked for. */
   const steps = () => st.grid || st.page.subdivision;
@@ -113,7 +117,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     draw();
   }
   const clear = () => requestAnimationFrame(() => { if (open && st.picked) grid.clear(box.bottom.getBoundingClientRect().top); });
-  const others = () => (st.together ? st.model.twins(s()) : []);
+  const others = (at) => (st.together ? st.model.twins(home(at)) : []);
 
   // the frame's parts; drawn again on their own ---------------------------------------------
   const box = {};
@@ -163,17 +167,21 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   // moving between sections --------------------------------------------------------------
   function go(index) {
     const playing = player.playing;
-    st.at = Math.min(st.model.sections.length - 1, Math.max(0, index)); st.picked = null;
+    st.at = Math.min(st.model.sections.length - 1, Math.max(first(), index)); st.picked = null;
     player.stop(); player.loop = null;   // a selection belongs to the section it was made in
     if (playing) player.play(s()).then(waves); else player.stop();
     draw(); grid.start(); dialog.scrollTo(0, 0);
     if (!playing) prepare();
   }
   /** Fetch what this section needs while the person reads, so Play answers at once. */
-  async function prepare() { const now = s(); try { await player.load(now); waves(); } catch (err) { say(problem(err)); } }
+  async function prepare() {
+    const now = s();
+    if (now.all && !st.waves.has(now.clips.ref)) say(h('p', {}, 'Getting the whole song ready. This takes a few seconds.'));
+    try { if (await player.load(now)) { waves(); if (now.all) say(); } } catch (err) { say(problem(err)); }
+  }
   function waves() {
     const got = player.original(); const v = s().clips.ref;
-    if (got && v && player.section && player.section.clips.ref === v && !st.waves.has(v)) { st.waves.set(v, outlineOf(got)); if (open) grid.draw(); }
+    if (got && v && player.section && player.section.clips.ref === v && !st.waves.has(v)) { st.waves.set(v, outlineOf(got, Math.max(12000, Math.round((got.duration || 0) * 100)))); if (open) grid.draw(); }
   }
   // One loop, however often it is started: a press on the picture restarts while it plays.
   function follow() { if (!open) return; const at = player.where(); grid.head(at); if (at !== null) frame = requestAnimationFrame(follow); }
@@ -211,8 +219,8 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     }
     return false;
   }
-  const remove = (hit) => change(() => { st.model.set(s(), hit, 0, others()); st.picked = null; });
-  const louder = (hit, loud) => { player.tap(hit.drum, loud); change(() => st.model.set(s(), hit, loud, others())); };
+  const remove = (hit) => change(() => { st.model.set(home(hit), hit, 0, others(hit)); st.picked = null; });
+  const louder = (hit, loud) => { player.tap(hit.drum, loud); change(() => st.model.set(home(hit), hit, loud, others(hit))); };
   function globalKey(event) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || !st.model) return;
     const name = event.key.toLowerCase();
@@ -259,10 +267,11 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const all = st.model.sections; const done = all.filter((x) => x.done).length; const now = s();
     const old = box.nav.querySelector('ol')?.scrollLeft || 0;
     redraw(box.nav, h('div', { class: 'dr-where' },
-      button('Previous', { class: 'small', disabled: st.at === 0, 'aria-label': 'Previous section', 'data-focus': 'prev', onclick: () => go(st.at - 1) }),
-      h('div', {}, h('h2', {}, now.name), h('p', { class: 'quiet' }, `${st.at + 1} of ${all.length}, bars ${ruler(now.bar)} to ${ruler(now.end_beat > 1 ? now.end_bar : now.end_bar - 1)}`)),
+      button('Previous', { class: 'small', disabled: st.at === first(), 'aria-label': 'Previous section', 'data-focus': 'prev', onclick: () => go(st.at - 1) }),
+      h('div', {}, h('h2', {}, now.name), h('p', { class: 'quiet' }, `${now.all ? 'The whole song' : `${st.at + 1} of ${all.length}`}, bars ${ruler(now.bar)} to ${ruler(now.end_beat > 1 ? now.end_bar : now.end_bar - 1)}`)),
       button('Next', { class: 'small', disabled: st.at === all.length - 1, 'aria-label': 'Next section', 'data-focus': 'next', onclick: () => go(st.at + 1) })),
-    h('ol', { class: 'dr-list', 'aria-label': `Sections, ${done} of ${all.length} checked` }, all.map((x, i) => h('li', {}, h('button', { type: 'button', class: x.done ? 'done' : '', 'aria-current': i === st.at ? 'true' : undefined, 'data-focus': `sec-${i}`, onclick: () => go(i) },
+    h('ol', { class: 'dr-list', 'aria-label': `Sections, ${done} of ${all.length} checked` }, first() < 0 && h('li', {}, h('button', { type: 'button', 'aria-current': st.at < 0 ? 'true' : undefined, 'data-focus': 'sec-all', onclick: () => go(-1) }, 'All')),
+      all.map((x, i) => h('li', {}, h('button', { type: 'button', class: x.done ? 'done' : '', 'aria-current': i === st.at ? 'true' : undefined, 'data-focus': `sec-${i}`, onclick: () => go(i) },
       x.done && h('span', { 'aria-hidden': 'true' }, '✓ '), x.name, x.done && h('span', { class: 'sr' }, ', checked'), st.model.changes(x) > 0 && h('span', { class: 'dr-dot' }, h('span', { class: 'sr' }, ', not saved')))))));
     const here = box.nav.querySelector('[aria-current]'); const list = box.nav.querySelector('ol');
     if (list) list.scrollLeft = old;
@@ -319,8 +328,9 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     redraw(grid.all, h('div', { class: 'buttons' },
       (more > 0 || st.show) && button(st.show ? 'Only the drums of this section' : `Show ${plural(more, 'more drum')}`, { class: 'small', 'data-focus': 'all', onclick: () => showRows(st.show ? '' : 'song') }),
       st.show !== 'kit' && button('Show the whole kit', { class: 'small', 'data-focus': 'kit', onclick: () => showRows('kit') })));
-    redraw(box.same, twins.length > 0 && h('label', { class: 'dr-check' }, h('input', { type: 'checkbox', checked: st.together, 'data-focus': 'together', onchange: (e) => { st.together = e.currentTarget.checked; } }),
-      h('span', {}, `Change the other ${twins.length === 1 ? 'part' : `${twins.length} parts`} called “${s().name}” too. `, h('span', { class: 'quiet' }, 'Sections with the same name are meant to be the same.'))));
+    const named = s().all && st.model.sections.some((x) => st.model.twins(x).length);
+    redraw(box.same, (twins.length > 0 || named) && h('label', { class: 'dr-check' }, h('input', { type: 'checkbox', checked: st.together, 'data-focus': 'together', onchange: (e) => { st.together = e.currentTarget.checked; } }),
+      h('span', {}, named ? 'Change the other parts with the same name too. ' : `Change the other ${twins.length === 1 ? 'part' : `${twins.length} parts`} called “${s().name}” too. `, h('span', { class: 'quiet' }, 'Sections with the same name are meant to be the same.'))));
   }
   function hitBox() {
     const x = st.picked;
@@ -329,14 +339,16 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     const gone = x.state === 'gone';
     redraw(box.hit, h('div', { class: 'dr-hit-head' }, h('strong', {}, drumName(x.drum)), h('span', {}, `${where}: ${gone ? 'taken out' : `${loudness(x.loud)} (${x.loud})`}`), button('Done', { class: 'small', 'data-focus': 'hit-done', onclick: () => { st.picked = null; draw(); grid.focus(); } })),
       fixed ? h('p', { class: 'quiet' }, 'The site has no name for this note, so it stays as it is.')
-        : gone ? h('div', { class: 'buttons' }, button('Put it back', { 'data-focus': 'hit-main', onclick: () => { player.tap(x.drum, x.was); change(() => st.model.set(s(), x, x.was, others())); } }))
+        : gone ? h('div', { class: 'buttons' }, button('Put it back', { 'data-focus': 'hit-main', onclick: () => { player.tap(x.drum, x.was); change(() => st.model.set(home(x), x, x.was, others(x))); } }))
           : h('div', { class: 'dr-hit-tools' }, button('Take it out', { 'data-focus': 'hit-main', onclick: () => remove(x) }),
-            select('Change to', DRUMS.filter(([d]) => st.page.instruments.includes(d)), x.drum, (to) => { player.tap(to, st.model.usual(to)); change(() => { st.model.swap(s(), x, to, others()); st.picked = st.model.hits(s()).find((y) => y.bar === x.bar && y.beat === x.beat && y.drum === to) || null; }); }, { 'data-focus': 'hit-to' }),
+            select('Change to', DRUMS.filter(([d]) => st.page.instruments.includes(d)), x.drum, (to) => { player.tap(to, st.model.usual(to)); change(() => { st.model.swap(home(x), x, to, others(x)); st.picked = st.model.hits(s()).find((y) => y.bar === x.bar && y.beat === x.beat && y.drum === to) || null; }); }, { 'data-focus': 'hit-to' }),
             h('div', { class: 'seg', role: 'group', 'aria-label': 'How loud' }, LEVELS.map(([word, loud], i) => button(word, { 'data-focus': `loud-${i}`, 'aria-pressed': LEVELS.reduce((a, b) => (Math.abs(b[1] - x.loud) < Math.abs(a[1] - x.loud) ? b : a))[1] === loud ? 'true' : 'false', onclick: () => louder(x, loud) })))));
   }
 
   function tools() {
-    const now = s(); const part = st.model.part(now); const bars = now.bars.map((b) => b.bar); const here = grid.bar() || bars[0];
+    const now = s(); box.tools.hidden = Boolean(now.all);
+    if (now.all) return;
+    const part = st.model.part(now); const bars = now.bars.map((b) => b.bar); const here = grid.bar() || bars[0];
     const names = inOrder(new Set(st.model.hits(now).map((x) => x.drum))).filter((d) => st.page.instruments.includes(d));
     const list = Object.entries(part.voicing || {}); const from = names.includes(st.from) ? st.from : names[0];
     const mask = part.hats && !HATS.some(([v]) => v === part.hats);
@@ -405,7 +417,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
 
   // bars held as they are --------------------------------------------------------------------
   function keeping() {
-    if (st.page.start !== 'recording') { fill(box.keep); return; }
+    if (st.page.start !== 'recording' || s().all) { fill(box.keep); return; }
     redraw(box.keep, h('div', { class: 'dr-keepbars', role: 'group', 'aria-label': 'Bars kept as they are' },
       h('span', {}, 'Keep as it is'),
       s().bars.map((b) => h('button', { type: 'button', class: 'btn small toggle', 'aria-pressed': String(Boolean(b.keep)), 'data-focus': `keep-${b.bar}`, title: b.keep ? `Bar ${ruler(b.bar)} is kept as it is` : `Keep bar ${ruler(b.bar)} exactly as it is now`, onclick: (e) => act(e.currentTarget, slot, () => keepBar(b.bar, !b.keep), { onReload: () => load() }) }, String(ruler(b.bar))))),
@@ -468,7 +480,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
       h('div', { class: 'buttons' },
         st.model.past.length + st.model.future.length > 0 && [button('Undo', { 'data-focus': 'undo', disabled: !st.model.past.length, onclick: () => step(() => st.model.undo()) }), button('Redo', { 'data-focus': 'redo', disabled: !st.model.future.length, onclick: () => step(() => st.model.redo()) })],
         n > 0 && button(`Save ${plural(n, 'change')}`, { 'data-focus': 'save', onclick: (e) => act(e.currentTarget, slot, save, { kept: '' }) }),
-        !n && !st.model.base.size ? null : now.done && !n ? button('Listen to this section again', { 'data-focus': 'done', onclick: (e) => act(e.currentTarget, slot, () => tick(false)) })
+        now.all || (!n && !st.model.base.size) ? null : now.done && !n ? button('Listen to this section again', { 'data-focus': 'done', onclick: (e) => act(e.currentTarget, slot, () => tick(false)) })
           : button(sure, { class: 'primary', 'data-focus': 'done', onclick: (e) => act(e.currentTarget, slot, () => tick(true)) })));
   }
   /** The server's answer to a change: the part as it is now. */

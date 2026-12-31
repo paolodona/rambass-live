@@ -542,7 +542,7 @@ A pedal change can only be at the start of a bar, also where a section starts in
 | PUT `/edits` `{base_version, edits, sections}` | all or nothing; answers like GET. `edits`: `{kind: missing-hit, extra-hit, swap-hit or velocity, bar, beat, instrument, swap_to?, velocity?}`; `sections`: `{bar, beat, hats?, voicing?, backbeat?}` |
 | POST `/notes`, POST `/notes/act` `{key, action, base_version?}` | promote, demote, dismiss, reopen, remove. Only promote and demote change the part, so only they take `base_version` |
 | PUT `/done` `{bar, beat, done}` | no `base_version`: two people ticking different sections both count |
-| GET `/clip?side=&bar=&beat=&v=&speed=&shift=` | one section of `ref`, `ref-band`, `cand` or `cand-band` as FLAC, cut on that side's clock: the grid's for all four when the song is warped. `shift` not 0 asks for the gig pitch: only a side taken from the recording moves, by the song's shift (see The pitch of the recording); the stretched drums are drums and never move |
+| GET `/clip?side=&bar=&beat=&v=&speed=&shift=&whole=` | one section (`whole=1`: the whole song as one, the grid's "All", first section to last) of `ref`, `ref-band`, `cand` or `cand-band` as FLAC, cut on that side's clock: the grid's for all four when the song is warped. `shift` not 0 asks for the gig pitch: only a side taken from the recording moves, by the song's shift (see The pitch of the recording); the stretched drums are drums and never move |
 
 * The grid is computed (`drum_jobs.build`), it is what `drums_rebuild` would write now. The steps and settings are those of
   `drums clean`, `consolidate` and `restore`, held to them byte for byte by `tests/hosted/test_drums_build.py`.

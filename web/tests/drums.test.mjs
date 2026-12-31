@@ -362,3 +362,45 @@ test('one volume turns all the new drums, at once, and leaves the band and the c
   assert.equal(p.master.gain.value, 1);
   p.close();
 });
+
+test('"All" is the whole song as one long section: every bar once, every hit, its own recording', () => {
+  const m = new DrumModel({ ...page(), whole: { clips: { ref: 'w' } } });
+  const all = m.whole();
+  assert.equal(all.all, true);
+  assert.deepEqual([all.bar, all.beat, all.end_bar, all.end_beat], [1, 1, 8, 1]);
+  assert.equal(all.duration, 14);
+  // A section starting in the middle of a bar shares it with the one before: listed once.
+  assert.deepEqual(all.bars.map((b) => b.bar), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(m.hits(all).length, m.sections.flatMap((s) => m.hits(s)).length);
+  assert.deepEqual(all.clips, { ref: 'w' });
+  assert.equal(m.whole(), all);                       // made once until the part changes
+  m.setPage(page(), { preview: true });
+  assert.notEqual(m.whole(), all);
+});
+
+test('a change made in "All" belongs to the section it falls in, and to the ones named like it', () => {
+  const m = new DrumModel(page());
+  const home = m.home(2, 3);
+  assert.equal(home, m.sections[0]);
+  m.set(home, { bar: 2, beat: 3, drum: 'kick' }, 90, m.twins(home));
+  assert.equal(m.hits(m.whole()).filter((x) => x.state === 'new').length, 2);   // both verses
+  assert.equal(m.home(5, 3), m.sections[2]);
+  assert.equal(m.home(40, 1), undefined);
+});
+
+test('the whole song is asked for as one recording', () => {
+  const p = new DrumPlayer('a/b', { hits: () => [], clicks: () => [], Context: FakeContext });
+  const whole = { bar: 1, beat: 1, all: true, clips: { ref: 'w' } };
+  assert.match(p.url(whole, 'ref'), /side=ref&bar=1&beat=1&whole=1&v=w$/);
+  assert.doesNotMatch(p.url({ ...whole, all: false }, 'ref'), /whole/);
+  p.close();
+});
+
+test('what the player is told to hit, in seconds from the start of a section or of "All"', () => {
+  const m = new DrumModel(page());
+  for (const s of [m.sections[1], m.whole()]) {
+    const due = m.due(s);
+    assert.equal(due.length, m.hits(s).length);
+    assert.ok(due.every((x) => x.at >= -0.001 && x.at < s.duration && x.drum && x.loud > 0), s.name);
+  }
+});

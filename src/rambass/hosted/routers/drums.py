@@ -170,6 +170,21 @@ def _clip_key(sha: str, start: float, duration: float) -> str:
     return hashlib.sha256(f"{sha} {start:.4f} {duration:.4f}".encode()).hexdigest()
 
 
+def _whole(spans: list[ClipSpan]) -> ClipSpan:
+    """From the first section to the end of the last, as one: the grid's "All"."""
+    first, last = spans[0], spans[-1]
+    return replace(
+        first, name="All", end_bar=last.end_bar, end_beat=last.end_beat,
+        duration=last.candidate_start + last.duration - first.candidate_start,
+        reference_duration=(last.reference_start + last.reference_duration
+                            - first.reference_start))
+
+
+def _clips(sources: dict, span: ClipSpan, grid: bool) -> dict[str, str]:
+    return {side: _clip_key(found["sha"], *clip_offsets(span, side, warped=grid))[:16]
+            for side, found in sources.items()}
+
+
 def _on_grid(song: Song, lined_up: AlignMap | None) -> bool:
     """Does every side play on the grid's clock? With the band and the original drums both
     stretched with a current map (`review.on_the_grid`), and only then."""
@@ -238,8 +253,7 @@ def _sections(song: Song, built: Built | None, spans: list[ClipSpan], sources: d
                                             - timeline.bar_beat_to_seconds(bar), 6)}
                      for bar in range(lo[0], last + 1)],
             "original": _original(span, grid),
-            "clips": {side: _clip_key(found["sha"], *clip_offsets(span, side, warped=grid))[:16]
-                      for side, found in sources.items()},
+            "clips": _clips(sources, span, grid),
             "done": is_done(done, *lo),
             "hits": [[*hit, 1] if (hit[0], round(hit[1], 2), hit[2]) in declared else list(hit)
                      for hit in hits if lo <= (hit[0], hit[1] + 0.002) and
@@ -298,6 +312,7 @@ def _payload(store: Store, song: Song, built: Built | None, ledger: Ledger) -> d
         "subdivision": song.drum_subdivision,
         "instruments": list(CANONICAL),
         "sections": _sections(song, built, spans, sources, ledger.done, grid),
+        "whole": {"clips": _clips(sources, _whole(spans), grid) if spans else {}},
         "notes": notes_payload(ledger.notes),
         "keeps_notes": song.drums_origin == "extracted",
         "audio": {side: {"available": side in sources,
@@ -633,18 +648,20 @@ def get_by_drum(store: StoreDep, song: Song = OwnPart) -> Response:
 
 @router.api_route("/clip", methods=["GET", "HEAD"])
 def get_clip(request: Request, side: Side, bar: int, store: StoreDep, song: Song = OwnPart,
-             beat: float = 1.0, v: str = "",
+             beat: float = 1.0, v: str = "", whole: bool = False,
              speed: int = 100, shift: Annotated[int, Query(ge=-12, le=12)] = 0) -> Response:
-    """One section of one side, on that side's clock (`review.clip_offsets`): the grid's for all
-    four when the song is warped. `shift` not 0 asks for the pitch of the gig: only a side taken
-    from the recording moves (`pitch.py`)."""
+    """One section of one side (`whole`: all of them as one), on that side's clock
+    (`review.clip_offsets`): the grid's for all four when the song is warped. `shift` not 0 asks
+    for the pitch of the gig: only a side taken from the recording moves (`pitch.py`)."""
     if speed not in (100, 75, 50):
         raise ApiError(422, "bad_speed", "It plays at 100, 75 or 50 percent.")
     lined_up = _map(song)
     grid = _on_grid(song, lined_up)
     found = _sources(store, song, grid).get(side)
-    span = next((s for s in _spans(song, lined_up, _built_if_open(store, song))
-                 if s.start_bar == bar and abs(s.start_beat - beat) < 1e-6), None)
+    spans = _spans(song, lined_up, _built_if_open(store, song))
+    span = (_whole(spans) if whole and spans else
+            next((s for s in spans if s.start_bar == bar and abs(s.start_beat - beat) < 1e-6),
+                 None))
     if found is None or span is None:
         raise ApiError(404, "not_found", "This is not here to listen to.")
     start, duration = clip_offsets(span, side, warped=grid)

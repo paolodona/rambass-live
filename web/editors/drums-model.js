@@ -44,6 +44,15 @@ export class DrumModel {
   }
 
   // looking ------------------------------------------------------------------------------
+  /** The whole song as one long section, made again only when the sections are. */
+  whole() {
+    if (this.wholeOf !== this.sections) { this.wholeOf = this.sections; this.asOne = wholeSong(this.sections, this.page.whole?.clips); }
+    return this.asOne;
+  }
+  /** What the player hits in a section, each at its seconds from the start of it. */
+  due(s) { return this.hits(s).map((x) => ({ at: dueAt(s, x.bar, x.beat), drum: x.drum, loud: x.loud })); }
+  /** The section a place falls in. */
+  home(bar, beat) { return this.sections.find((s) => this.inSection(s, bar, beat)); }
   loud(k) { return this.over[k] ?? this.base.get(k) ?? 0; }
   state(k) {
     if (!(k in this.over)) return '';
@@ -247,6 +256,18 @@ export class DrumModel {
  *  adds the others the part uses ('song'), or every drum there is as well ('kit'). */
 export function gridRows(show, { always, here, song, kit }) {
   return inOrder(new Set([...always, ...here, ...(show ? song : []), ...(show === 'kit' ? kit : [])]));
+}
+
+/** "All": the sections end to end, as one section the grid and the player can take. `clips` are the
+ *  server's recordings of the whole of it. */
+export function wholeSong(sections, clips = {}) {
+  const first = sections[0]; const last = sections[sections.length - 1];
+  const duration = last.start + last.duration - first.start;
+  const bars = new Map(sections.flatMap((s) => s.bars).map((b) => [b.bar, b]));
+  return { name: 'All', all: true, marked: false, done: false, hats: '', voicing: {}, backbeat: '',
+    bar: first.bar, beat: first.beat, end_bar: last.end_bar, end_beat: last.end_beat, start: first.start, duration,
+    bars: [...bars.values()], hits: sections.flatMap((s) => s.hits),
+    original: first.original ? { ...first.original, duration } : first.original, clips };
 }
 
 /** The places of the grid in a section: `[{bar, beat, step, at}]`, `at` in seconds from its start. */

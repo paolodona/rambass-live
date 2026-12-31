@@ -910,3 +910,26 @@ def test_a_choked_crash_saved_on_the_grid_is_choked_in_the_file_reaper_gets(clie
     assert "a9 31 7f" in project and "a9 31 00" in project
     page = show(client)
     assert page["rebuild"] is False and (3, 1.0, "crash_choke") in hits(page)
+
+
+def test_the_whole_song_is_one_clip_from_the_first_section_to_the_last(client, song, monkeypatch):
+    tone(song.path("stems", "drums.wav"))
+    tone(song.path("stems", "no_drums.wav"))
+    line_up(song)
+    warped_both(song)
+    cuts = []
+
+    def cut(source, target, start, duration):
+        cuts.append((source.name, round(start, 3), round(duration, 3)))
+        target.write_bytes(b"fLaC")
+
+    monkeypatch.setattr(routes, "cut_flac", cut)
+    page = show(client)
+    first, last = page["sections"][0], page["sections"][-1]
+    for side in ("ref", "ref-band"):
+        answer = client.get(f"{URL}/clip", params={"side": side, "bar": 1, "whole": 1,
+                                                   "v": page["whole"]["clips"][side]})
+        assert answer.status_code == 200, answer.text
+    start = round(first["start"], 3)
+    long = round(last["start"] + last["duration"] - first["start"], 3)
+    assert cuts == [("drums-aligned.wav", start, long), ("no_drums-aligned.wav", start, long)]

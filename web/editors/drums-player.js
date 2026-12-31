@@ -71,7 +71,7 @@ export class DrumPlayer {
   /** `levels.master` moved. */
   level() { if (this.ctx) this.master.gain.setTargetAtTime(this.levels.master ?? 1, this.ctx.currentTime, 0.02); }
   get shift() { return shiftFor(this.ref, { shift: this.gig }); }
-  url(s, side) { return `${songPath(this.ref)}/drums/clip?side=${side}&bar=${s.bar}&beat=${s.beat}&v=${s.clips[side]}${this.speed === 100 ? '' : `&speed=${this.speed}`}${this.shift ? `&shift=${this.shift}` : ''}`; }
+  url(s, side) { return `${songPath(this.ref)}/drums/clip?side=${side}&bar=${s.bar}&beat=${s.beat}${s.all ? '&whole=1' : ''}&v=${s.clips[side]}${this.speed === 100 ? '' : `&speed=${this.speed}`}${this.shift ? `&shift=${this.shift}` : ''}`; }
   /** A recording is another file at another speed, so what plays starts again where it was. */
   setSpeed(speed) { if (speed !== this.speed) { this.speed = speed; this.#again(); } }
   /** Go round a part of the section, or with null the whole of it. */
