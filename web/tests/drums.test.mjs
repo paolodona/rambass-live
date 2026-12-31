@@ -332,6 +332,37 @@ test('the studio kit is taken before the downloaded one, played at the strength 
   assert.equal(kit.play('tom_high', 0, 80).source.playbackRate?.value ?? 1, 1);
 });
 
+// Measured 2026-12-31 on the band's recorded kit, loudest 50 ms of the hardest hit: kick -7 dB,
+// snare -13, crash -32, ride bell -37. 150% on the slider is +3.5 dB, so the bell could not be heard.
+const tone = (db) => { const data = new Float32Array(800).fill(10 ** (db / 20)); return { getChannelData: () => data }; };
+/** A kit whose files are named by how loud they are, in dB. */
+async function kitOf(t, drums, recorded = true) {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const name = String(url).split('/').pop();
+    return new Response(name === 'kit.json' ? JSON.stringify({ recorded, credit: 'x', drums }) : name);
+  });
+  const ctx = new FakeContext(); ctx.decodeAudioData = async (data) => tone(Number(new TextDecoder().decode(data)));
+  const kit = new Kit(ctx, {}); await kit.load();
+  return (drum, velocity) => 20 * Math.log10(kit.play(drum, 0, velocity).gain.gain.value);
+}
+const near = (got, want, what) => assert.ok(Math.abs(got - want) < 0.05, `${what}: ${got} dB, not ${want}`);
+
+test('a drum the studio kit plays too quietly to hear on the grid is brought up, as a whole', async (t) => {
+  const gain = await kitOf(t, { ride_bell: [{ file: '-47', upto: 92, at: 80 }, { file: '-37', upto: 127, at: 105 }],
+    kick: [{ file: '-7', upto: 127, at: 105 }] });
+  near(gain('ride_bell', 105), 21, 'the hardest bell reaches -16 dB');
+  near(gain('ride_bell', 80), 21, 'and the softer recording keeps its distance under it');
+  near(gain('kick', 105), 0, 'what is loud enough is left alone');
+});
+
+test('near silence is not turned into noise, and the other kits are left as they are', async (t) => {
+  const studio = await kitOf(t, { tom_highest: [{ file: '-55', upto: 127, at: 80 }] });
+  near(studio('tom_highest', 80), 24, 'no more than 24 dB');
+  t.mock.restoreAll();
+  const downloaded = await kitOf(t, { ride_bell: [{ file: '-37', upto: 127, at: 80 }] }, false);
+  near(downloaded('ride_bell', 80), 0, 'already levelled');
+});
+
 test('with no studio kit on the site the downloaded one is used', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (String(url).includes('/api/v1/kit/')) return new Response('', { status: 404 });

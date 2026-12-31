@@ -148,12 +148,45 @@ export const chokes = (name) => ({
 /** The recorded kit has fewer toms than a part can name, so these play one recording faster. */
 const FASTER = { tom_highest: 1.26, tom_high: 1.12 };
 
+/** The studio kit keeps the plug-in's balance, which is a mix for a record and not for checking a
+ *  part: its ride bell is 30 dB under its kick. What the hardest hit of each drum is brought up to
+ *  here, in dB of its loudest 50 ms. Nothing is turned down, so kick, snare and toms stay. */
+const AT_LEAST = {
+  crash: -14, crash_2: -14, crash_choke: -14, china: -14, china_choke: -14,
+  ride: -19, ride_2: -19, ride_bell: -16, splash: -16,
+  hihat_open: -17, hihat_closed: -19, hihat_pedal: -24,
+  sidestick: -18, cowbell: -18, tambourine: -20, kick: -15, kick_alt: -15,
+};
+/** A slot that is all but silent is left nearly so, not turned into noise. */
+const MOST = 24;
+
+function loudest(buffer, rate) {
+  const data = buffer.getChannelData?.(0);
+  if (!data) return 0;
+  const n = Math.round((buffer.sampleRate || rate) * 0.05);
+  let sum = 0; let top = 0;
+  for (let i = 0; i < data.length; i += 1) {
+    sum += data[i] * data[i];
+    if (i >= n) sum -= data[i - n] * data[i - n];
+    top = Math.max(top, sum);
+  }
+  return Math.sqrt(top / n);
+}
+
+/** One factor for a drum, so its soft recordings keep their distance under its hard ones. */
+function makeup(name, layers, rate) {
+  const top = Math.max(...layers.map((l) => loudest(l.buffer, rate)));
+  if (!top) return 1;
+  const up = (AT_LEAST[name] ?? -16) - 20 * Math.log10(top);
+  return 10 ** (Math.min(MOST, Math.max(0, up)) / 20);
+}
+
 /** Where a recorded kit may be, best first. */
 const KITS = ['../../api/v1/kit/', '../kit/'].map((path) => new URL(path, import.meta.url).href);
 
 export class Kit {
   constructor(ctx, out) {
-    this.recorded = false; this.levels = {}; this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.ringing = new Set(); }
+    this.recorded = false; this.levels = {}; this.ctx = ctx; this.out = out; this.buffers = new Map(); this.samples = new Map(); this.makeup = new Map(); this.ringing = new Set(); }
 
   /** Fetch a recorded kit and say who made it: the studio one the site holds
    *  (recorded on the PC with the plug-in), or else the downloaded one (`docker/build_kit.py`). A drum that is
@@ -174,7 +207,11 @@ export class Kit {
       const sound = (file) => { if (!sounds.has(file)) sounds.set(file, get(file).then(async (res) => this.ctx.decodeAudioData(await res.arrayBuffer()))); return sounds.get(file); };
       const got = await Promise.all(Object.entries(drums).map(async ([name, layers]) => [name,
         await Promise.all(layers.map(async ({ file, upto, at }) => ({ upto, at, buffer: await sound(file) })))]));
-      for (const [name, layers] of got) this.samples.set(name, layers);
+      for (const [name, layers] of got) {
+        this.samples.set(name, layers);
+        // The downloaded kit is levelled already.
+        if (recorded) this.makeup.set(name, makeup(name, layers, this.ctx.sampleRate));
+      }
       this.recorded = Boolean(recorded);
       return credit;
     } catch { return null; }
@@ -204,10 +241,11 @@ export class Kit {
     const source = this.ctx.createBufferSource(); const gain = this.ctx.createGain();
     source.buffer = this.buffer(name, velocity);
     // The studio kit's samples are as loud as the kit plays them `at` one strength, so they are
-    // turned from there; the others are all levelled, and turned down from full.
+    // turned from there (and the quiet drums brought up); the others are all levelled, and turned
+    // down from full.
     const recordedAt = this.#layer(name, velocity)?.at;
     if (this.samples.has(name) && !this.recorded && FASTER[name]) source.playbackRate.value = FASTER[name];
-    gain.gain.value = gainOf(velocity) / (recordedAt ? gainOf(recordedAt) : 1) * (this.levels[name] ?? 1);
+    gain.gain.value = gainOf(velocity) / (recordedAt ? gainOf(recordedAt) : 1) * (this.makeup.get(name) ?? 1) * (this.levels[name] ?? 1);
     source.connect(gain); gain.connect(out);
     const voice = { name, at, source, gain };
     this.ringing.add(voice);
