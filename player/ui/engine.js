@@ -94,7 +94,9 @@ function pedal(song, t) {
   if (!song) return;
   const now = soundAt(song, t + PEDAL_LEAD); const key = now && `${song.ref} ${now.at}`;
   if (!now || key === sent) return;
-  if (out) { sent = key; for (const b of pedalBytes(now, song.channel)) try { out.send(b); } catch (err) { sent = null; gig.send('log', `the pedal did not take it: ${err.message}`); return; } gig.send('says', { pedalSent: now.name || now.memory }); }
+  const bytes = pedalBytes(now, song.channel);
+  if (!bytes.length) { sent = key; gig.send('log', `${now.memory} cannot be sent to the pedal: change it by foot`); return; }
+  if (out) { sent = key; for (const b of bytes) try { out.send(b); } catch (err) { sent = null; gig.send('log', `the pedal did not take it: ${err.message}`); return; } gig.send('says', { pedalSent: now.name || now.memory }); }
 }
 
 function report() {

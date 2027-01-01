@@ -189,9 +189,8 @@ song ───┼─ Lane B: lyrics ─────────┼──> song r
 **Gate C ✅ when**
 - [ ] every change is in `song.yaml` and `midi/gx100.mid` exists
 - [ ] `rambass gx100 sheet --setlist gig` lists them all
-- [ ] **one change has been tested against the real pedal** — a program change
-      names a *slot*, not a memory, so this is the step that catches a wrong
-      PROGRAM MAP (see [gx100.md](gx100.md))
+- [ ] **one change has been tested against the real pedal** — it needs the play
+      screen and the right channel (see [gx100.md](gx100.md))
 
 ---
 

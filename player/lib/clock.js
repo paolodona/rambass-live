@@ -41,4 +41,7 @@ export function whereIs(song, t) {
 export const soundAt = (song, t) => song.pedal.findLast((p) => p.at <= t) || song.pedal[0] || null;
 /** How early a change is sent: a pedal takes a moment, and early is not heard. */
 export const PEDAL_LEAD = 0.12;
-export const pedalBytes = (p, channel) => { const c = channel - 1; return [[0xb0 | c, 0, p.bank], [0xb0 | c, 32, 0], [0xc0 | c, p.program]]; };
+/** One Program Change and never Bank Select (CC 0, CC 32): after that pair the pedal stopped
+ *  answering until its power was pulled. A show made before this may name a bank: send nothing,
+ *  because the program alone would pick another memory. */
+export const pedalBytes = (p, channel) => (p.bank ? [] : [[0xc0 | (channel - 1), p.program]]);

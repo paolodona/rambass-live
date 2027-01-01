@@ -9,7 +9,7 @@ import dataclasses
 import tempfile
 from pathlib import Path
 
-from ..gx100 import load_program_map, write_patch_midi
+from ..gx100 import NeedsBankSelect, load_program_map, write_patch_midi
 from ..manifest import MANIFEST_NAME
 from ..project import ProjectError
 from ..provenance import PROVENANCE_NAME, stamp
@@ -32,6 +32,9 @@ def make_pedal_midi(store: Store, ref: str, *, author: str) -> str:
     for change in song.patch_changes:
         try:
             found.slot_for(change.memory)
+        except NeedsBankSelect as exc:
+            raise Invalid(f"The site cannot select {change.memory}. Use a sound from U01-1 to "
+                          "U32-4.") from exc
         except ProjectError as exc:
             raise Invalid(f"{change.memory} is not in the pedal's program map, so the site cannot "
                           "send it.") from exc

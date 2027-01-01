@@ -23,6 +23,7 @@ from ...bar_one import find_bar_one
 from ...beats import stem_envelope
 from ...gx100 import (
     CONFIG_NAME,
+    NeedsBankSelect,
     ProgramMap,
     index_to_memory,
     load_program_map,
@@ -259,6 +260,8 @@ def _unmapped(found: ProgramMap | None, memory: str) -> str | None:
         return None
     try:
         found.slot_for(memory)
+    except NeedsBankSelect:
+        return f"The site cannot select {memory}. Use a sound from U01-1 to U32-4."
     except ProjectError:
         return f"{memory} is not in the pedal's program map, so the site cannot send it."
     return None

@@ -133,5 +133,10 @@ test('bars left, the beat, and the sound of the pedal at any place', () => {
   assert.equal(whereIs(SONG, 1).beat, 0);
   assert.equal(soundAt(SONG, 11).program, 1); assert.equal(soundAt(SONG, 13).program, 4);
   assert.equal(soundAt({ pedal: [] }, 3), null);
-  assert.deepEqual(pedalBytes(SONG.pedal[1], 2), [[0xb1, 0, 1], [0xb1, 32, 0], [0xc1, 4]]);
+});
+
+test('the pedal gets one program change and never a bank select', () => {
+  assert.deepEqual(pedalBytes({ bank: 0, program: 4 }, 2), [[0xc1, 4]]);
+  assert.deepEqual(pedalBytes({ program: 127 }, 16), [[0xcf, 127]]);
+  assert.deepEqual(pedalBytes({ bank: 1, program: 4 }, 2), []);     // an older show: not another memory
 });

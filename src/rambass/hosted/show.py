@@ -321,7 +321,7 @@ def _pedal_sheet(store: Store, show: Show) -> str:
         sent = {}
         if programs:
             try:
-                sent = {e.bar: f"bank {e.bank}, program {e.program + 1}"
+                sent = {e.bar: f"program {e.program + 1}"
                         for e in resolve_patch_changes(song, programs)}
             except (ProjectError, ValueError, KeyError, TypeError):
                 pass

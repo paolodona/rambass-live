@@ -1710,7 +1710,7 @@ def cmd_gx100_midi(args: argparse.Namespace) -> int:
         _say(f"{song.title}: {target}")
         for event in events:
             _say(f"   bar {event.bar:>4}  {event.memory:<7} "
-                 f"bank {event.bank} PC {event.program:<4} {event.name}")
+                 f"PC {event.program:<4} {event.name}")
         _mark(song, "gx100")
     return 0
 
@@ -1721,9 +1721,9 @@ def cmd_gx100_map(args: argparse.Namespace) -> int:
     program_map = load_program_map(_project())
     _say(f"GX-100 program map (RX channel {program_map.channel}, "
          f"sequential default: {program_map.sequential_default})")
-    _say("bank  PC   memory")
-    for bank, program, memory in program_map.table(limit=args.limit):
-        _say(f"{bank:>4} {program:>4}   {memory}")
+    _say("  PC   memory")
+    for _bank, program, memory in program_map.table(limit=args.limit):
+        _say(f"{program:>4}   {memory}")
     if args.limit:
         _say(f"... limited to {args.limit} rows; pass --limit 0 for all")
     return 0
@@ -3072,7 +3072,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="send each change this early (default 120)")
     p.set_defaults(func=cmd_gx100_midi)
 
-    p = gx_sub.add_parser("map", help="print the bank/PC -> memory table")
+    p = gx_sub.add_parser("map", help="print the PC -> memory table")
     p.add_argument("--limit", type=int, default=32, help="0 for the full table")
     p.set_defaults(func=cmd_gx100_map)
 

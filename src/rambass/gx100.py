@@ -1,29 +1,21 @@
 """BOSS GX-100 pedalboard control over MIDI.
 
-Facts this module is built on, from the official *GX-100 MIDI Implementation*
-(Roland, ver 1.10, 2022-03-03):
+What the unit does, as tested on the pedal itself (the ``gx100`` repo,
+firmware 2.05, 2026-09-06):
 
-* The unit acts on channel voice messages whose channel matches
-  ``MENU:MIDI:MIDI SETTING:RX CHANNEL``.
-* **Bank Select** is CC#0 (MSB) with values ``0-2`` only, followed by CC#32
-  (LSB) which must be ``0``. After power-up the unit behaves as if bank 0 were
-  selected until it receives a bank select.
-* **Program Change** carries a program number ``0-127`` and switches to whatever
-  memory the pedal's own ``MENU:MIDI:PROGRAM MAP`` has assigned to that
-  (bank, program) slot. There are three mappable banks of 128 slots, and each
-  slot can point at any memory ``0-299`` — that is ``U01-1``..``U50-4`` followed
-  by the presets ``P01-1``..``P25-4``.
-* CC#1-31, #33-63 and #64-95 are recognised as **assign sources**, so a CC lane
-  in Reaper can ride an expression parameter — wah, delay level, whammy.
-* The unit locks to **MIDI timing clock** when
-  ``MENU:MIDI:MIDI SETTING:SYNC CLOCK`` is not ``INTERNAL``, which means
-  tempo-synced delays and tremolo follow the backing track for free.
+* A bare **Program Change** ``n`` loads memory ``n`` (``U01-1`` is 0, ``U32-4``
+  is 127), on the unit's play screen with ``MAP SELECT: FIX``. Which of those
+  two conditions matters has not been separated.
+* **Never send Bank Select** (CC#0 / CC#32). After that pair and a Program
+  Change the unit stopped answering SysEx until its power was pulled. So
+  nothing past ``U32-4`` can be selected from here.
+* Channel voice messages are acted on when their channel matches
+  ``MENU:MIDI:MIDI SETTING:RX CHANNEL``. CC#1-31, #33-63 and #64-95 are assign
+  sources, and the unit follows MIDI clock when ``SYNC CLOCK`` is not
+  ``INTERNAL`` (Roland's *GX-100 MIDI Implementation*, not tested).
 
-The important consequence: a program change alone is *not* enough information to
-know which memory the pedal will land on — that depends on the PROGRAM MAP
-stored in the unit. So this module keeps an explicit map in
-``config/gx100.yaml`` mirroring what is programmed into the pedal, and
-``rambass gx100 map`` prints the table to type in (or to check against).
+``config/gx100.yaml`` can still list which program selects which memory, for a
+pedal set to ``MAP SELECT: PROG``. That setting has not been tested.
 """
 
 from __future__ import annotations
@@ -43,7 +35,7 @@ USER_MEMORIES = 200
 PRESET_MEMORIES = 100
 TOTAL_MEMORIES = USER_MEMORIES + PRESET_MEMORIES
 
-MAX_BANK = 2          # bank select MSB accepts 0-2
+MAX_BANK = 2          # banks an old list or project may name; only 0 is ever sent
 SLOTS_PER_BANK = 128  # program change 0-127
 
 CONFIG_NAME = "gx100.yaml"
@@ -77,6 +69,10 @@ def index_to_memory(index: int) -> str:
     return f"{prefix}{local // 4 + 1:02d}-{local % 4 + 1}"
 
 
+class NeedsBankSelect(ProjectError):
+    """A memory only Bank Select could reach, which is never sent."""
+
+
 @dataclass
 class ProgramMap:
     """Which (bank, program change) slot selects which memory.
@@ -92,10 +88,15 @@ class ProgramMap:
     sequential_default: bool = True
 
     def slot_for(self, memory: str) -> tuple[int, int]:
-        """Memory name -> ``(bank, program_change)``."""
+        """Memory name -> ``(bank, program_change)``. The bank is always 0."""
         wanted = memory.strip().upper()
         for slot, assigned in sorted(self.assignments.items()):
             if assigned.upper() == wanted:
+                if slot[0]:
+                    raise NeedsBankSelect(
+                        f"memory {memory!r} is listed in bank {slot[0]}, which needs Bank "
+                        "Select. The pedal does not survive it, so it is never sent"
+                    )
                 return slot
         if not self.sequential_default:
             raise ProjectError(
@@ -103,13 +104,12 @@ class ProgramMap:
                 "sequential_default is off — add it to config/gx100.yaml"
             )
         index = memory_to_index(wanted)
-        bank, program = divmod(index, SLOTS_PER_BANK)
-        if bank > MAX_BANK:
-            raise ProjectError(
-                f"{memory!r} maps to bank {bank}, but the GX-100 only accepts "
-                f"bank select 0-{MAX_BANK}"
+        if index >= SLOTS_PER_BANK:
+            raise NeedsBankSelect(
+                f"{memory!r} cannot be selected: a Program Change reaches U01-1 to U32-4, "
+                "and Bank Select is never sent"
             )
-        return bank, program
+        return 0, index
 
     def memory_for(self, bank: int, program: int) -> str:
         if (bank, program) in self.assignments:
@@ -120,13 +120,8 @@ class ProgramMap:
         return index_to_memory(index)
 
     def table(self, limit: int | None = None) -> list[tuple[int, int, str]]:
-        """``(bank, program, memory)`` rows, for printing or checking."""
-        rows: list[tuple[int, int, str]] = []
-        for bank in range(MAX_BANK + 1):
-            for program in range(SLOTS_PER_BANK):
-                if bank * SLOTS_PER_BANK + program >= TOTAL_MEMORIES:
-                    break
-                rows.append((bank, program, self.memory_for(bank, program)))
+        """``(bank, program, memory)`` rows that can be sent, for printing or checking."""
+        rows = [(0, program, self.memory_for(0, program)) for program in range(SLOTS_PER_BANK)]
         return rows[:limit] if limit else rows
 
 
@@ -166,7 +161,7 @@ class PatchEvent:
 
 
 def resolve_patch_changes(song: Song, program_map: ProgramMap) -> list[PatchEvent]:
-    """Turn the manifest's patch changes into concrete bank/PC pairs."""
+    """Turn the manifest's patch changes into program changes."""
     timeline = song.timeline()
     events: list[PatchEvent] = []
     for change in sorted(song.patch_changes, key=lambda c: c.bar):
@@ -192,7 +187,7 @@ def write_patch_midi(
     lead_ms: float = 120.0,
     ticks_per_beat: int = TICKS_PER_BEAT,
 ) -> tuple[Path, list[PatchEvent]]:
-    """Write a MIDI file of bank-select + program-change pairs for one song.
+    """Write a MIDI file of program changes for one song.
 
     *lead_ms* pulls every change slightly earlier. Switching a memory is not
     instantaneous and a patch that lands exactly on the downbeat arrives late —
@@ -214,14 +209,8 @@ def write_patch_midi(
         seconds = max(0.0, event.seconds - lead_ms / 1000.0)
         tick = max(0, int(round(timeline.seconds_to_quarters(seconds) * ticks_per_beat)))
         track.append(
-            mido.Message("control_change", channel=channel, control=0,
-                         value=event.bank, time=tick - cursor)
-        )
-        track.append(
-            mido.Message("control_change", channel=channel, control=32, value=0, time=0)
-        )
-        track.append(
-            mido.Message("program_change", channel=channel, program=event.program, time=0)
+            mido.Message("program_change", channel=channel, program=event.program,
+                         time=tick - cursor)
         )
         cursor = tick
 
@@ -236,8 +225,8 @@ def patch_sheet(songs: list[Song], program_map: ProgramMap) -> str:
     lines = [
         "# GX-100 patch sheet — Ramba S.S.",
         "",
-        "One row per patch change, in running order. `bank`/`PC` are what the",
-        "backing track sends; `memory` is what should light up on the pedal.",
+        "One row per patch change, in running order. `PC` is what the backing",
+        "track sends; `memory` is what should light up on the pedal.",
         "",
     ]
     for index, song in enumerate(songs, start=1):
@@ -249,8 +238,8 @@ def patch_sheet(songs: list[Song], program_map: ProgramMap) -> str:
             continue
         lines += [
             "",
-            "| bar | time | memory | bank | PC | what |",
-            "|----:|-----:|:-------|-----:|---:|:-----|",
+            "| bar | time | memory | PC | what |",
+            "|----:|-----:|:-------|---:|:-----|",
         ]
         timeline = song.timeline()
         for event in events:
@@ -258,7 +247,7 @@ def patch_sheet(songs: list[Song], program_map: ProgramMap) -> str:
             minutes, seconds = divmod(audio, 60)
             lines.append(
                 f"| {event.bar} | {int(minutes)}:{seconds:04.1f} | `{event.memory}` | "
-                f"{event.bank} | {event.program} | {event.name or ''} |"
+                f"{event.program} | {event.name or ''} |"
             )
         lines.append("")
     return "\n".join(lines)

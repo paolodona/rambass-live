@@ -33,12 +33,12 @@ def pedal(store):
 
 
 def test_the_file_holds_the_changes_and_the_piece_is_ready_to_try(store):
-    list_changes(store, (1, "U01-1", "Clean"), (6, "U33-1"))
+    list_changes(store, (1, "U01-1", "Clean"), (6, "U32-4"))
     said = make_pedal_midi(store, MANLIO, author="A")
     assert said == "The pedal file is ready, with 2 changes."
     sent = [m for m in mido.MidiFile(store.path(MANLIO, MIDI)).tracks[0]
             if m.type == "program_change"]
-    assert [m.program for m in sent] == [0, 0]
+    assert [m.program for m in sent] == [0, 127]
     piece = pedal(store)
     assert (piece.state, piece.warnings) == ("needs_listen", [])
     row = store.history(MANLIO, MIDI)[0]
@@ -71,6 +71,13 @@ def test_nothing_to_send_and_a_sound_the_map_does_not_have(store):
     (config / "gx100.yaml").write_text("sequential_default: false\n", encoding="utf-8")
     list_changes(store, (1, "U01-1"))
     with pytest.raises(StoreError, match="U01-1 is not in the pedal's program map"):
+        make_pedal_midi(store, MANLIO, author="A")
+    assert store.version(MANLIO, MIDI) is None
+
+
+def test_a_sound_past_u32_4_gets_no_file_and_says_why(store):
+    list_changes(store, (1, "U33-1"))
+    with pytest.raises(StoreError, match="cannot select U33-1. Use a sound from U01-1 to U32-4"):
         make_pedal_midi(store, MANLIO, author="A")
     assert store.version(MANLIO, MIDI) is None
 

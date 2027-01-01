@@ -383,13 +383,12 @@ milliseconds. Both are pure numpy so they are tested without librosa. The old
 per-chunk `drift_bpm` metric was removed: its resolution near 117 BPM was 5 BPM,
 so it could never have answered the question the docs asked of it.
 
-The GX-100 numbers in `gx100.py` and `docs/gx100.md` come from the official
-*GX-100 MIDI Implementation* ver 1.10 (2022-03-03): bank select is CC#0 with
-values **0–2 only** followed by CC#32 = 0; program change is resolved through
-the pedal's own `MENU:MIDI:PROGRAM MAP`, so **a PC number does not name a
-memory**; memories are `U01-1`…`U50-4` then `P01-1`…`P25-4` (300 total); CC#1–31,
-#33–63, #64–95 are assign sources; MIDI clock is followed when `SYNC CLOCK` ≠
-`INTERNAL`.
+**Never send Bank Select (CC#0 / CC#32) to the GX-100**, from Python, the player
+or a MIDI file: after it the unit stopped answering until its power was pulled.
+A bare Program Change `n` loads memory `n`, so only `U01-1`…`U32-4` can be
+selected. This was tested on the pedal in the `gx100` repo and is what
+`gx100.py`, `player/lib/clock.js` and `docs/gx100.md` follow; where Roland's
+MIDI Implementation suggests otherwise, the unit wins.
 
 **Diversamente Giovani does not use the drum pipeline at all.** The band mixed
 finished live backing tracks ("BASE") straight out of the album sessions with the

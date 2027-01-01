@@ -107,7 +107,7 @@ The per-song sequence is in [docs/workflow.md](docs/workflow.md).
 | [transcription-lessons.md](docs/transcription-lessons.md) | what was measured, and what did not work |
 | [review-ui.md](docs/review-ui.md) | the local review console |
 | [reaper.md](docs/reaper.md) | projects, where bar 1 is, live transport |
-| [gx100.md](docs/gx100.md) | GX-100 MIDI, the program-map gotcha, tempo sync |
+| [gx100.md](docs/gx100.md) | GX-100 MIDI, which memories can be selected, tempo sync |
 | [lyrics.md](docs/lyrics.md) | the cue format and house style |
 | [video.md](docs/video.md) | image cues, rendering, what reads from the back of the room |
 | [setlist.md](docs/setlist.md) | how the running order is built and checked |

@@ -6,7 +6,6 @@ import mido
 import pytest
 
 from rambass.gx100 import (
-    MAX_BANK,
     TOTAL_MEMORIES,
     ProgramMap,
     index_to_memory,
@@ -175,14 +174,28 @@ def test_sequential_program_map_slots():
     program_map = ProgramMap()
     assert program_map.slot_for("U01-1") == (0, 0)
     assert program_map.slot_for("U32-4") == (0, 127)
-    assert program_map.slot_for("U33-1") == (1, 0)
-    assert program_map.slot_for("P25-4") == (MAX_BANK, 43)
 
 
 def test_explicit_assignments_win_over_the_sequential_default():
-    program_map = ProgramMap(assignments={(2, 7): "U01-1"})
-    assert program_map.slot_for("U01-1") == (2, 7)
-    assert program_map.memory_for(2, 7) == "U01-1"
+    program_map = ProgramMap(assignments={(0, 7): "U01-1"})
+    assert program_map.slot_for("U01-1") == (0, 7)
+    assert program_map.memory_for(0, 7) == "U01-1"
+
+
+@pytest.mark.parametrize("program_map, memory", [
+    (ProgramMap(), "U33-1"),
+    (ProgramMap(), "P01-1"),
+    (ProgramMap(assignments={(1, 9): "U04-2"}), "U04-2"),
+])
+def test_a_memory_that_would_need_bank_select_is_refused(program_map, memory):
+    with pytest.raises(ProjectError, match="Bank Select"):
+        program_map.slot_for(memory)
+
+
+def test_the_table_lists_only_what_can_be_sent():
+    rows = ProgramMap().table()
+    assert rows[0] == (0, 0, "U01-1") and rows[-1] == (0, 127, "U32-4")
+    assert len(rows) == 128
 
 
 def test_strict_map_refuses_unlisted_memories():
@@ -194,13 +207,13 @@ def test_strict_map_refuses_unlisted_memories():
 def test_load_program_map_reads_config(project):
     (project.config_dir / "gx100.yaml").write_text(
         "channel: 5\nsequential_default: false\n"
-        "assignments:\n  - {bank: 1, pc: 9, memory: u04-2}\n",
+        "assignments:\n  - {bank: 0, pc: 9, memory: u04-2}\n",
         encoding="utf-8",
     )
     program_map = load_program_map(project)
     assert program_map.channel == 5
     assert program_map.sequential_default is False
-    assert program_map.slot_for("U04-2") == (1, 9)
+    assert program_map.slot_for("U04-2") == (0, 9)
 
 
 def test_load_program_map_rejects_an_out_of_range_bank(project):
@@ -212,24 +225,18 @@ def test_load_program_map_rejects_an_out_of_range_bank(project):
 
 
 # ── GX-100 MIDI output ───────────────────────────────────────────────────
-def test_patch_midi_emits_bank_select_then_program_change(song, tmp_path):
+def test_patch_midi_is_program_changes_and_never_bank_select(song, tmp_path):
     song.patch_changes = [
         PatchChange(bar=1, memory="U01-1", name="clean"),
-        PatchChange(bar=9, memory="U33-1", name="lead"),
+        PatchChange(bar=9, memory="U32-4", name="lead"),
     ]
     save_song(song)
     path, events = write_patch_midi(tmp_path / "gx.mid", song, ProgramMap())
 
-    assert [e.bank for e in events] == [0, 1]
-    assert [e.program for e in events] == [0, 0]
-
+    assert [(e.bank, e.program) for e in events] == [(0, 0), (0, 127)]
     messages = [m for m in mido.MidiFile(path).tracks[0] if not m.is_meta]
-    kinds = [(m.type, getattr(m, "control", None), getattr(m, "value", None),
-              getattr(m, "program", None)) for m in messages]
-    assert kinds[0] == ("control_change", 0, 0, None)     # bank MSB
-    assert kinds[1] == ("control_change", 32, 0, None)    # bank LSB, always 0
-    assert kinds[2][0] == "program_change"
-    assert kinds[3] == ("control_change", 0, 1, None)     # second change, bank 1
+    assert [(m.type, m.program) for m in messages] == [
+        ("program_change", 0), ("program_change", 127)]
 
 
 def test_patch_midi_uses_the_songs_channel(song, tmp_path):
