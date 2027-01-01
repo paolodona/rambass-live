@@ -28,7 +28,7 @@ Nothing is needed to read the code, run the tests and run the site on your own m
 | to | you need |
 |---|---|
 | push | write access to the GitHub repository (accept the invitation). Pushing to `main` effectively controls the server, so two-factor sign-in must be on |
-| approve deploys | to be a required reviewer of the `production` environment ([deploy-live.md](deploy-live.md)). No server access needed |
+| deploy from GitHub | write access: Actions -> Deploy -> Run workflow. No server access needed ([DEPLOYING.md](DEPLOYING.md)) |
 | use the real site | your Google address added to `LIVE_ALLOWED_EMAILS` on the server |
 | `rambass pull` and `push`, or run a worker | a token, which only the site's admin can make (`/tokens.html`). It can change the songs on the site |
 | deploy by hand, look at logs | an SSH key on the server, and its address |
@@ -106,8 +106,8 @@ pytest -q
 node --test --test-reporter=dot web/tests/*.test.*js
 ```
 
-`scripts/deploy-production.ps1 -GateOnly` runs all three, with pytest split in four processes, and is
-quicker on Windows. It deploys nothing.
+`bash scripts/gate.sh` (or `scripts/deploy-production.ps1 -GateOnly`) runs all three, with pytest split in
+four processes. It deploys nothing.
 
 **Write the failing test first.** `CLAUDE.md`, "Testing", says why, and that a number that came from
 a measurement gets a test naming the measurement. Tests run without ffmpeg, librosa or demucs; what
@@ -159,34 +159,17 @@ git pull --rebase       # again, then run the checks, then:
 git push
 ```
 
-CI tests the site only on `main`, so run the checks before you push.
+Pushing runs no tests and deploys nothing, so run `bash scripts/gate.sh` before you push.
 
-A push that touches code starts the **Deploy** workflow: it lints, runs every test and then
-**waits for one of the two developers to approve it on GitHub** (the run's page, "Review
-deployments"; or the mobile app). Approving deploys everything on `main` up to that commit, the
-other person's work included. Once approved, the server pulls that commit, builds, restarts, and
-the run checks that the site reports it. A push that only touches `*.md`, `docs/`, `songs/`,
-`setlists/`, `player/` or `.agent_session/` starts nothing.
+## Deploy
 
-Runs nobody approved stay waiting. Cancel the old ones; the server refuses a commit older than the
-one it runs anyway.
+[DEPLOYING.md](DEPLOYING.md) has the whole of it. Any deploy carries everything on `main` up to that
+commit, the other person's work included.
 
-### Deploy from your machine instead
-
-With SSH access, from a clean, pushed `main`, in PowerShell on Windows:
-
-```powershell
-# once: scripts/deploy.local (git-ignored), two lines: host=<host> and user=<user>
-scripts/deploy-preflight.ps1      # checks everything, changes nothing
-scripts/deploy-production.ps1     # tests, build on the server, restart, wait for the new version
-```
-
-`-SkipTests` when the checks have just passed on this very commit. Without `deploy.local` the scripts
-ask 1Password for the host and user.
-
-This needs no approval on GitHub. Your push queued a Deploy run all the same, so after a successful
-deploy the script cancels the runs for that commit and older ones (with `gh`, if it is signed in). A
-run for a newer commit, somebody else's push, stays.
+* **With SSH access:** `scripts/deploy.sh` (Linux, macOS) or `scripts/deploy-production.ps1` (Windows).
+  Both test first. On Windows, once: `scripts/deploy.local` (git-ignored), two lines, `host=<host>`
+  and `user=<user>`; without it the scripts ask 1Password.
+* **Without:** on GitHub, Actions -> Deploy -> Run workflow, branch `main`. It tests, then deploys.
 
 ### After a deploy
 

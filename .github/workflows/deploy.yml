@@ -1,4 +1,4 @@
-# Test every push to main; then, once approved on GitHub, deploy it to live.rambass.com.
+# Run by hand (Actions -> Deploy -> Run workflow): test main, then deploy it to live.rambass.com.
 # Setup and the reasoning: docs/deploy-live.md, "Deploy from anywhere".
 #
 # This repo is PUBLIC, so:
@@ -9,9 +9,6 @@
 name: Deploy
 
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**.md", "docs/**", "songs/**", "setlists/**", "player/**", ".agent_session/**"]
   workflow_dispatch:
 
 permissions:
@@ -33,9 +30,9 @@ jobs:
           sudo apt-get install -q -y --no-install-recommends ffmpeg fonts-dejavu-core
           pipx install uv==0.9.22
           uv sync --frozen --extra server --extra dev --python 3.12
-      - run: uv run --no-sync ruff check .
-      - run: uv run --no-sync pytest -q
-      - run: node --test --test-reporter=dot web/tests/*.test.*js
+      - run: bash scripts/gate.sh
+        env:
+          UV_PYTHON: "3.12"
 
   deploy:
     needs: test
@@ -44,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
-      name: production # its rules: required reviewer, main only
+      name: production # its rule: main only
       url: https://live.rambass.com
     steps:
       - name: Tell the VPS to deploy this commit

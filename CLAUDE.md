@@ -42,8 +42,7 @@ as the current state of a song, and an edit here reaches the site only through
 **A song's Reaper project reaches Reaper through Drive**, written by the site
 and merged, never rebuilt (see "One Reaper project per song" below).
 
-A push to `main` that touches code queues a deploy, which waits for one of the
-two developers to approve it on GitHub. `docs/deploy-live.md` has the server; its address and every
+A push to `main` deploys nothing: see [docs/DEPLOYING.md](docs/DEPLOYING.md). `docs/deploy-live.md` has the server; its address and every
 secret stay out of this repository, **which is public**.
 
 ## The one invariant
@@ -938,7 +937,7 @@ without ffmpeg, librosa or demucs. Anything needing those must be skipped, not
 required.
 
 `ruff check .`, `pytest` and the web tests are the gate;
-`scripts/deploy-production.ps1 -GateOnly` runs all three, pytest in four shards.
+`scripts/gate.sh` runs all three, pytest in four shards.
 (`make test` is the same as `pytest`, but `make` is not installed on Paolo's
 machine — and `.venv` is a `uv venv`, so it has **no pip**: install extras with
 `uv pip install -e '.[lyrics]'`. `uv sync` removes every extra it is not given.
@@ -985,10 +984,8 @@ one may have pushed at any time:
 * **Before pushing, pull again** and run the tests on the result. Never force-push
   `main`.
 
-Remember that a push touching code also queues a deploy
-(`.github/workflows/deploy.yml`), which either developer can approve and which
-carries everything on `main` up to that commit, the other's work included. Whoever
-can push to `main` effectively controls the server.
+A push does not deploy (`docs/DEPLOYING.md`). A deploy carries everything on `main` up to the deployed commit,
+the other developer's work included. Whoever can push to `main` effectively controls the server.
 
 History note: the repo was created empty and the first push landed on a
 `claude/...` branch, which GitHub then made the default. `main` was created from
@@ -1014,3 +1011,7 @@ it can be deleted once GitHub's default branch is `main`.
   falling through to either, and `doctor` names the route it took, because
   labelling a discovery "(via RAMBASS_FFMPEG)" sends the reader to inspect a
   variable that is not set.
+
+## Deploying
+
+Read [docs/DEPLOYING.md](docs/DEPLOYING.md) before deploying. In short: push `main`, then `scripts/deploy.sh` (Linux/macOS) or `scripts/deploy-production.ps1` (Windows). Both run the tests (`scripts/gate.sh`) first. Pushing does not deploy. Do not skip the tests unless asked to.

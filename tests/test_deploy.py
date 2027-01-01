@@ -29,10 +29,10 @@ def test_no_workflow_runs_for_a_pull_request() -> None:
         assert set(_load(path)["on"]) <= {"push", "workflow_dispatch"}, path.name
 
 
-def test_the_deploy_waits_for_tests_and_the_protected_environment() -> None:
+def test_the_deploy_is_run_by_hand_and_waits_for_tests_and_the_protected_environment() -> None:
     flow = _load(WORKFLOWS / "deploy.yml")
     deploy = flow["jobs"]["deploy"]
-    assert flow["on"]["push"]["branches"] == ["main"]
+    assert list(flow["on"]) == ["workflow_dispatch"]
     assert flow["permissions"] == {"contents": "read"}
     assert deploy["needs"] == "test"
     assert deploy["environment"]["name"] == "production"
@@ -162,8 +162,10 @@ def test_a_manual_rollback_is_not_undone(vps) -> None:
 
 def test_the_workflow_runs_the_same_gate_as_the_pc() -> None:
     steps = str(_load(WORKFLOWS / "deploy.yml")["jobs"]["test"]["steps"])
+    assert "bash scripts/gate.sh" in steps
+    gate = (ROOT / "scripts" / "gate.sh").read_text(encoding="utf-8")
     for part in ("ruff check .", "pytest -q", "node --test", "--frozen", "--extra server"):
-        assert part in steps, part
+        assert part in gate, part
 
 
 def test_a_checkout_on_windows_keeps_the_server_script_runnable() -> None:
