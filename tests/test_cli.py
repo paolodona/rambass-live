@@ -722,3 +722,47 @@ def test_analyze_write_agreeing_with_the_manifest_is_not_a_refusal(cwd, monkeypa
     from rambass.manifest import load_song
 
     assert load_song(directory).bpm == 60.0
+
+
+def _look_render(monkeypatch):
+    from rambass import lookvideo
+
+    seen: dict = {}
+
+    def fake(target, song, **kwargs):
+        seen.update(song=song, target=target, **kwargs)
+        target.write_bytes(b"mp4")
+        return target
+
+    monkeypatch.setattr(lookvideo, "render", fake)
+    return seen
+
+
+def _sung_song(cwd, name: str):
+    run("new", "Manlio", "--album", "tif", "--create-album", "--bpm", "60", "--bars", "8",
+        "--count-in", "1")
+    directory = cwd.songs_dir / "tif" / "01-manlio"
+    cue = "1\n00:00:05,000 --> 00:00:07,000\nparole\n"
+    (directory / name).write_text(cue, encoding="utf-8")
+    return directory
+
+
+def test_video_render_draws_the_song_in_its_look(cwd, monkeypatch):
+    seen = _look_render(monkeypatch)
+    directory = _sung_song(cwd, "lyrics.srt")
+    assert run("video", "render", "01-manlio") == 0
+    assert seen["song"]["ref"] == "tif/01-manlio"
+    assert [line["text"] for line in seen["song"]["lines"]] == ["parole"]
+    assert seen["song"]["countIn"] == 4.0
+    assert (directory / "video" / "manlio.mp4").is_file()
+    assert (directory / "video" / "manlio.ass").is_file()
+
+
+def test_a_draft_video_uses_the_draft_words_and_is_not_the_song_s_video(cwd, monkeypatch):
+    seen = _look_render(monkeypatch)
+    directory = _sung_song(cwd, "lyrics.draft.srt")
+    (directory / "lyrics.md").unlink()
+    assert run("video", "render", "01-manlio", "--draft") == 0
+    assert seen["target"].name == "manlio-draft.mp4"
+    assert not (directory / "video" / "manlio.mp4").exists()
+    assert load_song(directory).status["video"] != "done"

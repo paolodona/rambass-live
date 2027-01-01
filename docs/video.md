@@ -55,6 +55,25 @@ pass. `--with-audio` muxes in `render/<slug>.wav` if it exists, otherwise the
 original mix — handy for checking sync, and you would normally play the video
 silent at the gig with the audio coming from Reaper.
 
+## Looks
+
+`video render` draws each song in a look of its own: `web/lib/looks/`, one line per song in
+`songs.js` (backdrop, five colours, letters, how a line arrives, which words set something off).
+Effects are matched on the words, so retiming a line keeps them.
+
+```
+rambass video render 04-titolo            # the song's look, 1280x720
+rambass video render 04-titolo --draft    # no lyrics.srt yet: the draft words, <slug>-draft.mp4
+rambass video render 04-titolo --plain    # white on black, as before, with lyrics.md pictures
+```
+
+The frames are drawn by Chrome, Chromium or Edge, already on the PC, with no window
+(`RAMBASS_BROWSER` points at one that is not found) and ffmpeg makes the MP4. A film takes about
+three times as long as the song on an old laptop. "Make the video" on the site does the same
+through `rambass worker`, which needs this code: `git pull` on that PC.
+
+Not yet: Ramba Player still draws plain words on stage and does not play a video the site made.
+
 ## Title cards
 
 Every song needs something on screen before its first note, and the screen also

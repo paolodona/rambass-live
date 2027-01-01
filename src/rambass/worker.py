@@ -275,9 +275,19 @@ def abilities(folder: Path, config: Path | None = None,
         "drums_render": (probe or play_a_bar)(folder, config) if "drums_render" in wanted else "",
         "lyrics_draft": ffmpeg or ("" if _has("faster_whisper", "whisper") else missing.format(
             "program that listens for words")),
-        "video": ffmpeg,
+        "video": ffmpeg or _browser_missing(),
     }
     return {kind: why for kind, why in found.items() if kind in wanted}
+
+
+def _browser_missing() -> str:
+    from .lookvideo import find_browser
+
+    try:
+        find_browser()
+    except ProjectError:
+        return "The program that draws the video (Chrome or Edge) is missing on Paolo's computer."
+    return ""
 
 
 def play_a_bar(folder: Path, config: Path | None = None) -> str:

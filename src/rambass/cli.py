@@ -2073,8 +2073,16 @@ def cmd_video_render(args: argparse.Namespace) -> int:
 
     project = _project()
     for song in _songs(project, args.song, args.album, args.all):
+        words = song.lyrics_path()
+        drafted = (args.draft and (words is None or words.suffix.lower() == ".md")
+                   and song.path("lyrics.draft.srt").is_file())
         try:
-            cues, origin = _load_cues(song)
+            if drafted:
+                from .lyrics import load
+
+                cues, origin = load(song.path("lyrics.draft.srt")), "lyrics.draft.srt"
+            else:
+                cues, origin = _load_cues(song)
         except ProjectError as exc:
             _say(f"{exc}")
             continue
@@ -2109,19 +2117,35 @@ def cmd_video_render(args: argparse.Namespace) -> int:
              f"{len(images)} image cues, {duration:.1f}s"
              + (f", title card for {card_seconds:.1f}s" if card_seconds else "")
              + (f", audio from {Path(audio).name}" if audio else ", silent"))
-        target = song.path("video", f"{song.slug}.mp4")
-        render_video(
-            target, ass_path,
-            duration=duration,
-            images=images,
-            image_dir=song.dir,
-            audio=audio,
-            style=style,
-            crf=args.crf,
-        )
+        target = song.path("video", f"{song.slug}{'-draft' if drafted else ''}.mp4")
+        if args.plain:
+            render_video(
+                target, ass_path,
+                duration=duration,
+                images=images,
+                image_dir=song.dir,
+                audio=audio,
+                style=style,
+                crf=args.crf,
+            )
+        else:
+            from . import lookvideo
+
+            if images:
+                _say("   the pictures in lyrics.md are left out; --plain shows them")
+            lookvideo.render(
+                target,
+                {"ref": f"{song.dir.parent.name}/{song.dir.name}", "title": song.title,
+                 "bpm": song.bpm, "countIn": card_seconds,
+                 "lines": [{"start": c.start, "end": c.end, "text": c.text} for c in cues]},
+                duration=duration, audio=audio, crf=args.crf,
+                width=args.width or 1280, height=args.height or 720, say=_say,
+            )
+        _say(f"→ {target}")
+        if drafted:
+            continue                      # a look at it, not the song's video
         _stamp(song, ass_path, "video ass", [song.path("lyrics.srt")])
         _stamp(song, target, "video render", [ass_path])
-        _say(f"→ {target}")
         _mark(song, "video")
     return 0
 
@@ -3068,6 +3092,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = video_sub.add_parser("render", help="render the MP4")
     _add_song_args(p)
+    p.add_argument("--plain", action="store_true",
+                   help="white words on black (no browser needed), not the song's look")
+    p.add_argument("--draft", action="store_true",
+                   help="with no lyrics.srt yet, use lyrics.draft.srt; writes <slug>-draft.mp4")
     p.add_argument("--with-audio", action="store_true", help="mux the backing track in")
     p.add_argument("--crf", type=int, default=20)
     p.add_argument("--duration", type=float, default=0.0,

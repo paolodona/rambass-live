@@ -277,7 +277,7 @@ PIPELINE: tuple[Step, ...] = (
         artifact="video/{slug}.mp4",
         command="rambass video render {slug}",
         inputs=("video/{slug}.ass",),
-        modules=("video", "audio"),
+        modules=("video", "audio", "lookvideo"),
         fields=("video",),
         skip_origins=("a-cappella",),
     ),
