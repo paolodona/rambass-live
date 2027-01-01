@@ -1,12 +1,13 @@
-// The video before it is made: the words as they are saved now, drawn like the video and played
-// along with whatever there is to listen to.
+// The video before it is made: the words as they are saved now, in the song's design, played
+// along with whatever there is to listen to. A title card is still drawn as the card is made.
 import { h, fill } from '../lib/dom.js';
 import { button, problem } from '../lib/ui.js';
 import { songPath } from '../api.js';
 import * as m from './lyrics-model.js';
 import { choices, defaultSound, sound } from './lyrics-sound.js';
 import { lyricStage } from './lyrics-stage.js';
-import { fullScreen } from './lyrics-watch.js';
+import { fullScreen } from './lyrics-watch-full.js';
+import { lyricScreen } from './lyrics-screen.js';
 
 export function videoPreview(song, ctx, { titleOnly = false } = {}) {
   const el = h('div', { class: 'ly-preview' }, h('p', { class: 'loading' }, 'Drawing the screen'));
@@ -24,12 +25,12 @@ export function videoPreview(song, ctx, { titleOnly = false } = {}) {
       return;
     }
     const cues = m.fromServer(data.cues); const sounds = [defaultSound(song, choices(song))].filter(Boolean);
-    const stage = lyricStage(song.ref, data);
+    const stage = lyricScreen(song, ctx, data, { only: 'design' });
     const said = h('div', { class: 'ly-sound-said', role: 'status' });
     let frame = 0;
     const paint = () => {
       const at = snd.now(); const on = snd.playing();
-      stage.show(snd.now({ heard: true }), cues);
+      stage.show(snd.now({ heard: true }), cues, on);
       play.textContent = on ? 'Pause' : 'Play'; play.classList.toggle('on', on);
       const total = Math.max(snd.end() || 0, (cues.at(-1)?.end || 0) / 1000, 1);
       if (Number(bar.max) !== total) bar.max = total;
@@ -51,7 +52,7 @@ export function videoPreview(song, ctx, { titleOnly = false } = {}) {
     const select = sounds.length > 1 && h('select', { onchange: () => pick(sounds[Number(select.value)]) }, sounds.map((s, i) => h('option', { value: i }, s.label)));
     fill(el, h('h4', {}, 'How it will look'), stage.el,
       sounds.length > 0 ? h('div', { class: 'ly-transport' }, play, bar, clock) : h('p', { class: 'quiet' }, song.on_click?.why), said,
-      h('div', { class: 'buttons' }, fullScreen(stage.el)), select && h('label', { class: 'pick' }, 'Listen to', select),
+      select && h('label', { class: 'pick' }, 'Listen to', select),
       h('p', { class: 'quiet' }, cues.length ? 'The title is up during the count-in, then the words. The video itself has no sound: the backing track plays it.' : 'There are no timed words yet, so only the title shows.'));
     paint();
   }

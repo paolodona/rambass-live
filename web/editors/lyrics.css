@@ -11,6 +11,8 @@
 .ly-screen.full .ly-screen-words, .ly-screen.full .ly-screen-back { inset: auto; width: min(100vw, 100dvh * 16 / 9); height: min(100dvh, 100vw * 9 / 16); container-type: size; }
 .ly-screen.full .ly-out { display: inline-flex !important; position: absolute; right: .75rem; bottom: .75rem; color: #fff; background: rgb(19 15 46 / .7); }
 .ly-preview { display: grid; gap: .75rem; }
+.ly-screens { display: grid; gap: .75rem; justify-items: start; } .ly-screens > div:not(.seg) { display: grid; gap: .75rem; width: 100%; }
+.ly-screen canvas, .ly-screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ly-way-in { display: grid; gap: .75rem; justify-items: start; }
 
 /* The editor covers the song page. Phone: the list on top, the thumb's side below. */

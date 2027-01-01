@@ -153,3 +153,10 @@ the rendering, ffmpeg silently substitutes something else.
 render is one ffmpeg command; run with the filter graph printed and try it by
 hand. The most common failure is an `image:` cue pointing at a file that does not
 exist — that is raised as a clear error before ffmpeg is invoked at all.
+
+## In the lyrics editor
+
+Under Watch the screen has three views. **Text** is the words alone, timed as they are. **Design**
+is the song's look drawn live in the browser from the lines as they are, saved or not. **Video** is
+the MP4 that was made, which is what the gig plays, with what the song page says about it and the
+button to make it again.

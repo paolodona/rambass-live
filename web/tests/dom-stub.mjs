@@ -21,6 +21,6 @@ class Node {
 export function installDom() {
   globalThis.requestAnimationFrame ||= () => 0; globalThis.cancelAnimationFrame ||= () => {};
   globalThis.getComputedStyle ||= () => ({ getPropertyValue: () => "" });
-  globalThis.document = { createElement: (t) => new Node(t), createElementNS: (_, t) => new Node(t), createTextNode: (t) => ({ textContent: t }), getElementById: () => null, activeElement: null, body: new Node('body') };
+  globalThis.document = { createElement: (t) => new Node(t), createElementNS: (_, t) => new Node(t), createTextNode: (t) => ({ textContent: t }), getElementById: () => null, activeElement: null, body: new Node('body'), addEventListener() {} };
   return new Node('div');
 }

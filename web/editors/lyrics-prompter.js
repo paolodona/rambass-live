@@ -6,7 +6,7 @@ import { songPath } from '../api.js';
 import { prompterStage, SIZES } from '../lib/prompter-stage.js';
 import * as m from './lyrics-model.js';
 import { choices, defaultSound, sound } from './lyrics-sound.js';
-import { fullScreen } from './lyrics-watch.js';
+import { fullScreen } from './lyrics-watch-full.js';
 
 const SIZE = 'prompter.size';
 if (globalThis.document?.head) document.head.append(h('link', { rel: 'stylesheet', href: '/web/lib/prompter.css' }));
