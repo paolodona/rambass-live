@@ -44,7 +44,7 @@ def test_no_script_can_delete_the_songs(path):
 
 
 def test_the_gate_leaves_no_test_out():
-    script = code(ROOT / "scripts" / "deploy-production.ps1")
+    script = code(ROOT / "scripts" / "gate.sh")
     assert not re.search(r"--deselect|--ignore| -k |tests/\S+::", script)
 
 

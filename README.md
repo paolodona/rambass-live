@@ -19,7 +19,7 @@ every song.
                           stems, drum transcription, lyric drafts,
                           drum renders (EZdrummer 3), videos
 
-  GitHub `main` ──► tests ──► approval ──► the VPS builds and restarts
+  deploy.sh / Run workflow ──► tests ──► the VPS builds and restarts
 
   the gig: Ramba Player on a Windows mini PC, fed from Drive or one downloaded file
 ```
@@ -126,3 +126,7 @@ The per-song sequence is in [docs/workflow.md](docs/workflow.md).
 * **A correction on the site replaces the drum item the site put in the Reaper project.** Fine-tune on
   a copy, on a track of your own ([docs/reaper.md](docs/reaper.md)).
 * **The heavy jobs wait while no worker is running.**
+
+## Deploying
+
+See [docs/DEPLOYING.md](docs/DEPLOYING.md).

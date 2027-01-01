@@ -2,18 +2,16 @@
 # Usage: scripts/deploy-production.ps1 [-SkipTests] [-GateOnly]
 #
 # 1. Refuses uncommitted or unpushed code: the server builds what is on origin/main.
-# 2. Runs the gate (ruff, pytest in 4 parallel shards, the web tests) unless -SkipTests.
+# 2. Runs the gate (scripts/gate.sh: ruff, pytest, the web tests) unless -SkipTests.
 #    -GateOnly runs just that and deploys nothing.
 # 3. Over SSH: git pull, build the image, restart the stack. The volume with the songs is never
 #    touched: no `down -v`, no `volume rm`, no `system prune` (the server is shared).
 # 4. Waits until the site's health check reports the deployed commit.
-# 5. Cancels the GitHub deploy runs for that commit and older ones: no approval is needed for them.
 param([switch]$SkipTests, [switch]$GateOnly)
 
 $ErrorActionPreference = "Stop"
 $healthUrl = "https://live.rambass.com/api/v1/health"
 $verifyTimeoutSec = 240
-$shards = 4
 
 Set-Location (Join-Path $PSScriptRoot "..")
 
@@ -23,60 +21,8 @@ function Stop-Deploy([string]$why) {
 }
 
 function Test-Gate {
-    $python = ".venv/Scripts/python.exe"
-    if (-not (Test-Path $python)) { Stop-Deploy "No .venv here: set the project up first." }
-    Write-Host "=== Gate ===" -ForegroundColor Cyan
-    & $python -m ruff check .
-    if ($LASTEXITCODE -ne 0) { Stop-Deploy "Lint failed: not deploying." }
-
-    # Biggest file first onto the lightest shard. A new test file is picked up by itself.
-    $groups = @(1..$shards | ForEach-Object { [pscustomobject]@{ Size = 0; Files = @() } })
-    $files = Get-ChildItem tests -Recurse -Filter "test_*.py" | Sort-Object Length -Descending
-    foreach ($file in $files) {
-        $lightest = $groups | Sort-Object Size | Select-Object -First 1
-        $lightest.Size += $file.Length
-        $lightest.Files += (Resolve-Path -Relative $file.FullName)
-    }
-    $logs = Join-Path ([IO.Path]::GetTempPath()) "rambass-gate-$PID"
-    New-Item -ItemType Directory -Force $logs | Out-Null
-    $running = @()
-    for ($i = 0; $i -lt $shards; $i++) {
-        # Sorted, so the files of one folder stay together: pytest 9 loses a folder's conftest
-        # fixtures when its files are given in between another folder's.
-        $arguments = @("-m", "pytest", "-q", "-p", "no:cacheprovider") +
-            @($groups[$i].Files | Sort-Object)
-        $process = Start-Process $python -ArgumentList $arguments -NoNewWindow -PassThru `
-            -RedirectStandardOutput "$logs/$i.log" -RedirectStandardError "$logs/$i.err"
-        $null = $process.Handle  # without this PowerShell 5.1 forgets the exit code
-        $running += $process
-    }
-    $failed = $false
-    for ($i = 0; $i -lt $shards; $i++) {
-        $running[$i].WaitForExit()
-        $summary = Get-Content "$logs/$i.log" -Tail 1
-        if ($running[$i].ExitCode -eq 0) {
-            Write-Host "  shard $($i + 1): $summary" -ForegroundColor Green
-        } else {
-            $failed = $true
-            Write-Host "  shard $($i + 1) FAILED:" -ForegroundColor Red
-            Get-Content "$logs/$i.log" -Tail 60 | ForEach-Object { Write-Host "    $_" }
-            Get-Content "$logs/$i.err" -Tail 20 | ForEach-Object { Write-Host "    $_" }
-        }
-    }
-    Remove-Item -Recurse -Force $logs -Confirm:$false
-    if ($failed) { Stop-Deploy "Tests failed: not deploying." }
-
-    if (Get-Command node -ErrorAction SilentlyContinue) {
-        $webTests = @(Get-ChildItem web/tests -Filter "*.test.*js" -ErrorAction SilentlyContinue |
-            ForEach-Object { Resolve-Path -Relative $_.FullName })
-        if ($webTests.Count) {
-            node --test --test-reporter=dot @webTests
-            if ($LASTEXITCODE -ne 0) { Stop-Deploy "Web tests failed: not deploying." }
-        }
-    } else {
-        Write-Host "  web tests NOT run: node is not installed here" -ForegroundColor Yellow
-    }
-    Write-Host "Gate passed." -ForegroundColor Green
+    & "$PSScriptRoot/run-gate.ps1"
+    if ($LASTEXITCODE -ne 0) { Stop-Deploy "Gate failed: not deploying." }
 }
 
 if ($GateOnly) { Test-Gate; exit 0 }
@@ -119,12 +65,7 @@ while ((Get-Date) -lt $deadline) {
     if ($last -and $last.git_ref -eq $expectedRef) {
         @($last.problems) | Where-Object { $_ } | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
         if ($last.ok -ne $true) { Stop-Deploy "Deployed $expectedRef, but the site is not healthy." }
-        Write-Host "Deployed $expectedRef to live.rambass.com." -ForegroundColor Green
-        # The push also queued a GitHub run, which would wait for an approval nothing needs.
-        $python = if (Test-Path ".venv/Scripts/python.exe") { ".venv/Scripts/python.exe" } else { "python" }
-        $ErrorActionPreference = "Continue"
-        & $python "$PSScriptRoot/cancel_deploy_runs.py" $expectedRef
-        exit 0
+        Write-Host "Deployed $expectedRef to live.rambass.com." -ForegroundColor Green        exit 0
     }
     Start-Sleep -Seconds 5
 }

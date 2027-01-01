@@ -1,5 +1,7 @@
 # Deploying live.rambass.com
 
+How to deploy: [DEPLOYING.md](DEPLOYING.md). This page covers the server setup and running it.
+
 The hosted site (docs/hosted.md) runs on the band's shared VPS, next to other sites:
 
 - **Nginx Proxy Manager** owns ports 80 and 443 and the certificates. Cloudflare is in front.
@@ -124,6 +126,8 @@ backups are on the same server, so copy one to the PC now and then:
 
 ## Deploy
 
+See [DEPLOYING.md](DEPLOYING.md). On Linux or macOS: `scripts/deploy.sh`. On Windows:
+
 ```powershell
 scripts/deploy-production.ps1              # gate, build, restart, wait for the new version
 scripts/deploy-production.ps1 -GateOnly    # just the gate
@@ -146,26 +150,21 @@ is sent as it is read, so it needs hardly any memory, and it tells the proxy not
 
 ## Deploy from anywhere (GitHub Actions)
 
-A push to `main` runs ruff and every test, then waits. A required reviewer approves it on GitHub
-(website or mobile app), and Actions tells the VPS over SSH to deploy that commit. `.github/workflows/deploy.yml` is the
-workflow, `scripts/vps-deploy.sh` the script on the VPS. A push that only touches docs, songs,
-setlists or the player does not start it; **Actions -> Deploy -> Run workflow** always does. The PC
-script still works.
+Run by hand: **Actions -> Deploy -> Run workflow** on `main`. It runs `scripts/gate.sh`, then tells the
+VPS over SSH to deploy that commit. There is no approval step, and a push starts nothing.
+`.github/workflows/deploy.yml` is the workflow, `scripts/vps-deploy.sh` the script on the VPS.
 
 **Why it is safe on a public repo**
 
 - Only people with write access can push to `main` or start the workflow. It never runs for a pull
   request, and GitHub gives a pull request from a fork no secrets.
-- The SSH key lives in the `production` environment: only `main`, and only after a required reviewer
-  approves. A reviewer needs no access to the server.
+- The SSH key lives in the `production` environment, which only `main` may use. Running the workflow
+  needs write access to the repository and no access to the server.
 - On the VPS that key can run one command, `live-deploy <commit>`: no shell, no port forwarding.
   It deploys only a commit that is on `main` and not older than the running one. So a leaked key
   could redeploy `main` and nothing else.
 - **Who can push to `main` effectively controls the server**: the deploy runs that commit's compose
-  file with Docker, which can reach the whole machine. Keep two-factor sign-in on for GitHub. The
-  approval stops accidents and strangers; it does not protect against someone signed in as a
-  developer. A developer with write access who can also approve has that control without any SSH
-  key.
+  file with Docker, which can reach the whole machine. Keep two-factor sign-in on for GitHub.
 - Actions logs are public, so the build's output stays on the VPS, in `~/live-deploy.log`.
 
 ### Set it up (once)
@@ -185,10 +184,8 @@ The last line checks the lock: it must answer `live-deploy: expected a full comm
 open a shell. SSH must accept connections from anywhere, because GitHub's machines have no fixed
 address.
 
-On GitHub, **Settings -> Environments -> New environment** `production`: required reviewers, every
-developer who may release (they must have accepted their invitation to the repository first, or
-GitHub leaves them off without saying so), "Prevent self-review" off, administrators may not
-bypass, deployment branches `main` only. Its **environment secrets**:
+On GitHub, **Settings -> Environments -> New environment** `production`: no required reviewers, deployment
+branches `main` only. Its **environment secrets**:
 
 | Name | Value |
 |---|---|
@@ -198,7 +195,7 @@ bypass, deployment branches `main` only. Its **environment secrets**:
 | `DEPLOY_KNOWN_HOSTS` | the VPS address, a space, then `cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub` |
 
 Then the repository variable `DEPLOY_ENABLED` = `true` (until then the workflow only tests), run
-the workflow once, approve it, and `rm ~/live_actions ~/live_actions.pub`.
+the workflow once, and `rm ~/live_actions ~/live_actions.pub`.
 
 To switch it off, delete the line from `~/.ssh/authorized_keys`. A later change to
 `scripts/vps-deploy.sh` does nothing until the `install` line is run again, on purpose.
