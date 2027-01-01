@@ -72,7 +72,9 @@ The frames are drawn by Chrome, Chromium or Edge, already on the PC, with no win
 three times as long as the song on an old laptop. "Make the video" on the site does the same
 through `rambass worker`, which needs this code: `git pull` on that PC.
 
-Not yet: Ramba Player still draws plain words on stage and does not play a video the site made.
+Ramba Player plays that MP4 on stage, the same file Reaper holds. The gig file says which videos
+were made before the last change to the words, and which songs have words but no video (those show
+as plain text). So: finish the words, make the videos, then download the show.
 
 ## Title cards
 

@@ -13,9 +13,9 @@ import pytest
 from hosted_helpers import MANLIO, SUPERMAN, TONNO
 from test_show import change, full, sound  # noqa: F401 -- a fixture
 
-from rambass import lyrics
+from rambass import lyrics, provenance
 from rambass.lyrics import LyricLine
-from rambass.manifest import Section
+from rambass.manifest import Section, load_song
 
 API = "/api/v1"
 
@@ -85,16 +85,45 @@ def test_places_are_seconds_from_the_first_click(gig, songs):
     assert [c["text"] for c in song["prompter"]] == ["Ciao Milano"]
 
 
-def test_the_sites_own_video_stays_home_and_somebodys_film_is_played(client, gig, songs):
-    """The site draws its video from the same words; drawn on stage they follow the last change."""
-    lyrics.save(songs / SUPERMAN / "lyrics.srt", [LyricLine(4, 5, "Ciao")])
+def put_video(client, songs, source):
+    """A video written to the site, as *source*, with the stamps `video render` leaves."""
     store, path = client.app.state.store, "video/superman.mp4"
-    film = store.path(SUPERMAN, path).read_bytes()
-    for source, there in (("job", False), ("site", True)):
-        film += b"\0\0\0\x08free"
-        store.write(SUPERMAN, path, film, author="A", source=source,
-                    base_version=store.version(SUPERMAN, path))
-        assert ("video" in gig()[2][SUPERMAN]["files"]) is there
+    film = store.path(SUPERMAN, path).read_bytes() + b"\0\0\0\x08free"
+    store.write(SUPERMAN, path, film, author="A", source=source,
+                base_version=store.version(SUPERMAN, path))
+    song = load_song(songs / SUPERMAN)
+    words = song.path("video", "superman.ass")
+    words.write_text("the words, laid out", encoding="utf-8")
+    provenance.stamp(song, words, step="video ass", inputs=[song.path("lyrics.srt")])
+    provenance.stamp(song, song.path("video", "superman.mp4"), step="video render",
+                     inputs=[words])
+
+
+def test_the_video_is_played_whoever_made_it(client, gig, songs):
+    """One file per song: what was watched at home is what is on the wall (Paolo, 2027-01-01)."""
+    lyrics.save(songs / SUPERMAN / "lyrics.srt", [LyricLine(4, 5, "Ciao")])
+    for source in ("job", "site"):
+        put_video(client, songs, source)
+        superman = gig()[2][SUPERMAN]
+        assert "video" in superman["files"]
+        assert not [p for p in superman["problems"] if "video" in p]
+
+
+def test_a_video_older_than_the_words_is_played_and_said(client, gig, songs):
+    lyrics.save(songs / SUPERMAN / "lyrics.srt", [LyricLine(4, 5, "Ciao")])
+    put_video(client, songs, "job")
+    lyrics.save(songs / SUPERMAN / "lyrics.srt", [LyricLine(4, 5, "Ciao ciao")])
+    superman = gig()[2][SUPERMAN]
+    assert "video" in superman["files"]
+    assert ("The video was made before the last changes to the lyrics, so it needs making "
+            "again.") in superman["problems"]
+
+
+def test_words_with_no_video_are_said(gig, songs):
+    lyrics.save(songs / SUPERMAN / "lyrics.srt", [LyricLine(4, 5, "Ciao")])
+    (songs / SUPERMAN / "video" / "superman.mp4").unlink()
+    assert ("There is no video yet, so the words show as plain text."
+            in gig()[2][SUPERMAN]["problems"])
 
 
 def test_what_is_missing_is_said(gig):

@@ -26,7 +26,7 @@ from ..click import render_sticks
 from ..gx100 import ProgramMap, load_program_map, resolve_patch_changes
 from ..lyrics import LyricLine, prompter_lines
 from ..manifest import Song
-from ..pieces import _cues, inside
+from ..pieces import _behind, _cues, inside
 from ..project import ProjectError
 from .drive.models import DriveFile, DriveFolder
 from .lyrics_jobs import DRAFT, LYRICS, starts_of
@@ -130,10 +130,13 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
     if cues:
         used.append((song, song.path(LYRICS)))
     video = found.get("video")
-    # The site's own video is these same words. Drawn on stage they are never behind; a film
-    # somebody made is played.
-    if video is not None and (not cues or _by_hand(store, song, video)):
+    # One file per song, whoever made it: what was watched at home is what is on the wall. It can
+    # be behind the words, so that is said; with no video the player writes the words itself.
+    if video is not None:
         add("video", video)
+        problems += _behind(song, video, "The video")
+    elif cues:
+        problems.append("There is no video yet, so the words show as plain text.")
     card = song.path("video", f"{song.slug}-card.png")
     if inside(song, card) and card.is_file():
         add("card", card)
@@ -241,11 +244,6 @@ def dummy_count_in(timeline) -> bytes:
         handle.setframerate(RATE)
         handle.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
     return out.getvalue()
-
-
-def _by_hand(store: Store, song: Song, path: Path) -> bool:
-    rows = store.history(ref_of(song), path.relative_to(song.dir).as_posix(), limit=1)
-    return bool(rows) and rows[0].source != "job"
 
 
 def _sha(store: Store, song: Song, path: Path) -> str:
