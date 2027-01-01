@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from rambass.lyrics import Word, fit_words, phrases, written_words
+from rambass.lyrics import Word, _words_in, fit_words, phrases, written_words
 
 
 def heard(text: str, at: float = 10.0, step: float = 0.5) -> list[Word]:
@@ -80,3 +80,16 @@ def test_a_written_line_ends_the_phrase():
     fit = fit_words("vado in giro\ncol mio phurgone", heard("vado in giro col mio phurgone"))
     assert [c.text for c in phrases(fit.words, breaks=fit.breaks)] == [
         "vado in giro", "col mio phurgone"]
+
+
+def test_an_elided_word_the_listener_cut_in_two_is_one_word():
+    """faster-whisper hands over "l" and "'esercito" on their own; only a real word has a space."""
+    got = _words_in(1, 3, "", [(1.0, 1.1, " siamo"), (1.1, 1.3, " l"), (1.3, 1.9, "'esercito"),
+                               (2.0, 2.2, " 500"), (2.2, 2.6, ".000")])
+    assert [(w.start, w.end, w.text) for w in got] == [
+        (1.0, 1.1, "siamo"), (1.1, 1.9, "l'esercito"), (2.0, 2.6, "500.000")]
+
+
+def test_words_that_come_without_spaces_stay_words():
+    got = _words_in(1, 3, "", [(1.0, 1.1, "ciao"), (1.1, 1.3, "mondo")])
+    assert texts(got) == ["ciao", "mondo"]

@@ -940,8 +940,17 @@ def listen(
 def _words_in(start: float, end: float, text: str, timed: list) -> list[Word]:
     """The words of one segment; one without word times has its time shared out."""
     if timed:
-        return [Word(round(float(s), 3), round(max(float(e), float(s) + 0.02), 3), t)
-                for s, e, raw in timed if (t := str(raw).strip())]
+        words: list[Word] = []
+        for s, e, raw in timed:
+            if not (t := str(raw).strip()):
+                continue
+            end = round(max(float(e), float(s) + 0.02), 3)
+            # "l" and "'esercito" come on their own: a new word has a space before it.
+            if words and re.match(r"['’.,][^\W_]", str(raw)):
+                words[-1] = replace(words[-1], end=end, text=words[-1].text + t)
+            else:
+                words.append(Word(round(float(s), 3), end, t))
+        return words
     if not (text or "").strip():
         return []
     return words_of([LyricLine(float(start), max(float(end), float(start) + 0.02), text.strip())])
