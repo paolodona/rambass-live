@@ -4,7 +4,7 @@
 import { app, BrowserWindow, dialog, ipcMain, net, powerMonitor, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, rmSync, statSync, renameSync, writeFileSync } from 'node:fs';
-import { rm, statfs } from 'node:fs/promises';
+import { copyFile, rm, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -36,8 +36,9 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,HardwareMediaKeyHandling,MediaSessionService,Translate');
 protocol.registerSchemesAsPrivileged(['app', 'show'].map((scheme) => ({ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } })));
 
-let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, fine: [], keepNetwork: false, driveFolder: '', driveRight: {}, freeze: false, ...read(SETTINGS) };
+let settings = { screens: {}, sound: null, pedalOut: '', pedalIn: '', foot: null, size: 2, wallDelay: 0, count: 0, trims: {}, show: null, autostart: false, holding: null, fine: [], keepNetwork: false, driveFolder: '', driveRight: {}, freeze: false, ...read(SETTINGS) };
 let show = null; let state = machine.start([]); let onStage = false; let quitting = false; let awake = null;
+let holding = false;        // the picture before the first song; a show picked up in the middle has none
 let heard = { at: 0, running: false, index: -1 }; let engineSays = {}; let damaged = []; let measured = {};
 const alarms = new Map(); const windows = {}; const born = {}; let checks = null; let found = null; let trial = null; let files = null; let busy = '';
 
@@ -59,16 +60,17 @@ const tellAll = (name, data) => PAGES.forEach((p) => tell(p, name, data));
 const saveSettings = () => write(SETTINGS, settings);
 const lengthOf = (song) => measured[song.ref]?.seconds;
 const songs = () => (show?.songs || []).map((s) => ({ ...s, length: lengthOf(s), gain: (measured[s.ref]?.gain || 0) + (settings.trims[s.ref] || 0) }));
-const view = () => ({ show: show && { ...show, songs: songs() }, state: { index: state.index, phase: state.phase }, onStage, alarms: [...alarms.values()], settings, update });
+const view = () => ({ show: show && { ...show, songs: songs() }, state: { index: state.index, phase: state.phase, holding: holding && onStage }, onStage, alarms: [...alarms.values()], settings, update });
 const publish = () => tellAll('view', view());
 
 function saveState(sure = false) {
-  try { write(STATE, { show: show?.id, index: state.index, phase: state.phase, at: heard.running ? heard.at : null, wall: Date.now(), onStage }, { sure }); } catch (err) { log('state not saved', String(err)); }
+  try { write(STATE, { show: show?.id, index: state.index, phase: state.phase, at: heard.running ? heard.at : null, wall: Date.now(), onStage, holding }, { sure }); } catch (err) { log('state not saved', String(err)); }
 }
 function act(what, n, from = '') {
   const before = state; const done = machine.press(state, what, performance.now(), n);
   state = done.state;
   if (before === state) return false;
+  holding = false;
   log(from || 'press', what, `${before.index + 1} ${before.phase} -> ${state.index + 1} ${state.phase}`);
   follow(done.act); return true;
 }
@@ -183,9 +185,9 @@ function place() {
   publish();
 }
 
-function goOnStage(index = state.index, at = null) {
+function goOnStage(index = state.index, at = null, hold = index === 0 && at === null) {
   if (!show) return;
-  letGo(); leaving = false; onStage = true; rmSync(CLOSED, { force: true });
+  letGo(); leaving = false; onStage = true; holding = hold; rmSync(CLOSED, { force: true });
   state = at === null ? { ...machine.start(show.songs, index) } : { ...machine.start(show.songs, index), phase: 'playing', since: performance.now() };
   log('ON STAGE', show.name, `song ${index + 1}`, at === null ? '' : `at ${at.toFixed(1)} s`);
   if (awake === null) awake = powerSaveBlocker.start('prevent-display-sleep');
@@ -294,6 +296,20 @@ const answers = {
     tell('engine', 'settings', view()); if ('screens' in change) place(); publish(); if ('freeze' in change || 'driveFolder' in change) keepUp(); return answers.start();
   },
   async stage(index) { goOnStage(Number.isInteger(index) ? index : 0); },
+  /** The picture or film for the wall while the band walks on. Copied here: no Drive, no stick. */
+  async holding(remove) {
+    if (onStage) throw new Error('Not during the show.');
+    let next = null;
+    if (remove !== true) {
+      const got = await dialog.showOpenDialog(windows.control, { title: 'Holding picture or film', filters: [{ name: 'Picture or film', extensions: ['jpg', 'jpeg', 'png', 'webp', 'mp4', 'webm'] }], properties: ['openFile'] });
+      const [from] = got.filePaths; if (!from) return null;
+      next = { file: `holding-${Date.now()}${path.extname(from).toLowerCase()}`, name: path.basename(from) };
+      await copyFile(from, path.join(DATA, next.file));
+    }
+    const old = settings.holding?.file; settings.holding = next; saveSettings();
+    if (old) await rm(path.join(DATA, old), { force: true });
+    publish(); return answers.start();
+  },
   async gigmode(what) {
     if (process.platform !== 'win32') throw new Error('This only works on Windows.');
     if (onStage) throw new Error('Not during the show.');
@@ -405,6 +421,7 @@ function serve() {
   protocol.handle('app', (req) => {
     const { pathname } = new URL(req.url); const rest = pathname.slice(1);
     if (rest.startsWith('shared/')) return send(inside(shared, rest.slice(7)));
+    if (rest === 'holding') return send(settings.holding ? inside(DATA, settings.holding.file) : null);
     if (rest.startsWith('lib/')) return send(inside(path.join(HERE, 'lib'), rest.slice(4)));
     return send(inside(path.join(HERE, 'ui'), rest), { 'Content-Security-Policy': CSP });
   });
@@ -455,7 +472,7 @@ if (!app.requestSingleInstanceLock()) { quitting = true; app.quit(); } else {
     onStage = !!stage; PAGES.forEach(make);
     if (stage) {
       const at = back?.at ?? null; const late = Date.now();
-      goOnStage(back?.index || 0, null);
+      goOnStage(back?.index || 0, null, back ? !!saved.holding : true);
       if (at !== null) { state = { ...state, phase: 'playing', since: performance.now() }; heard = { at: at + (Date.now() - late) / 1000, running: true, index: state.index, when: performance.now() }; log('on again at', heard.at.toFixed(1)); publish(); }
     } else { const file = wantedFile(process.argv); if (file) openShow(file).then((s) => tell('control', 'opened', s), (err) => tell('control', 'failed', err.message)); }
     for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, () => { log(e); setTimeout(place, 400); tell('control', 'screens', screens()); });

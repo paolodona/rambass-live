@@ -4,7 +4,8 @@ import { ended, press, resume, start } from '../lib/machine.js';
 import { footswitch, learn, meaning } from '../lib/footswitch.js';
 import { assign } from '../lib/screens.js';
 import { gains, measure } from '../lib/loudness.js';
-import { follower, pedalBytes, soundAt, whereIs } from '../lib/clock.js';
+import { follower, soundAt, whereIs } from '../lib/clock.js';
+import { change, number, select, where, WHERE } from '../lib/pedal.js';
 
 const SONGS = [{ title: 'a' }, { title: 'b', run_on: true }, { title: 'c' }, { title: 'sung', silent: true }, { title: 'last' }];
 const run = (state, ...steps) => steps.reduce((s, [what, now, n]) => (what === 'ended' ? ended(s, now).state : press(s, what, now, n).state), state);
@@ -135,8 +136,19 @@ test('bars left, the beat, and the sound of the pedal at any place', () => {
   assert.equal(soundAt({ pedal: [] }, 3), null);
 });
 
-test('the pedal gets one program change and never a bank select', () => {
-  assert.deepEqual(pedalBytes({ bank: 0, program: 4 }, 2), [[0xc1, 4]]);
-  assert.deepEqual(pedalBytes({ program: 127 }, 16), [[0xcf, 127]]);
-  assert.deepEqual(pedalBytes({ bank: 1, program: 4 }, 2), []);     // an older show: not another memory
+// The bytes are gx100's contract/gx100.json: copy them again if that file changes.
+const hex = (b) => b.map((x) => x.toString(16).padStart(2, '0')).join(' ');
+test('a memory is selected by SysEx, exactly as the contract says', () => {
+  for (const [name, bytes] of [['U01-1', 'f0 41 10 00 00 00 00 0b 12 00 00 00 00 00 00 00 00 00 f7'], ['U02-2', 'f0 41 10 00 00 00 00 0b 12 00 00 00 00 00 00 00 05 7b f7'],
+    ['U32-4', 'f0 41 10 00 00 00 00 0b 12 00 00 00 00 00 00 07 0f 6a f7'], ['U33-1', 'f0 41 10 00 00 00 00 0b 12 00 00 00 00 00 00 08 00 78 f7'],
+    ['U50-4', 'f0 41 10 00 00 00 00 0b 12 00 00 00 00 00 00 0c 07 6d f7'], ['P01-1', 'f0 41 10 00 00 00 00 0b 12 00 00 00 00 00 00 0c 08 6c f7']]) assert.equal(hex(select(number(name))), bytes, name);
+  assert.equal(WHERE[2], 0x10); assert.equal(where(select(199)), 199);
+});
+test('a change is asked back, sent once more, and then said to have failed', async () => {
+  const run = async (answers, more = {}) => { const sent = []; const got = await change(5, { send: (b) => sent.push(b), ask: async () => answers.shift() ?? null, wait: async () => {}, ...more }); return [got, sent.length]; };
+  assert.deepEqual(await run([5]), ['ok', 1]);
+  assert.deepEqual(await run([4, 5]), ['ok', 2]);
+  assert.deepEqual(await run([4, 4]), ['wrong', 2]);
+  assert.deepEqual(await run([null]), ['unheard', 1]);
+  assert.deepEqual(await run([4], { current: () => false }), [null, 1]);     // a newer change took over
 });

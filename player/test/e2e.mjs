@@ -9,7 +9,9 @@ import { _electron } from 'playwright-core';
 const here = path.resolve(import.meta.dirname, '..'); const data = mkdtempSync(path.join(os.tmpdir(), 'ramba player ')); const file = path.join(data, 'test.rambashow');
 const python = process.platform === 'win32' ? 'python' : 'python3'; const pictures = process.env.RAMBA_PICTURES;
 const made = spawnSync(python, [path.join(here, 'test', 'make_show.py'), file, path.join(here, '..', 'src')], { encoding: 'utf8' }); assert.equal(made.status, 0, made.stderr);
-writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ driveFolder: path.join(data, 'Rambass Live') }));
+// A holding picture for the wall: one grey dot.
+writeFileSync(path.join(data, 'holding-1.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ driveFolder: path.join(data, 'Rambass Live'), holding: { file: 'holding-1.png', name: 'dot.png' } }));
 // An earlier show as well: the list of shows is only there when there are two.
 const earlier = path.join(data, 'shows', 'fedcba9876543210'); mkdirSync(earlier, { recursive: true }); writeFileSync(path.join(earlier, 'show.json'), JSON.stringify({ format: 1, id: 'fedcba9876543210', name: 'An earlier set', made: '2020-01-01T00:00:00Z', songs: [{ title: 'Old' }] }));
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
@@ -64,7 +66,10 @@ try {
   await page('control').click('text=Start the show');
   await until('the teleprompter', async () => (await page('prompter').textContent('.wait h1')) === 'Uno');
   if (pictures) await page('prompter').screenshot({ path: path.join(pictures, 'player-ready.png') });
+  await until('the holding picture', () => page('wall').isVisible('.holding:not(.off) img'));
   await wait(600); await key('Space'); await at(0, 'playing');
+  await until('the holding picture gone', async () => (await page('wall').locator('.holding.off').count()) === 1);
+  step('the holding picture stood until the first song');
   await until('the count-in on the teleprompter', () => page('prompter').isVisible('.tp-count'), 2000);
   if (pictures) await page('prompter').screenshot({ path: path.join(pictures, 'player-count.png') });
   step('it counts in');

@@ -44,6 +44,13 @@ A number beside a screen counts what is to put right there (red), or else what t
 | any other key | says how to stop | says how to stop |
 | B | LED wall black, and back | the same |
 
+**Walking on.** Under Setup, choose a holding picture or film (jpg, png, webp, mp4, webm). The LED
+wall shows it, a film on loop and without sound, from **Start the show** until the first song. It
+does not come back after a restart in the middle of the show.
+
+**The pedal.** The player puts the GX-100 on a memory by SysEx, then asks it which memory it is on.
+If that is not the one, it sends once more, then says so on the teleprompter.
+
 Songs marked **run on** in the setlist go into the next one without a stop. The songs that are only
 sung show their words, and a tap moves on.
 
@@ -175,7 +182,7 @@ Searched on 2026-12-27; the pages could only be read through search results from
 * [Focusrite](https://support.focusrite.com/hc/en-gb/articles/207355205-Optimising-Windows-for-audio): a power plan of its own, USB selective suspend off.
 * [Glitch Free](https://download.cantabilesoftware.com/GlitchFree.pdf), by the maker of a live rig program: Windows does not count sound as activity, so sleep must be switched off; Bluetooth off.
 * [Chromium's count of dropouts](https://developer.mozilla.org/en-US/docs/Web/API/AudioPlaybackStats).
-* [GX-100 MIDI Implementation](https://static.roland.com/assets/media/pdf/GX-100_MIDI_Implementation.pdf): who it is, and where the memory number lies. **Not tried on a real pedal**: that address was read from a garbled extract, so until a pedal has answered, "did not say where it went" may be our fault and not the pedal's.
+* [GX-100 MIDI Implementation](https://static.roland.com/assets/media/pdf/GX-100_MIDI_Implementation.pdf): who it is, and where the memory number lies. The same address was read and written on the pedal by the `gx100` repo. **The player itself has not been tried with a pedal.**
 
 ### The Scarlett Solo
 

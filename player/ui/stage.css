@@ -11,6 +11,7 @@ p, h1 { margin: 0; }
 .wall .card, .wall .words { display: grid; place-content: center; text-align: center; padding: 6vh 6vw; }
 .wall .words { font-size: min(14vh, 9vw); line-height: 1.12; text-wrap: balance; white-space: pre-line; transition: none; } .wall .words.long { font-size: min(10.5vh, 6.6vw); }
 .wall .card { font-size: min(18vh, 10vw); line-height: 1.05; text-wrap: balance; }
+.wall .holding { background: #000; z-index: 4; } .wall .holding > * { width: 100%; height: 100%; }
 .wall .dark { background: #000; z-index: 5; }
 /* the teleprompter */
 .prompter { font: 500 4vh/1.3 Archivo, system-ui, sans-serif; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }

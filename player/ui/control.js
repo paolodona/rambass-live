@@ -30,6 +30,7 @@ function kept({ update, settings }) {
   if (update.state === 'waiting') return `A newer show is coming. Waiting for Google Drive: ${update.missing.slice(0, 3).join(', ')}${update.missing.length > 3 ? ` and ${update.missing.length - 3} more` : ''}.`;
   return `Up to date with Google Drive, looked at ${new Date(update.at).toLocaleTimeString()}.`;
 }
+const holding = async (remove) => { const got = await ask('holding', remove); if (got) { s = { ...s, ...got }; draw(); } };
 const clock = (t) => (t ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '');
 const db = (v) => (v ? `${v > 0 ? '+' : ''}${v} dB` : 'as it is');
 const stepper = (v, change, name) => h('div', { class: 'trim' }, button('−', () => change(v - 1), { 'aria-label': `${name} quieter` }), h('span', {}, db(v)), button('+', () => change(v + 1), { 'aria-label': `${name} louder` }));
@@ -74,6 +75,8 @@ function setupPage(list) {
         h('label', { class: 'field' }, 'Count-in volume', stepper(settings.count, (v) => set({ count: Math.max(-24, Math.min(12, v)) }), 'Count-in')), button('Test left, right, both', () => gig.send('engine', { name: 'beep' })))),
     h('section', {}, h('h2', {}, 'Screens'), told(list, 'screens'),
       h('div', { class: 'fields' }, ['prompter', 'wall'].map((r) => pick(r === 'wall' ? 'LED wall' : 'Teleprompter', String(screens.now[r]?.id ?? ''), screens.list.map((d, i) => [String(d.id), `${i + 1}: ${d.label || 'Screen'} ${d.width} × ${d.height}`]), (id) => { const other = r === 'wall' ? 'prompter' : 'wall'; const d = screens.list.find((x) => String(x.id) === id) || null; const next = { ...settings.screens, [r]: d }; if (d && next[other]?.id === d.id) next[other] = null; set({ screens: next }); }, 'None')), button('Show the numbers on the screens', () => ask('which'))),
+      h('div', { class: 'row' }, button(settings.holding ? 'Choose another holding picture or film' : 'Choose a holding picture or film', () => holding()), settings.holding ? [h('span', { class: 'quiet' }, settings.holding.name), button('Remove', () => holding(true))] : null),
+      h('p', { class: 'quiet' }, 'Shown on the LED wall from “Start the show” until the first song. Without one the wall shows the title of the first song.'),
       h('div', { class: 'fields' }, pick('Teleprompter letters', String(settings.size), ['Smallest', 'Small', 'Normal', 'Big', 'Bigger', 'Biggest'].map((t, i) => [String(i), t]), (v) => set({ size: Number(v || 2) })),
         pick('LED wall behind the sound?', String(settings.wallDelay), [0, -40, -80, -120, -160, -200].map((v) => [String(v), v ? `Pictures ${-v} ms earlier` : 'No, together']), (v) => set({ wallDelay: Number(v || 0) })))),
     h('section', {}, h('h2', {}, 'Pedal'), told(list, 'pedal'),

@@ -1,10 +1,10 @@
 // The sound. It gets a whole song in memory and hands it to the sound card in one go, so nothing
 // else on this computer can make it stop: not the pictures, not the program around it. The pedal
 // lives here too, because this is where the time is.
-import { PEDAL_LEAD, pedalBytes, soundAt } from '/lib/clock.js';
+import { PEDAL_LEAD, soundAt } from '/lib/clock.js';
 import { footswitch, learn, meaning } from '/lib/footswitch.js';
 import { gains } from '/lib/loudness.js';
-import { isGx100, memory, number, where, WHERE, WHO } from '/lib/pedal.js';
+import { change, isGx100, memory, number, select, where, WHERE, WHO } from '/lib/pedal.js';
 
 const { gig } = window;
 const RATE = 48000; const FADE = 1.6;
@@ -89,14 +89,23 @@ function stop() {
 }
 const late = () => ctx.outputLatency || ctx.baseLatency || 0;      // what is heard now left here a moment ago
 
-let sent = null;
+let sent = null; let changes = 0; let deaf = false;
 function pedal(song, t) {
   if (!song) return;
   const now = soundAt(song, t + PEDAL_LEAD); const key = now && `${song.ref} ${now.at}`;
   if (!now || key === sent) return;
-  const bytes = pedalBytes(now, song.channel);
-  if (!bytes.length) { sent = key; gig.send('log', `${now.memory} cannot be sent to the pedal: change it by foot`); return; }
-  if (out) { sent = key; for (const b of bytes) try { out.send(b); } catch (err) { sent = null; gig.send('log', `the pedal did not take it: ${err.message}`); return; } gig.send('says', { pedalSent: now.name || now.memory }); }
+  const n = number(now.memory);
+  if (n === null) { sent = key; gig.send('log', `${now.memory} is not a memory of the pedal: change it by foot`); return; }
+  if (!out) return;
+  sent = key; const mine = ++changes; const to = out;
+  // The first message leaves at once; asking whether it arrived is done beside the show.
+  change(n, { send: (b) => to.send(b), ask: () => talk(WHERE, where), wait, current: () => mine === changes }).then((went) => {
+    if (went === null) return;
+    gig.send('alarm', { id: 'pedalSound', text: went === 'wrong' ? `The pedal did not change to ${now.name || now.memory}` : null });
+    if (went === 'unheard' && !deaf) gig.send('log', 'the pedal does not answer, so its changes cannot be checked');
+    deaf = went === 'unheard';
+  }).catch((err) => { if (mine === changes) sent = null; gig.send('log', `the pedal did not take it: ${err.message}`); });
+  gig.send('says', { pedalSent: now.name || now.memory });
 }
 
 function report() {
@@ -210,11 +219,12 @@ async function tryPedal() {
   const said = { there: !!out, who: false, changes: [], last: '' }; if (!out) return said;
   said.who = !!await talk(WHO, isGx100);
   // Up to four sounds of the show, never the same twice in a row; the first one at the end again.
-  const all = songs.flatMap((s) => (s.pedal || []).map((p) => ({ ...p, channel: s.channel }))); const list = all.filter((p, i) => all.findIndex((x) => x.memory === p.memory) === i).slice(0, 4);
+  changes += 1;        // a change still being checked must not answer into this
+  const all = songs.flatMap((s) => s.pedal || []); const list = all.filter((p, i) => all.findIndex((x) => x.memory === p.memory) === i).slice(0, 4);
   if (list.length > 1) list.push(list[0]);
   for (const p of list) {
-    for (const b of pedalBytes(p, p.channel)) out.send(b);
-    await wait(700); const at = said.who && number(p.memory) !== null ? await talk(WHERE, where) : null;
+    const n = number(p.memory); if (n !== null) out.send(select(n));
+    await wait(700); const at = said.who && n !== null ? await talk(WHERE, where) : null;
     said.changes.push({ want: p.memory, got: at === null ? null : memory(at) }); said.last = p.memory;
   }
   sent = null; if (!playing.length) pedal(songs[index], 0); return said;
