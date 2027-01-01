@@ -31,8 +31,13 @@
 reaper/build/*.rbs
 songs/**/reaper/
 
-# Generated subtitle files. The tracked source is lyrics.srt at the song root;
-# everything under video/ is rebuilt from it and from song.yaml.
+# The lyrics: the site has them and Drive the copy, and this repository is public.
+# `rambass pull` still brings them here. Only the lyrics.md placeholders are tracked.
+songs/*/*/lyrics.*
+songs/*/*/lyrics-heard.yaml
+!songs/*/*/lyrics.md
+
+# Generated subtitle files, rebuilt from the song's lyrics.srt and song.yaml.
 songs/**/video/*.ass
 
 # Demucs / model caches
