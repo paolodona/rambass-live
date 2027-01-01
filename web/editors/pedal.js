@@ -4,6 +4,7 @@ import { button, act, toast, problem, confirmDialog } from '../lib/ui.js';
 import { jobWidget } from '../lib/jobs.js';
 import { rulerBar } from '../lib/clock.js';
 import { songPath } from '../api.js';
+import * as bridge from '../lib/bridge.js';
 import * as P from './pedal-rules.js';
 
 const draftKey = (ref) => `${ref}.pedal`;
@@ -60,6 +61,10 @@ export function pedalEditor(el, piece, song, ctx, data) {
     });
     const field = (label, input, cls) => input && h('label', { class: `ear-num ${cls}` }, label, input);
     return h('li', { class: 'pedal-row' }, field('Bar', bar, 'p-bar'), field('Sound', pick, 'p-pick'), field('On the pedal', memory, 'p-mem'), field('What for', name, 'p-name'),
+      !!bridge.code() && button('Try', { class: 'small', 'aria-label': `Try the sound at bar ${bar.value} on the pedal`, 'data-focus': `ped-try-${row.id}`, onclick: async () => {
+        const wanted = P.memoryName(row.memory); if (!wanted) { toast('Choose a sound first'); return; }
+        try { await bridge.tryOnPedal(wanted); toast(`The pedal is on ${wanted}`); } catch (err) { toast(err.message); }
+      } }),
       button('Remove', { class: 'small', 'aria-label': `Remove the change at bar ${bar.value}`, 'data-focus': `ped-del-${row.id}`, onclick: () => { rows = rows.filter((r) => r !== row); keep(); draw(); body.querySelector('button')?.focus(); } }), note);
   }
   let tried = false;
@@ -89,6 +94,16 @@ export function pedalEditor(el, piece, song, ctx, data) {
   const making = h('div', {}, base.length > 0 && [
     h('p', { class: 'quiet' }, file && !(piece.warnings || []).length ? 'The file that switches the pedal during the show is made.' : 'The pedal switches by itself during the show, from a file made of this list.'),
     jobWidget({ ref, kind: 'pedal_midi', label: 'Make the pedal changes file', ctx, primary: !file || (piece.warnings || []).length > 0 }).el]);
+
+  /** Where this computer says which Bridge it may use. */
+  const pairing = h('div', {});
+  function drawPairing() {
+    if (bridge.code()) { fill(pairing, h('div', { class: 'buttons' }, button('Forget the pedal on this computer', { class: 'small', onclick: () => { bridge.forget(); drawPairing(); draw(); } }))); return; }
+    const box = h('input', { autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Pairing code of the Bridge' });
+    fill(pairing, h('details', {}, h('summary', {}, 'Try sounds on the pedal from here'),
+      h('p', { class: 'quiet' }, 'With the GX-100 plugged into this computer and the Bridge app running, paste the pairing code from its window.'),
+      box, button('Connect', { onclick: () => { if (!box.value.trim()) return; bridge.pair(box.value); drawPairing(); draw(); } })));
+  }
 
   function draw() {
     paints = [];
@@ -127,8 +142,8 @@ export function pedalEditor(el, piece, song, ctx, data) {
     sheetBox, making,
     h('p', { class: 'quiet' }, 'A sound stays on until the next one.'),
     h('div', { class: 'buttons' }, none), body, foot, slot,
-    h('p', { class: 'quiet' }, 'Try the changes on the pedal once: it looks each sound up in its own table.'));
-  draw();
+    h('p', { class: 'quiet' }, 'Try the changes on the pedal once before a gig.'), pairing);
+  drawPairing(); draw();
 }
 
 /** Fill `el` with the editor, once what the band's sounds are is known. */

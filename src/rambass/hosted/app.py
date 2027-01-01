@@ -41,6 +41,8 @@ PAGE_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
         "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; "
+        # The GX-100 Bridge on the visitor's own computer, and nothing else outside the site.
+        "connect-src 'self' ws://127.0.0.1:8137; "
         "frame-ancestors 'none'"),
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
