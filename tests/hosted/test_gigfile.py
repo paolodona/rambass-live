@@ -182,3 +182,9 @@ def test_the_player_is_told_where_drive_keeps_every_file(client, gig, songs):
     assert found[backing]["bytes"] and len(found[backing]["sha256"]) == 64
     assert found["lyrics.srt"]["path"] is None, "Drive has an older one"
     assert data["id"] == before["id"], "Drive says nothing about how the show plays"
+
+
+def test_a_backing_track_the_song_page_warns_about_is_said_here_too(gig, songs):
+    change(songs, SUPERMAN, bars=200)
+    assert any(p.startswith("Backing track: It is shorter than the 200 bars")
+               for p in gig()[2][SUPERMAN]["problems"])

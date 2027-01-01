@@ -26,7 +26,7 @@ from ..click import render_sticks
 from ..gx100 import ProgramMap, load_program_map, resolve_patch_changes
 from ..lyrics import LyricLine, prompter_lines
 from ..manifest import Song
-from ..pieces import _behind, _cues, inside
+from ..pieces import _backing, _behind, _cues, inside
 from ..project import ProjectError
 from .drive.models import DriveFile, DriveFolder
 from .lyrics_jobs import DRAFT, LYRICS, starts_of
@@ -117,6 +117,8 @@ def _song(store: Store, show: Show, song: Song, number: int, found: dict[str, Pa
             add("backing", found["backing"], at=round(count_in, 4))
         else:
             problems.append("There is no backing track.")
+        if not final:      # what the song page says of it; a final bounce is played instead
+            problems += [f"Backing track: {warning}" for warning in _backing(song).warnings]
         if count_in and own and not final and "backing" in files:
             add("count", own, at=0)
         elif count_in and not final and "backing" in files:
