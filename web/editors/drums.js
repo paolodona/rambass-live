@@ -12,7 +12,7 @@ import { recordingUpload } from '../lib/recording.js';
 import { person, plural } from '../lib/state.js';
 import { songPath } from '../api.js';
 import { DRUMS, drumName, inOrder } from '../lib/kit.js';
-import { BATCH, DrumModel, FRAME, HATS, bandNotice, dueAt, gridRows, sayBeat, loopSpan } from './drums-model.js';
+import { BATCH, DrumModel, FRAME, HATS, bandNotice, copyPick, dueAt, gridRows, sayBeat, loopSpan } from './drums-model.js';
 import { DrumPlayer, SPEEDS, onOneClock } from './drums-player.js';
 import { drumLevels } from './drums-levels.js';
 import { drumGrid, loudness, outlineOf, GRIDS } from './drums-grid.js';
@@ -245,7 +245,13 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   }
   function side(which) { if (which === 'original' && !can('ref')) return; st.side = which; tune(); }
   function toggle(name) { st[name] = !st[name]; tune(); }
-  function loopOn(loop) { player.setLoop(loop); paintPlay(); grid.draw(); }
+  function loopOn(loop) {
+    player.setLoop(loop); paintPlay(); grid.draw();
+    // A new selection says what to copy, and where to: the Copy lists follow it.
+    if (!loop || s().all) return;
+    const pick = copyPick(s(), loop, songBars().map(([bar]) => bar));
+    st.copy = pick.from; st.copyTo = pick.to; tools();
+  }
   const speed = (value) => { player.setSpeed(value); paintPlay(); };
   /** "Looping bar 5 to bar 6, beat 3", in Reaper's numbers. */
   function looping() {

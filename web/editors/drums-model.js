@@ -303,6 +303,14 @@ export function sayBeat(beat, subdivision) {
   return word ? `beat ${whole} ${word}` : `beat ${whole}, step ${n + 1}`;
 }
 
+/** What a loop selection asks to copy: the bar it begins in, to the bar after that one (0 when
+ *  the song ends there). `song` is the number of every bar of the song. */
+export function copyPick(section, loop, song) {
+  const at = loop.from * section.duration + 0.001;
+  const { bar } = [...section.bars].reverse().find((b) => b.start - section.start <= at) || section.bars[0];
+  return { from: bar, to: song.includes(bar + 1) ? bar + 1 : 0 };
+}
+
 /** What is selected by a drag from `a` to `b` seconds into the section: whole beats, as parts
  *  of the section. */
 export function loopSpan(section, a, b) {

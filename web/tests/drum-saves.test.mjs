@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keepQueue } from '../editors/drums-saves.js';
+import { copyPick } from '../editors/drums-model.js';
 
 /** A server that refuses a change made on an older version, as the real one does. */
 function server({ fail = 0 } = {}) {
@@ -48,4 +49,12 @@ test('when one cannot be saved, it and the ones behind it are named and the line
   assert.deepEqual(s.failed.bars, [2, 3]);
   assert.equal(await s.queue.ask(4, true), true);
   assert.deepEqual([...s.kept], [1, 4]);
+});
+
+test('a loop selection fills in the bar to copy and the one after it', () => {
+  const section = { start: 10, duration: 8, bars: [{ bar: 115, start: 10 }, { bar: 116, start: 12 }, { bar: 117, start: 14 }, { bar: 118, start: 16 }] };
+  const song = [115, 116, 117, 118];
+  assert.deepEqual(copyPick(section, { from: 0.25, to: 0.5 }, song), { from: 116, to: 117 });
+  assert.deepEqual(copyPick(section, { from: 0.4, to: 0.9 }, song), { from: 116, to: 117 });
+  assert.deepEqual(copyPick(section, { from: 0.75, to: 1 }, song), { from: 118, to: 0 });
 });
