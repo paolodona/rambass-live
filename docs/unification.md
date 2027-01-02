@@ -1,5 +1,8 @@
 # Unification — a proposal, not a decision
 
+> **Read as history (merged 2027-01-02).** Not adopted, and partly out of date: Bank Select
+> is no longer sent, and the web apps now reach the pedal through gx100's Bridge.
+
 > **Status: PROPOSED. Nothing here has been agreed and no work has started.**
 >
 > This document exists so the question can be argued from evidence instead of
