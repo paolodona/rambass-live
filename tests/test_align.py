@@ -941,19 +941,17 @@ def test_the_plan_smooths_by_default_and_can_be_told_not_to():
 def test_manlios_own_map_stops_swinging_seven_percent():
     """The measurement on real data, not a simulation.
 
-    Manlio's committed `practice/align.yaml`: 310 per-beat anchors over 78 bars
-    at 60 BPM, correcting a drift of -104 to +187 ms. Interpolated, the rate
-    swings 0.905-1.142. At the default lambda it swings 0.948-1.073 and the
-    worst beat-to-beat step falls from 14.0% to under 4%.
+    Manlio's `practice/align.yaml` as it was fitted then, kept in fixtures: 310
+    per-beat anchors over 78 bars at 60 BPM, correcting a drift of -104 to
+    +187 ms. Interpolated, the rate swings 0.905-1.142. At the default lambda it
+    swings 0.948-1.073 and the worst beat-to-beat step falls from 14.0% to under
+    4%. Not the song's own file: `rambass pull` brings back a refitted map.
     """
     from pathlib import Path as _Path
 
     from rambass.align import load_align
 
-    path = (_Path(__file__).resolve().parent.parent / "songs" /
-            "tutti-in-fila" / "09-manlio" / "practice" / "align.yaml")
-    if not path.is_file():                       # pragma: no cover
-        pytest.skip("Manlio's align.yaml is not in this checkout")
+    path = _Path(__file__).resolve().parent / "fixtures" / "manlio-align-per-beat.yaml"
     timeline = Timeline(bpm=60.0)
     anchors = sorted(load_align(path).anchors, key=lambda a: a.position)
     assert len(anchors) > 300
