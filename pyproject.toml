@@ -73,5 +73,8 @@ select = ["E", "F", "I", "UP", "B"]
 "src/rambass/align.py" = ["B905"]
 
 [tool.pytest.ini_options]
+# /tmp is small on Linux: a passing test's files go at once, and only one old run is kept.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 testpaths = ["tests"]
 pythonpath = ["src"]
