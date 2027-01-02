@@ -31,11 +31,13 @@
 reaper/build/*.rbs
 songs/**/reaper/
 
-# The lyrics: the site has them and Drive the copy, and this repository is public.
-# `rambass pull` still brings them here. Only the lyrics.md placeholders are tracked.
-songs/*/*/lyrics.*
-songs/*/*/lyrics-heard.yaml
-!songs/*/*/lyrics.md
+# Song data is not in git. The site is the master of every song folder and set list, Drive has a
+# copy of the media, and scripts/backup_songs.py zips the rest to Drive daily. `rambass pull` brings
+# it here. The template, the hand-written album notes and the READMEs stay tracked.
+songs/*/*/
+!songs/_template/*/
+setlists/*
+!setlists/README.md
 
 # Generated subtitle files, rebuilt from the song's lyrics.srt and song.yaml.
 songs/**/video/*.ass

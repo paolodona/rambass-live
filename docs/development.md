@@ -11,12 +11,20 @@ anything to do with drums, timing or warping: many questions there are settled b
 | what | master copy | the others |
 |---|---|---|
 | code | GitHub, branch `main` | the server builds it; your checkout |
-| `songs/` and `setlists/` | **the site's data volume on the VPS** | this repo holds what was last brought back with `rambass pull` |
+| `songs/` and `setlists/` | **the site's data volume on the VPS** | not in git: `rambass pull` brings them to a checkout; a daily zip goes to Drive |
 | audio, video, pictures | the VPS, with a copy in Google Drive | never in git |
 | sign-in list, Google secrets | `.env` on the server | never in git |
 
-So a `song.yaml` in your checkout may be old. A change to it here does nothing on the site until it is
-sent with `rambass push`, and a deploy never touches the songs.
+So a fresh clone has no songs until `rambass pull`, and a `song.yaml` in your checkout may be old. A
+change to it here does nothing on the site until it is sent with `rambass push`, and a deploy never
+touches the songs.
+
+**If your checkout is from before the songs left git**, pulling that change removes them from your
+disk. Delete `.rambass/sync.json`, then run `rambass pull`: without that file it fetches them all.
+
+**The backup.** `python scripts/backup_songs.py` writes a dated zip of the site's song files (not
+audio or video) to `Rambass Backup` in Drive. Paolo's PC runs it daily as the scheduled task "Ramba
+song backup"; its log is `%LOCALAPPDATA%\rambass-backup\backup.log`.
 
 **The repository is public.** No email address, password, token, server address, Drive id or audio in
 it, tests included (use `a@example.com`).

@@ -1,3 +1,0 @@
-# Superman
-
-[bar 1]

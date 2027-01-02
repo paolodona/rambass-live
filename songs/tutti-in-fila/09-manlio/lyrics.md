@@ -1,3 +1,0 @@
-# Manlio
-
-[bar 1]

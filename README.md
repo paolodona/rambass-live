@@ -62,8 +62,8 @@ tests/, web/tests/      pytest, node --test
 docs/                   see below
 ```
 
-Audio and video are not in git. `songs/` and `setlists/` here are what was last brought back from the
-site with `rambass pull`.
+Song data is not in git: the site holds it, and `rambass pull` brings `songs/` and `setlists/` to a
+checkout ([docs/development.md](docs/development.md)).
 
 ## How a song fits together
 

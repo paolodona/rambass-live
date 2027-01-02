@@ -1,3 +1,0 @@
-# Itturfiatrugoy
-
-[bar 1]

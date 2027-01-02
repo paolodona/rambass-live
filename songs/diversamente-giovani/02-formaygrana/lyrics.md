@@ -1,3 +1,0 @@
-# ForMayGrana
-
-[bar 1]

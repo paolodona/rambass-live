@@ -34,10 +34,13 @@ to work in. Before changing anything, know which of these it runs on:
   older local console; the band uses the site.
 * **Ramba Player** (`player/`): the gig itself, on a Windows mini PC.
 
-**The server is the master of `songs/` and `setlists/`.** The copy in this repo
-is what was last brought back with `rambass pull` and may be old: do not read it
-as the current state of a song, and an edit here reaches the site only through
-`rambass push`. A deploy never touches the songs.
+**The server is the master of `songs/` and `setlists/`, and git does not track them** (the template,
+READMEs and album notes aside). What is in a checkout is what `rambass pull` last brought, and may be
+old: do not read it as the current state of a song, and an edit here reaches the site only through
+`rambass push`. A deploy never touches the songs. `scripts/backup_songs.py` zips the site's text
+files to Drive (`Rambass Backup`), daily on Paolo's PC. A checkout that still had the songs in git
+loses them on the pull that removed them, and `rambass pull` does not bring back a file it synced
+before: delete `.rambass/sync.json` first.
 
 **A song's Reaper project reaches Reaper through Drive**, written by the site
 and merged, never rebuilt (see "One Reaper project per song" below).

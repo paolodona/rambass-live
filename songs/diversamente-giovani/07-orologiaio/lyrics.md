@@ -1,3 +1,0 @@
-# Orologiaio
-
-[bar 1]

@@ -1,3 +1,0 @@
-# Bambolina
-
-[bar 1]
