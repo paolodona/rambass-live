@@ -12,7 +12,7 @@ export const GRIDS = [[1, 'Quarters'], [2, '8ths'], [3, '8th triplets'], [4, '16
 /** A step, in pixels, when a beat is `wide`: never too narrow to press. */
 export const cellWidth = (wide, subdivision) => Math.max(14, wide / subdivision);
 const NEAR = 0.6;   // of a step: as far as a finger may miss a hit
-export const loudness = (v) => (v < 40 ? 'very soft' : v < 76 ? 'soft' : v < 105 ? 'normal' : v < 123 ? 'loud' : 'very loud');
+export const loudness = (v) => (v < 43 ? 'very soft' : v < 68 ? 'soft' : v < 93 ? 'normal' : v < 117 ? 'loud' : 'very loud');
 
 export const WAVE_HIGH = 112;
 /** How much of the row a peak fills, 0 to 1. The loudest of the section fills it, and the quiet

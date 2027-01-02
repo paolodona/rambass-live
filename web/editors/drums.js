@@ -23,7 +23,7 @@ const noteKey = (ref) => `${ref}.drums.note`;
 const KIT_VIEW = 'drums.kit';
 const FIRST = ['crash', 'ride', 'hihat_open', 'hihat_closed', 'tom_high', 'tom_mid', 'tom_low', 'snare', 'kick'];
 const BASIC = ['crash', 'hihat_open', 'hihat_closed', 'snare', 'kick'];
-const LEVELS = [['Soft', 60], ['Normal', 92], ['Loud', 118]];
+const LEVELS = [['Very soft', 30], ['Soft', 55], ['Normal', 80], ['Loud', 105], ['Very loud', 127]];
 /** What the button says for each job that gets the band under the new part lined up. */
 const BAND_JOB = { align_warp: 'Line the band up', align_fit: 'Find the beats', stems: 'Split off the drums', drums_transcribe: 'Write out the drums' };
 const WHAT = { 'missing-hit': 'Added', 'extra-hit': 'Taken out', 'swap-hit': 'Changed', 'wrong-instrument': 'Wrong drum', timing: 'Timing', velocity: 'Loudness', other: 'Remark' };

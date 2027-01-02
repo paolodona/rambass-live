@@ -341,6 +341,7 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 .dg-head { position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: var(--amber); pointer-events: none; z-index: 2; }
 .dr-hit { display: grid; gap: .5rem; padding-bottom: .75rem; border-bottom: 1px solid var(--edge); } .dr-hit:empty { display: none; } @media (max-width: 63.99rem) { .dr-hit { padding: 0; border: 0; } .dr-hit:not(:empty) ~ .dr-foot { display: none; } } .dg-all { padding: .5rem 1rem 0; } .dr-hit-head { align-items: center; } .dr-hit-head .btn { margin-left: auto; }
 .dr-hit-head { display: flex; flex-wrap: wrap; gap: 0 .75rem; } .dr-hit-tools { display: flex; flex-wrap: wrap; gap: .625rem; align-items: end; }
+.dr-hit-tools .seg .btn { padding-inline: .5rem; }
 .dr-field { display: grid; gap: .125rem; font-size: .875rem; color: var(--soft); min-width: 9rem; } .dr-field select { font-size: 1rem; } .dr-check { display: grid; grid-template-columns: auto 1fr; gap: .625rem; align-items: start; min-height: 44px; padding: .375rem 0; cursor: pointer; }
 .drums input[type='checkbox'] { width: 1.375rem; height: 1.375rem; min-height: 0; margin: .0625rem 0 0; padding: 0; accent-color: var(--amber); }
 .dr-ticks { max-height: 40dvh; overflow: auto; margin-bottom: 1rem; }

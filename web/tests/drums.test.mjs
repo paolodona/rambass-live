@@ -435,3 +435,9 @@ test('what the player is told to hit, in seconds from the start of a section or 
     assert.ok(due.every((x) => x.at >= -0.001 && x.at < s.duration && x.drum && x.loud > 0), s.name);
   }
 });
+
+test('each kit recording has its own word, and the words change half way between two', async () => {
+  const { loudness } = await import('../editors/drums-grid.js');
+  assert.deepEqual([30, 55, 80, 105, 127].map(loudness), ['very soft', 'soft', 'normal', 'loud', 'very loud']);
+  assert.deepEqual([42, 43, 67, 68, 92, 93, 116, 117].map(loudness), ['very soft', 'soft', 'soft', 'normal', 'normal', 'loud', 'loud', 'very loud']);
+});
