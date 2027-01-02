@@ -1,6 +1,6 @@
 // The screen behind the band, drawn: one function of a song and a time. The site's preview and
 // Ramba Player on stage are meant to call this same file.
-import { W, H, TAU, rnd, clamp, back, rect, disc, at, label } from './draw.js';
+import { W, H, TAU, rnd, clamp, settle, rect, disc, at, label } from './draw.js';
 import { SCENES } from './scenes.js';
 import { ENTRANCES } from './entrances.js';
 import { lookFor } from './songs.js';
@@ -97,7 +97,7 @@ export function drawWall(g, song, t) {
 
   if (t < song.countIn || !song.lines.length) {
     rect(g, 0, 0, W, H, '#0004');
-    words(g, song.title, { font: look.font, size: Math.round(190 * look.size), fill: p[3], edge: p[4], shadow: '#0008', move: (k) => ({ scale: back((t - k * 0.1) / 0.4) }) });
+    words(g, song.title, { font: look.font, size: Math.round(190 * look.size), fill: p[3], edge: p[4], shadow: '#0008', move: (k) => ({ scale: settle((t - k * 0.1) / 0.4) }) });
     words(g, 'RAMBA S.S.', { font: 'bangers', size: 54, fill: '#ffd400', edge: '#111', y: H * 0.84 });
   } else if (line) {
     for (const name of fx) EFFECTS[name]?.(g, { age });

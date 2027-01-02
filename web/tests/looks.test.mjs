@@ -95,6 +95,24 @@ test('the title is up during the count-in, the words after it', () => {
   assert.match(said(6), /parole/);
 });
 
+// Measured on the first looks: every arrival ran 15% past its place (190 px for a word sliding
+// in) and came back, so the words could not be read until they stopped.
+test('an arriving word barely goes past its place', () => {
+  const far = { dx: 1280 * 0.03, dy: 500 * 0.03, rot: (Math.PI * 2 / 3) * 0.03, scale: 0.03 };
+  for (const name of ['slide', 'pop', 'drop', 'rise', 'twist', 'spin']) {
+    const from = ENTRANCES[name]({ age: 0, k: 0, i: 1, t: 0, beat: 0 });
+    for (let age = 0; age <= 1.5; age += 0.005) {
+      const m = ENTRANCES[name]({ age, k: 0, i: 1, t: age, beat: 0 });
+      for (const key of ['dx', 'dy', 'rot']) {
+        if (!from[key]) continue;
+        const past = -(m[key] || 0) * Math.sign(from[key]); // beyond its place, away from where it came
+        assert.ok(past <= far[key], `${name} ${key} at ${age.toFixed(3)}: ${past}`);
+      }
+      assert.ok((m.scale ?? 1) <= 1 + far.scale, `${name} scale at ${age.toFixed(3)}: ${m.scale}`);
+    }
+  }
+});
+
 test('a long line has all arrived within a second, however many words it has', () => {
   const text = 'parola '.repeat(18).trim();
   for (const ref of refs) {

@@ -9,6 +9,8 @@ export const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; 
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 /** 0 to 1 with an overshoot at the end. */
 export const back = (v) => { const x = clamp(v); return 1 + 3.2 * (x - 1) ** 3 + 2.2 * (x - 1) ** 2; };
+/** The same for words: under 2% past their place, so they can be read as they land. */
+export const settle = (v) => { const x = clamp(v); return 1 + 1.7 * (x - 1) ** 3 + 0.7 * (x - 1) ** 2; };
 export const mod = (v, n) => ((v % n) + n) % n;
 /** 1 on the beat, gone before the next. */
 export const hit = (beat, sharp = 5) => Math.exp(-sharp * mod(beat, 1));
