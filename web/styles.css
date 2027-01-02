@@ -381,3 +381,6 @@ button.dg-name { cursor: pointer; } button.dg-name:hover { background: var(--rai
 /* A button lays its words out as boxes, which drops the space before this one. */
 .pitch-word { white-space: pre; }
 .dr-keepbars { display: flex; flex-wrap: wrap; gap: .375rem; align-items: center; } .dr-keepbars > span { margin-right: .25rem; font-size: .875rem; color: var(--soft); }
+/* The toggle's dot turns while the bar is on its way to the server. */
+.dr-keepbars .btn[aria-busy='true']::before { background: transparent; border: 2px solid var(--amber); border-right-color: transparent; animation: dr-spin .7s linear infinite; }
+@keyframes dr-spin { to { transform: rotate(1turn); } }

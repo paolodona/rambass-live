@@ -4,7 +4,7 @@
 // Changes are kept here (and as a draft in this browser) until somebody presses Save. They go to
 // the server together, which writes them into the song; then the MIDI is made again from that.
 import { h, fill, keepFocus } from '../lib/dom.js';
-import { act, button, confirmDialog, problem } from '../lib/ui.js';
+import { act, button, confirmDialog, problem, toast } from '../lib/ui.js';
 import { stopAll } from '../lib/player.js';
 import { pitchSwitch } from '../lib/pitch.js';
 import { jobWidget } from '../lib/jobs.js';
@@ -16,6 +16,7 @@ import { BATCH, DrumModel, FRAME, HATS, bandNotice, dueAt, gridRows, sayBeat, lo
 import { DrumPlayer, SPEEDS, onOneClock } from './drums-player.js';
 import { drumLevels } from './drums-levels.js';
 import { drumGrid, loudness, outlineOf, GRIDS } from './drums-grid.js';
+import { inTurn, keepQueue } from './drums-saves.js';
 
 export const draftKey = (ref) => `${ref}.drums`;
 const noteKey = (ref) => `${ref}.drums.note`;
@@ -80,7 +81,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   function leave() { history.back(); }
   function close() {
     if (!open) return;
-    open = null; player.close(); st.jobs.forEach((j) => j.destroy());
+    open = null; player.close(); removeEventListener('beforeunload', unsent); st.jobs.forEach((j) => j.destroy());
     removeEventListener('popstate', back); removeEventListener('hashchange', back); removeEventListener('resize', resize);
     document.removeEventListener('visibilitychange', hide);
     document.documentElement.classList.remove('drums-open');
@@ -125,7 +126,8 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   const slot = h('div', { class: 'slot' });
   box.bottom = h('div', { class: 'dr-bottom' }, status, box.hit, slot, box.foot);
 
-  async function load({ fresh = false } = {}) {
+  const load = (how) => inTurn(() => read(how));
+  async function read({ fresh = false } = {}) {
     try {
       const page = await ctx.api(at());
       if (!open) return;
@@ -420,20 +422,36 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     if (st.page.start !== 'recording' || s().all) { fill(box.keep); return; }
     redraw(box.keep, h('div', { class: 'dr-keepbars', role: 'group', 'aria-label': 'Bars kept as they are' },
       h('span', {}, 'Keep as it is'),
-      s().bars.map((b) => h('button', { type: 'button', class: 'btn small toggle', 'aria-pressed': String(Boolean(b.keep)), 'data-focus': `keep-${b.bar}`, title: b.keep ? `Bar ${ruler(b.bar)} is kept as it is` : `Keep bar ${ruler(b.bar)} exactly as it is now`, onclick: (e) => act(e.currentTarget, slot, () => keepBar(b.bar, !b.keep), { onReload: () => load() }) }, String(ruler(b.bar))))),
+      s().bars.map(keepButton)),
     h('p', { class: 'quiet' }, 'Switch on a bar that is right. It stays as you see it: evening out the sections leaves it alone, and only your own corrections change it.'));
   }
-  async function keepBar(bar, keep, asPlayed = false) {
-    const page = await ctx.api(at('/keep'), { method: 'PUT', json: { base_version: st.page.version, bar, keep, as_played: asPlayed } });
-    await took(page); making(); draw();
+  function keepButton(b) {
+    const ask = keeps.wanted(b.bar); const on = ask ? ask.keep : Boolean(b.keep); const name = ruler(b.bar);
+    return h('button', { type: 'button', class: 'btn small toggle', 'aria-pressed': String(on), 'aria-busy': ask ? 'true' : undefined, 'data-focus': `keep-${b.bar}`,
+      title: ask ? `Saving bar ${name}` : on ? `Bar ${name} is kept as it is` : `Keep bar ${name} exactly as it is now`,
+      onclick: () => { slot.replaceChildren(); keeps.ask(b.bar, !on); } }, String(name), ask && h('span', { class: 'sr' }, ', saving'));
   }
+  const keeps = keepQueue({
+    send: async (bar, { keep, asPlayed }) => took(await ctx.api(at('/keep'), { method: 'PUT', json: { base_version: st.page.version, bar, keep, as_played: asPlayed } })),
+    kept: (bar) => Boolean(st.page.sections.flatMap((x) => x.bars).find((b) => b.bar === bar)?.keep),
+    changed: () => draw(),
+    // Once for the whole line, not once a bar.
+    over: (saved) => { if (saved) making(); draw(); },
+    failed: (err, bars) => {
+      const which = `${bars.length === 1 ? 'Bar' : 'Bars'} ${bars.map(ruler).join(', ')} ${bars.length === 1 ? 'was' : 'were'} not saved.`;
+      if (open) slot.replaceChildren(problem(err, { onReload: () => { slot.replaceChildren(); load(); }, kept: which }), err.conflict ? '' : h('p', {}, which));
+      else toast(which);
+    },
+  });
+  // Leaving the site with bars still in line would lose them.
+  const unsent = (event) => { if (keeps.size) event.preventDefault(); };
+  addEventListener('beforeunload', unsent);
   /** The bar as the drummer played it, fills and all: what evening out may have taken. */
   async function playedBar(button) {
     const bar = Number(box.inside.querySelector('[data-focus="copy-from"]').value);
     await act(button, slot, async () => {
-      await keepBar(bar, true, true);
-      say(h('p', {}, `Bar ${ruler(bar)} is as it was played, with your corrections on top. Switch it off under “Keep as it is” to undo that.`));
-    }, { onReload: () => load() });
+      if (await keeps.ask(bar, true, true)) say(h('p', {}, `Bar ${ruler(bar)} is as it was played, with your corrections on top. Switch it off under “Keep as it is” to undo that.`));
+    });
   }
 
   // notes --------------------------------------------------------------------------------
@@ -465,7 +483,8 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     box.count.textContent = `What was decided here before (${past.length})`;
     fill(box.past, h('ul', { class: 'plain-list dr-past' }, past.map(line)));
   }
-  async function noteAct(n, action) {
+  const noteAct = (n, action) => inTurn(() => decide(n, action));
+  async function decide(n, action) {
     const part = action === 'promote' || action === 'demote';
     const got = await ctx.api(at('/notes/act'), { method: 'POST', json: { key: n.key, action, ...(part ? { base_version: st.page.version } : {}) } });
     if (part) { await took(got); making(); } else st.page.notes = got.notes;
@@ -476,7 +495,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   function foot() {
     const n = st.model.changes(); const now = s(); const last = st.model.sections.every((x) => x === now || x.done);
     const sure = `${n ? 'Save, section' : 'Section'} is right${last || now.done ? '' : ', next'}`;
-    redraw(box.foot, st.notice, h('p', { class: 'dr-count' }, n ? '' : !st.model.base.size ? 'Nothing here yet.' : st.page.rebuild ? (st.making ? 'Everything is saved. The MIDI file is being made.' : 'Everything is saved. The MIDI file is not made from it yet: see “The whole part”.') : 'Everything is saved.'),
+    redraw(box.foot, st.notice, h('p', { class: 'dr-count' }, keeps.size ? 'Saving the bars to keep.' : n ? '' : !st.model.base.size ? 'Nothing here yet.' : st.page.rebuild ? (st.making ? 'Everything is saved. The MIDI file is being made.' : 'Everything is saved. The MIDI file is not made from it yet: see “The whole part”.') : 'Everything is saved.'),
       h('div', { class: 'buttons' },
         st.model.past.length + st.model.future.length > 0 && [button('Undo', { 'data-focus': 'undo', disabled: !st.model.past.length, onclick: () => step(() => st.model.undo()) }), button('Redo', { 'data-focus': 'redo', disabled: !st.model.future.length, onclick: () => step(() => st.model.redo()) })],
         n > 0 && button(`Save ${plural(n, 'change')}`, { 'data-focus': 'save', onclick: (e) => act(e.currentTarget, slot, save, { kept: '' }) }),
@@ -491,6 +510,9 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
   async function save() {
     if (!st.model.dirty) return true;
     st.busy = true; st.notice = null;
+    return inTurn(send);
+  }
+  async function send() {
     try {
       const edits = st.model.edits(); let sections = st.model.partList();
       do {
@@ -534,7 +556,7 @@ export function openDrums(song, ctx, { scratch = false } = {}) {
     };
     st.make = jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Make the MIDI file', again: 'Make the MIDI file', params, primary: false, onDone: () => load({ fresh: true }) });
     const even = st.page.can_even_out && jobWidget({ ref, kind: 'drums_rebuild', ctx, label: 'Even out the sections', again: 'Even out the sections', primary: false, onDone: () => load({ fresh: true }),
-      params: async () => (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too: switch on “Keep as it is” for those first. Your saved changes stay. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
+      params: async () => (await keeps.idle()) && (await confirmDialog({ title: 'Even out the sections?', text: 'In each section the bars that repeat become the same, and hits that are only in one of them go. That cleans up most mistakes, and it takes out fills too: switch on “Keep as it is” for those first. Your saved changes stay. Sections with the same name become one part.', yes: 'Even them out' }) ? { even_out: true, ...(st.page.by_hand ? { replace: true } : {}) } : null) });
     const kit = jobWidget({ ref, kind: 'drums_render', ctx, label: 'Play it on the studio kit', again: 'Play it on the studio kit again', primary: false, onDone: () => load({ fresh: true }) });
     st.jobs.push(st.make, kit); if (even) st.jobs.push(even);
     fill(box.whole, h('details', { class: 'dr-more', open: st.page.rebuild || undefined }, h('summary', {}, 'The whole part'), h('div', { class: 'dr-inside' },
