@@ -31,7 +31,8 @@ function pen() {
 
 const song = (ref, lines = []) => ({ ref, title: 'Titolo', bpm: 120, countIn: 4, lines });
 
-test('every song folder has a look of its own, and no look is left over', () => {
+// Songs are not in git: only a checkout that ran `rambass pull` has them to compare with.
+test('every song folder has a look of its own, and no look is left over', { skip: !refs.length && 'no songs here: `rambass pull` brings them' }, () => {
   assert.deepEqual(Object.keys(LOOKS).sort(), refs.map(keyOf).sort());
 });
 

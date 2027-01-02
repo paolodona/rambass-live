@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from rambass.arrange import review, sparkline, table
 from rambass.manifest import Character, Song
 
@@ -161,14 +165,19 @@ def test_sparkline_and_table_render():
     assert "Opener" in text and "energy" in text
 
 
+#: The band's set lists and songs are not in git: only a checkout that ran `rambass pull` has them.
+needs_pulled_sets = pytest.mark.skipif(
+    not (Path(__file__).resolve().parents[1] / "setlists" / "gig.yaml").is_file(),
+    reason="no set lists here: `rambass pull` brings them")
+
+
+@needs_pulled_sets
 def test_the_repos_own_proposed_setlists_pass_the_review():
     """Guards the real running orders in this checkout.
 
     Historical setlists are exempt: they record what was played, and the 2023 one
     opened with the signature song, which is exactly what the checker now flags.
     """
-    from pathlib import Path
-
     from rambass.project import Project
     from rambass.setlist import Setlist
 
@@ -185,10 +194,9 @@ def test_the_repos_own_proposed_setlists_pass_the_review():
     assert checked >= 2, "expected at least the gig and tier-a setlists"
 
 
+@needs_pulled_sets
 def test_the_2023_set_shows_the_mistake_it_made():
     """The checker has to be able to fault a real set, or it proves nothing."""
-    from pathlib import Path
-
     from rambass.project import Project
     from rambass.setlist import Setlist
 
